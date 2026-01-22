@@ -1,0 +1,74 @@
+diff --git a/sklearn/ensemble/tests/test_voting.py b/sklearn/ensemble/tests/test_voting.py
+index 2a19bc9a64..9499376f69 100644
+--- a/sklearn/ensemble/tests/test_voting.py
++++ b/sklearn/ensemble/tests/test_voting.py
+@@ -507,3 +507,56 @@ def test_transform():
+             eclf3.transform(X).swapaxes(0, 1).reshape((4, 6)),
+             eclf2.transform(X)
+     )
++
++
++class TestVotingClassifierSampleWeightWithNoneEstimator:
++    """Test VotingClassifier/VotingRegressor with sample_weight when estimator is None.
++
++    Non-regression test for:
++    https://github.com/scikit-learn/scikit-learn/issues/XXXXX
++    """
++
++    @pytest.mark.filterwarnings('ignore:The default value of n_estimators')
++    def test_none_estimator_with_sample_weight(self):
++        """Test that VotingClassifier works with sample_weight when an estimator is None."""
++        X, y = iris.data, iris.target
++        clf1 = LogisticRegression(random_state=123, solver='lbfgs',
++                                  multi_class='multinomial')
++        clf2 = RandomForestClassifier(random_state=123)
++
++        # First fit with all estimators and sample_weight
++        voter = VotingClassifier(
++            estimators=[('lr', clf1), ('rf', clf2)],
++            voting='soft'
++        )
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Now set one estimator to None and fit again with sample_weight
++        # This should not raise an error
++        voter.set_params(lr=None)
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Check that prediction still works
++        predictions = voter.predict(X)
++        assert predictions.shape == (len(y),)
++
++    def test_none_estimator_with_sample_weight_regressor(self):
++        """Test that VotingRegressor works with sample_weight when an estimator is None."""
++        X, y = boston.data, boston.target
++        reg1 = DummyRegressor(strategy='mean')
++        reg2 = DummyRegressor(strategy='median')
++
++        # First fit with all estimators and sample_weight
++        voter = VotingRegressor(
++            estimators=[('mean', reg1), ('median', reg2)]
++        )
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Now set one estimator to None and fit again with sample_weight
++        # This should not raise an error
++        voter.set_params(mean=None)
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Check that prediction still works
++        predictions = voter.predict(X)
++        assert predictions.shape == (len(y),)
+diff --git a/sklearn/ensemble/voting.py b/sklearn/ensemble/voting.py
+index 7afa7180cc..d8e14b152d 100644
+--- a/sklearn/ensemble/voting.py
++++ b/sklearn/ensemble/voting.py
+@@ -78,6 +78,8 @@ class _BaseVoting(_BaseComposition, TransformerMixin):
+ 
+         if sample_weight is not None:
+             for name, step in self.estimators:
++                if step is None:
++                    continue
+                 if not has_fit_parameter(step, 'sample_weight'):
+                     raise ValueError('Underlying estimator \'%s\' does not'
+                                      ' support sample weights.' % name)

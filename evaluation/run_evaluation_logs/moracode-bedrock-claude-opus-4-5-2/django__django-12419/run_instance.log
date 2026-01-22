@@ -1,0 +1,138 @@
+2026-01-09 05:56:19,518 - INFO - Creating container for django__django-12419...
+2026-01-09 05:56:19,651 - INFO - Container for django__django-12419 created: c741f3979d324087f0d354e77c35507cceb8c1f5443acdf5a16cfb40d269857d
+2026-01-09 05:56:19,812 - INFO - Container for django__django-12419 started: c741f3979d324087f0d354e77c35507cceb8c1f5443acdf5a16cfb40d269857d
+2026-01-09 05:56:19,813 - INFO - Intermediate patch for django__django-12419 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12419/patch.diff, now applying to container...
+2026-01-09 05:56:19,945 - INFO - >>>>> Applied Patch:
+Checking patch django/conf/global_settings.py...
+Checking patch tests/middleware/test_security.py...
+Checking patch tests/project_template/test_settings.py...
+Applied patch django/conf/global_settings.py cleanly.
+Applied patch tests/middleware/test_security.py cleanly.
+Applied patch tests/project_template/test_settings.py cleanly.
+
+2026-01-09 05:56:27,429 - INFO - Git diff before:
+diff --git a/django/conf/global_settings.py b/django/conf/global_settings.py
+index 09c9b95d26..8bb59a4037 100644
+--- a/django/conf/global_settings.py
++++ b/django/conf/global_settings.py
+@@ -637,6 +637,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+ SECURE_HSTS_PRELOAD = False
+ SECURE_HSTS_SECONDS = 0
+ SECURE_REDIRECT_EXEMPT = []
+-SECURE_REFERRER_POLICY = None
++SECURE_REFERRER_POLICY = 'same-origin'
+ SECURE_SSL_HOST = None
+ SECURE_SSL_REDIRECT = False
+diff --git a/tests/middleware/test_security.py b/tests/middleware/test_security.py
+index 07b72fc73a..a803cb42a1 100644
+--- a/tests/middleware/test_security.py
++++ b/tests/middleware/test_security.py
+@@ -255,3 +255,34 @@ class SecurityMiddlewareTest(SimpleTestCase):
+         """
+         response = self.process_response(headers={'Referrer-Policy': 'unsafe-url'})
+         self.assertEqual(response['Referrer-Policy'], 'unsafe-url')
++
++
++class ReferrerPolicyDefaultTest(SimpleTestCase):
++    """
++    Tests for the secure default value of SECURE_REFERRER_POLICY.
++    """
++
++    @property
++    def middleware(self):
++        from django.middleware.security import SecurityMiddleware
++        return SecurityMiddleware()
++
++    def test_default_referrer_policy_is_same_origin(self):
++        """
++        The default value of SECURE_REFERRER_POLICY should be 'same-origin'
++        to protect user privacy by not leaking information to third party sites.
++        """
++        from django.conf import settings
++        self.assertEqual(settings.SECURE_REFERRER_POLICY, 'same-origin')
++
++    def test_default_referrer_policy_header_added(self):
++        """
++        With the default SECURE_REFERRER_POLICY='same-origin', the middleware
++        adds the "Referrer-Policy: same-origin" header to the response.
++        """
++        from django.http import HttpResponse
++        request = RequestFactory().get('/some/url')
++        response = HttpResponse()
++        self.middleware.process_request(request)
++        response = self.middleware.process_response(request, response)
++        self.assertEqual(response['Referrer-Policy'], 'same-origin')
+diff --git a/tests/project_template/test_settings.py b/tests/project_template/test_settings.py
+index 5617f4a943..e8d466938d 100644
+--- a/tests/project_template/test_settings.py
++++ b/tests/project_template/test_settings.py
+@@ -38,6 +38,7 @@ class TestStartProjectSettings(SimpleTestCase):
+             self.assertEqual(headers, [
+                 b'Content-Length: 0',
+                 b'Content-Type: text/html; charset=utf-8',
++                b'Referrer-Policy: same-origin',
+                 b'X-Content-Type-Options: nosniff',
+                 b'X-Frame-Options: DENY',
+             ])
+2026-01-09 05:56:27,430 - INFO - Eval script for django__django-12419 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12419/eval.sh; copying to container...
+2026-01-09 05:56:38,660 - INFO - Test runtime: 11.18 seconds
+2026-01-09 05:56:38,660 - INFO - Test output for django__django-12419 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12419/test_output.txt
+2026-01-09 05:56:38,708 - INFO - Git diff after:
+diff --git a/django/conf/global_settings.py b/django/conf/global_settings.py
+index 09c9b95d26..8bb59a4037 100644
+--- a/django/conf/global_settings.py
++++ b/django/conf/global_settings.py
+@@ -637,6 +637,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+ SECURE_HSTS_PRELOAD = False
+ SECURE_HSTS_SECONDS = 0
+ SECURE_REDIRECT_EXEMPT = []
+-SECURE_REFERRER_POLICY = None
++SECURE_REFERRER_POLICY = 'same-origin'
+ SECURE_SSL_HOST = None
+ SECURE_SSL_REDIRECT = False
+diff --git a/tests/middleware/test_security.py b/tests/middleware/test_security.py
+index 07b72fc73a..a803cb42a1 100644
+--- a/tests/middleware/test_security.py
++++ b/tests/middleware/test_security.py
+@@ -255,3 +255,34 @@ class SecurityMiddlewareTest(SimpleTestCase):
+         """
+         response = self.process_response(headers={'Referrer-Policy': 'unsafe-url'})
+         self.assertEqual(response['Referrer-Policy'], 'unsafe-url')
++
++
++class ReferrerPolicyDefaultTest(SimpleTestCase):
++    """
++    Tests for the secure default value of SECURE_REFERRER_POLICY.
++    """
++
++    @property
++    def middleware(self):
++        from django.middleware.security import SecurityMiddleware
++        return SecurityMiddleware()
++
++    def test_default_referrer_policy_is_same_origin(self):
++        """
++        The default value of SECURE_REFERRER_POLICY should be 'same-origin'
++        to protect user privacy by not leaking information to third party sites.
++        """
++        from django.conf import settings
++        self.assertEqual(settings.SECURE_REFERRER_POLICY, 'same-origin')
++
++    def test_default_referrer_policy_header_added(self):
++        """
++        With the default SECURE_REFERRER_POLICY='same-origin', the middleware
++        adds the "Referrer-Policy: same-origin" header to the response.
++        """
++        from django.http import HttpResponse
++        request = RequestFactory().get('/some/url')
++        response = HttpResponse()
++        self.middleware.process_request(request)
++        response = self.middleware.process_response(request, response)
++        self.assertEqual(response['Referrer-Policy'], 'same-origin')
+2026-01-09 05:56:38,708 - INFO - Git diff changed after running eval script
+2026-01-09 05:56:38,708 - INFO - Grading answer for django__django-12419...
+2026-01-09 05:56:38,708 - INFO - report: {'django__django-12419': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_middleware_headers (project_template.test_settings.TestStartProjectSettings)'], 'failure': []}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12419: resolved: True
+2026-01-09 05:56:38,708 - INFO - Attempting to stop container sweb.eval.django__django-12419.moracode-run-007...
+2026-01-09 05:56:53,850 - INFO - Attempting to remove container sweb.eval.django__django-12419.moracode-run-007...
+2026-01-09 05:56:53,878 - INFO - Container sweb.eval.django__django-12419.moracode-run-007 removed.

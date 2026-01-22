@@ -1,0 +1,89 @@
+diff --git a/sympy/core/assumptions.py b/sympy/core/assumptions.py
+index ce4dd30f2e..1d2f86ca0a 100644
+--- a/sympy/core/assumptions.py
++++ b/sympy/core/assumptions.py
+@@ -164,6 +164,7 @@
+ 
+     'integer        ->  rational',
+     'rational       ->  real',
++    'rational       ->  finite',
+     'rational       ->  algebraic',
+     'algebraic      ->  complex',
+     'real           ->  complex',
+diff --git a/sympy/core/tests/test_assumptions_rational_finite.py b/sympy/core/tests/test_assumptions_rational_finite.py
+new file mode 100644
+index 0000000000..14eb8b854b
+--- /dev/null
++++ b/sympy/core/tests/test_assumptions_rational_finite.py
+@@ -0,0 +1,71 @@
++"""
++Test that rational numbers imply finite, which means
++integer, even, odd should all imply finite.
++
++This addresses the issue where `is_even` did not imply `is_finite`.
++"""
++
++from sympy import Symbol, Rational, Integer
++
++
++def test_even_implies_finite():
++    """Test that even symbols are finite."""
++    m = Symbol('m', even=True)
++    assert m.is_even is True
++    assert m.is_integer is True
++    assert m.is_rational is True
++    assert m.is_finite is True
++
++
++def test_odd_implies_finite():
++    """Test that odd symbols are finite."""
++    n = Symbol('n', odd=True)
++    assert n.is_odd is True
++    assert n.is_integer is True
++    assert n.is_rational is True
++    assert n.is_finite is True
++
++
++def test_integer_implies_finite():
++    """Test that integer symbols are finite."""
++    x = Symbol('x', integer=True)
++    assert x.is_integer is True
++    assert x.is_rational is True
++    assert x.is_finite is True
++
++
++def test_rational_implies_finite():
++    """Test that rational symbols are finite."""
++    r = Symbol('r', rational=True)
++    assert r.is_rational is True
++    assert r.is_finite is True
++
++
++def test_prime_implies_finite():
++    """Test that prime symbols are finite."""
++    p = Symbol('p', prime=True)
++    assert p.is_prime is True
++    assert p.is_integer is True
++    assert p.is_finite is True
++
++
++def test_composite_implies_finite():
++    """Test that composite symbols are finite."""
++    c = Symbol('c', composite=True)
++    assert c.is_composite is True
++    assert c.is_integer is True
++    assert c.is_finite is True
++
++
++def test_concrete_rational_is_finite():
++    """Test that concrete rational numbers are finite."""
++    r = Rational(3, 4)
++    assert r.is_rational is True
++    assert r.is_finite is True
++
++
++def test_concrete_integer_is_finite():
++    """Test that concrete integers are finite."""
++    n = Integer(5)
++    assert n.is_integer is True
++    assert n.is_finite is True

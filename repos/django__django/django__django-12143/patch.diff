@@ -1,0 +1,263 @@
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 137e6faa0f..85896bed7e 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -1631,7 +1631,9 @@ class ModelAdmin(BaseModelAdmin):
+ 
+     def _get_edited_object_pks(self, request, prefix):
+         """Return POST data values of list_editable primary keys."""
+-        pk_pattern = re.compile(r'{}-\d+-{}$'.format(prefix, self.model._meta.pk.name))
++        pk_pattern = re.compile(
++            r'{}-\d+-{}$'.format(re.escape(prefix), self.model._meta.pk.name)
++        )
+         return [value for key, value in request.POST.items() if pk_pattern.match(key)]
+ 
+     def _get_list_editable_queryset(self, request, prefix):
+diff --git a/tests/admin_changelist/test_regex_prefix.py b/tests/admin_changelist/test_regex_prefix.py
+new file mode 100644
+index 0000000000..1c9818bff7
+--- /dev/null
++++ b/tests/admin_changelist/test_regex_prefix.py
+@@ -0,0 +1,242 @@
++"""
++Tests for admin changelist with regex special characters in formset prefix.
++Regression test for possible data loss when formset prefix contains regex
++special characters.
++"""
++from django.contrib import admin
++from django.test import RequestFactory, TestCase, override_settings
++
++from .admin import SwallowAdmin, site as custom_site
++from .models import Swallow
++
++
++@override_settings(ROOT_URLCONF='admin_changelist.urls')
++class GetEditedObjectPksRegexPrefixTests(TestCase):
++    """
++    Tests for _get_edited_object_pks with regex special characters in prefix.
++    
++    Regression test for ticket: formset prefixes containing regex special
++    characters could cause incorrect matching of POST field names, leading
++    to potential data loss.
++    """
++    factory = RequestFactory()
++
++    def test_get_edited_object_pks_with_regular_prefix(self):
++        """Test that normal prefix works correctly."""
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form-TOTAL_FORMS': '2',
++            'form-INITIAL_FORMS': '2',
++            'form-0-uuid': str(a.pk),
++            'form-1-uuid': str(b.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form')
++        self.assertEqual(sorted(pks), sorted([str(a.pk), str(b.pk)]))
++
++    def test_get_edited_object_pks_with_dollar_sign_prefix(self):
++        """
++        Test prefix containing $ (regex end anchor) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form$-TOTAL_FORMS': '1',
++            'form$-INITIAL_FORMS': '1',
++            'form$-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form$')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_caret_prefix(self):
++        """
++        Test prefix containing ^ (regex start anchor) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            '^form-TOTAL_FORMS': '1',
++            '^form-INITIAL_FORMS': '1',
++            '^form-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='^form')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_dot_prefix(self):
++        """
++        Test prefix containing . (regex any char) is handled correctly.
++        
++        Without re.escape(), a prefix of 'form.' would match 'formX', 'form1', etc.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        b = Swallow.objects.create(origin='Swallow B', load=2, speed=2)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form.-TOTAL_FORMS': '1',
++            'form.-INITIAL_FORMS': '1',
++            'form.-0-uuid': str(a.pk),
++            # This should NOT match with prefix 'form.'
++            'formX-0-uuid': str(b.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form.')
++        # Should only get a.pk, not b.pk
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_asterisk_prefix(self):
++        """
++        Test prefix containing * (regex zero or more) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form*-TOTAL_FORMS': '1',
++            'form*-INITIAL_FORMS': '1',
++            'form*-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form*')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_plus_prefix(self):
++        """
++        Test prefix containing + (regex one or more) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form+-TOTAL_FORMS': '1',
++            'form+-INITIAL_FORMS': '1',
++            'form+-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form+')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_question_mark_prefix(self):
++        """
++        Test prefix containing ? (regex zero or one) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form?-TOTAL_FORMS': '1',
++            'form?-INITIAL_FORMS': '1',
++            'form?-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form?')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_brackets_prefix(self):
++        """
++        Test prefix containing [] (regex character class) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form[0]-TOTAL_FORMS': '1',
++            'form[0]-INITIAL_FORMS': '1',
++            'form[0]-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form[0]')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_parentheses_prefix(self):
++        """
++        Test prefix containing () (regex group) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form(1)-TOTAL_FORMS': '1',
++            'form(1)-INITIAL_FORMS': '1',
++            'form(1)-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form(1)')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_pipe_prefix(self):
++        """
++        Test prefix containing | (regex alternation) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form|alt-TOTAL_FORMS': '1',
++            'form|alt-INITIAL_FORMS': '1',
++            'form|alt-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form|alt')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_backslash_prefix(self):
++        """
++        Test prefix containing \\ (regex escape) is handled correctly.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            'form\\test-TOTAL_FORMS': '1',
++            'form\\test-INITIAL_FORMS': '1',
++            'form\\test-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='form\\test')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_with_multiple_special_chars_prefix(self):
++        """
++        Test prefix containing multiple regex special characters.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        # Prefix with multiple special regex chars: $, ., *, +
++        data = {
++            '$.*+-TOTAL_FORMS': '1',
++            '$.*+-INITIAL_FORMS': '1',
++            '$.*+-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        pks = m._get_edited_object_pks(request, prefix='$.*+')
++        self.assertEqual(pks, [str(a.pk)])
++
++    def test_get_edited_object_pks_empty_result_with_special_prefix(self):
++        """
++        Test that no false matches occur with regex special characters.
++        
++        This tests that a prefix like "form." doesn't accidentally match
++        "formX-0-uuid" when it shouldn't.
++        """
++        a = Swallow.objects.create(origin='Swallow A', load=4, speed=1)
++        
++        m = SwallowAdmin(Swallow, custom_site)
++        data = {
++            # Only has formX, not form.
++            'formX-TOTAL_FORMS': '1',
++            'formX-INITIAL_FORMS': '1',
++            'formX-0-uuid': str(a.pk),
++        }
++        request = self.factory.post('/swallow/', data=data)
++        # Looking for prefix "form." should NOT match "formX"
++        pks = m._get_edited_object_pks(request, prefix='form.')
++        self.assertEqual(pks, [])

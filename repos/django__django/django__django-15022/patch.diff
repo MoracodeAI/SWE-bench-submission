@@ -1,0 +1,347 @@
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 66f3396a6b..2c8e005acc 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -1031,18 +1031,37 @@ class ModelAdmin(BaseModelAdmin):
+         if search_fields and search_term:
+             orm_lookups = [construct_search(str(search_field))
+                            for search_field in search_fields]
+-            for bit in smart_split(search_term):
+-                if bit.startswith(('"', "'")) and bit[0] == bit[-1]:
+-                    bit = unescape_string_literal(bit)
+-                or_queries = models.Q(
+-                    *((orm_lookup, bit) for orm_lookup in orm_lookups),
+-                    _connector=models.Q.OR,
+-                )
+-                queryset = queryset.filter(or_queries)
+-            may_have_duplicates |= any(
++            may_have_duplicates = any(
+                 lookup_spawns_duplicates(self.opts, search_spec)
+                 for search_spec in orm_lookups
+             )
++            if may_have_duplicates:
++                # Use separate filter() calls for each search term to preserve
++                # correct semantics for multi-valued relations. Each filter()
++                # creates a new join, but this is necessary to correctly match
++                # different related objects for different search terms.
++                for bit in smart_split(search_term):
++                    if bit.startswith(('"', "'")) and bit[0] == bit[-1]:
++                        bit = unescape_string_literal(bit)
++                    or_queries = models.Q(
++                        *((orm_lookup, bit) for orm_lookup in orm_lookups),
++                        _connector=models.Q.OR,
++                    )
++                    queryset = queryset.filter(or_queries)
++            else:
++                # Combine all search terms into a single filter() call to avoid
++                # creating unnecessary joins when search fields don't involve
++                # multi-valued relations.
++                search_conditions = models.Q()
++                for bit in smart_split(search_term):
++                    if bit.startswith(('"', "'")) and bit[0] == bit[-1]:
++                        bit = unescape_string_literal(bit)
++                    or_queries = models.Q(
++                        *((orm_lookup, bit) for orm_lookup in orm_lookups),
++                        _connector=models.Q.OR,
++                    )
++                    search_conditions &= or_queries
++                queryset = queryset.filter(search_conditions)
+         return queryset, may_have_duplicates
+ 
+     def get_preserved_filters(self, request):
+diff --git a/tests/admin_changelist/test_search_optimization.py b/tests/admin_changelist/test_search_optimization.py
+new file mode 100644
+index 0000000000..8bd348e9ca
+--- /dev/null
++++ b/tests/admin_changelist/test_search_optimization.py
+@@ -0,0 +1,94 @@
++"""
++Tests for avoiding unnecessary JOINs when searching with multiple words
++in admin changelist. Regression tests for ticket #17932.
++"""
++from django.contrib.admin.views.main import SEARCH_VAR
++from django.contrib.auth.models import User
++from django.test import TestCase, override_settings
++from django.test.client import RequestFactory
++
++from .admin import ConcertAdmin, site as custom_site
++from .models import Concert, Group
++
++
++@override_settings(ROOT_URLCONF='admin_changelist.urls')
++class SearchJoinOptimizationTests(TestCase):
++    """
++    Tests for avoiding unnecessary JOINs when searching with multiple words
++    in admin changelist. Regression tests for ticket #17932.
++    """
++    factory = RequestFactory()
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.superuser = User.objects.create_superuser(
++            username='super', email='a@b.com', password='xxx'
++        )
++
++    def test_no_unnecessary_joins(self):
++        """
++        When searching with multiple words across related fields, the number
++        of JOINs should not increase with each search word.
++        """
++        band = Group.objects.create(name='The Hype')
++        Concert.objects.create(name='Woodstock', group=band)
++
++        m = ConcertAdmin(Concert, custom_site)
++        m.search_fields = ['group__name']
++
++        # Search with one word
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        one_word_joins = str(cl.queryset.query).count('JOIN')
++
++        # Search with two words
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'the hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        two_words_joins = str(cl.queryset.query).count('JOIN')
++
++        # Search with three words
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'the hype band'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        three_words_joins = str(cl.queryset.query).count('JOIN')
++
++        # The number of JOINs should be the same regardless of the number
++        # of search words.
++        self.assertEqual(one_word_joins, two_words_joins)
++        self.assertEqual(two_words_joins, three_words_joins)
++
++    def test_no_unnecessary_joins_with_multiple_search_fields(self):
++        """
++        When searching with multiple words across multiple related fields,
++        the number of JOINs should not increase with each search word.
++        """
++        band = Group.objects.create(name='The Hype')
++        Concert.objects.create(name='Woodstock', group=band)
++
++        m = ConcertAdmin(Concert, custom_site)
++        m.search_fields = ['name', 'group__name']
++
++        # Search with one word
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'woodstock'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        one_word_joins = str(cl.queryset.query).count('JOIN')
++
++        # Search with two words
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'woodstock hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        two_words_joins = str(cl.queryset.query).count('JOIN')
++
++        # Search with three words
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'woodstock the hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++        three_words_joins = str(cl.queryset.query).count('JOIN')
++
++        # The number of JOINs should be the same regardless of the number
++        # of search words.
++        self.assertEqual(one_word_joins, two_words_joins)
++        self.assertEqual(two_words_joins, three_words_joins)
+diff --git a/tests/admin_changelist/tests.py b/tests/admin_changelist/tests.py
+index 92ea0dd718..7d49bc1a0f 100644
+--- a/tests/admin_changelist/tests.py
++++ b/tests/admin_changelist/tests.py
+@@ -1644,9 +1644,189 @@ class SeleniumTests(AdminSeleniumTestCase):
+         try:
+             self.assertEqual(
+                 alert.text,
+-                'You have selected an action, and you haven’t made any '
+-                'changes on individual fields. You’re probably looking for '
++                'You have selected an action, and you haven\'t made any '
++                'changes on individual fields. You\'re probably looking for '
+                 'the Go button rather than the Save button.',
+             )
+         finally:
+             alert.dismiss()
++
++
++@override_settings(ROOT_URLCONF="admin_changelist.urls")
++class SearchFieldsJoinsTests(TestCase):
++    """
++    Tests for the unnecessary joins optimization in admin changelist search.
++    When search_fields don't involve multi-valued relations, multiple search
++    terms should be combined into a single filter() to avoid unnecessary joins.
++    When search_fields involve multi-valued relations, separate filter() calls
++    should be used to preserve correct semantics.
++    """
++    factory = RequestFactory()
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.superuser = User.objects.create_superuser(
++            username='super', email='a@b.com', password='xxx'
++        )
++
++    def test_search_without_multi_valued_relations_reduces_joins(self):
++        """
++        When search fields don't involve multi-valued relations, searching
++        with multiple terms should not create unnecessary joins.
++        """
++        band = Group.objects.create(name='The Hype')
++        concert = Concert.objects.create(name='Woodstock', group=band)
++
++        m = ConcertAdmin(Concert, custom_site)
++        # Only single-valued relation (FK from Concert to Group)
++        m.search_fields = ['name', 'group__name']
++
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'wood hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        # With the optimization, searching for two words should result in
++        # only one JOIN to the group table, not two.
++        query_string = str(cl.queryset.query)
++        # Count the number of JOINs to admin_changelist_group
++        join_count = query_string.count('JOIN')
++        self.assertEqual(join_count, 1, f"Expected 1 JOIN but got {join_count}: {query_string}")
++        # The search should still work correctly
++        self.assertCountEqual(cl.queryset, [concert])
++
++    def test_search_with_multi_valued_relations_preserves_semantics(self):
++        """
++        When search fields involve multi-valued relations (like M2M or reverse FK),
++        separate filter() calls should be used to allow different search terms
++        to match different related objects.
++        """
++        band = Group.objects.create(name='Duo')
++        mary = Musician.objects.create(name='Mary Halvorson')
++        jonathan = Musician.objects.create(name='Jonathan Finlayson')
++        band.members.set([mary, jonathan])
++
++        m = GroupAdmin(Group, custom_site)
++        # members__name is a multi-valued relation (M2M)
++        m.search_fields = ['name', 'members__name']
++
++        # Searching for 'Mary Jonathan Duo' should find the band because:
++        # - 'Mary' matches one member
++        # - 'Jonathan' matches another member
++        # - 'Duo' matches the name
++        # With a single combined filter, this wouldn't work because no single
++        # member row has both 'Mary' AND 'Jonathan' in their name.
++        request = self.factory.get('/group/', data={SEARCH_VAR: 'Mary Jonathan Duo'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        self.assertEqual(cl.queryset.count(), 1)
++        self.assertCountEqual(cl.queryset, [band])
++
++    def test_search_without_related_fields_no_joins(self):
++        """
++        When searching only on local fields, no joins should be created.
++        """
++        Group.objects.create(name='The Beatles')
++        Group.objects.create(name='The Rolling Stones')
++
++        m = GroupAdmin(Group, custom_site)
++        m.search_fields = ['name']  # Only local field
++
++        request = self.factory.get('/group/', data={SEARCH_VAR: 'The Beatles'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        query_string = str(cl.queryset.query)
++        # No JOINs should be present for local field search
++        self.assertNotIn('JOIN', query_string)
++        self.assertEqual(cl.queryset.count(), 1)
++
++
++@override_settings(ROOT_URLCONF="admin_changelist.urls")
++class SearchFieldsJoinsTests(TestCase):
++    """
++    Tests for the unnecessary joins optimization in admin changelist search.
++    When search_fields don't involve multi-valued relations, multiple search
++    terms should be combined into a single filter() to avoid unnecessary joins.
++    When search_fields involve multi-valued relations, separate filter() calls
++    should be used to preserve correct semantics.
++    """
++    factory = RequestFactory()
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.superuser = User.objects.create_superuser(
++            username='super', email='a@b.com', password='xxx'
++        )
++
++    def test_search_without_multi_valued_relations_reduces_joins(self):
++        """
++        When search fields don't involve multi-valued relations, searching
++        with multiple terms should not create unnecessary joins.
++        """
++        band = Group.objects.create(name='The Hype')
++        concert = Concert.objects.create(name='Woodstock', group=band)
++
++        m = ConcertAdmin(Concert, custom_site)
++        # Only single-valued relation (FK from Concert to Group)
++        m.search_fields = ['name', 'group__name']
++
++        request = self.factory.get('/concert/', data={SEARCH_VAR: 'wood hype'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        # With the optimization, searching for two words should result in
++        # only one JOIN to the group table, not two.
++        query_string = str(cl.queryset.query)
++        # Count the number of JOINs to admin_changelist_group
++        join_count = query_string.count('JOIN')
++        self.assertEqual(join_count, 1, f"Expected 1 JOIN but got {join_count}: {query_string}")
++        # The search should still work correctly
++        self.assertCountEqual(cl.queryset, [concert])
++
++    def test_search_with_multi_valued_relations_preserves_semantics(self):
++        """
++        When search fields involve multi-valued relations (like M2M or reverse FK),
++        separate filter() calls should be used to allow different search terms
++        to match different related objects.
++        """
++        band = Group.objects.create(name='Duo')
++        mary = Musician.objects.create(name='Mary Halvorson')
++        jonathan = Musician.objects.create(name='Jonathan Finlayson')
++        band.members.set([mary, jonathan])
++
++        m = GroupAdmin(Group, custom_site)
++        # members__name is a multi-valued relation (M2M)
++        m.search_fields = ['name', 'members__name']
++
++        # Searching for 'Mary Jonathan Duo' should find the band because:
++        # - 'Mary' matches one member
++        # - 'Jonathan' matches another member
++        # - 'Duo' matches the name
++        # With a single combined filter, this wouldn't work because no single
++        # member row has both 'Mary' AND 'Jonathan' in their name.
++        request = self.factory.get('/group/', data={SEARCH_VAR: 'Mary Jonathan Duo'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        self.assertEqual(cl.queryset.count(), 1)
++        self.assertCountEqual(cl.queryset, [band])
++
++    def test_search_without_related_fields_no_joins(self):
++        """
++        When searching only on local fields, no joins should be created.
++        """
++        Group.objects.create(name='The Beatles')
++        Group.objects.create(name='The Rolling Stones')
++
++        m = GroupAdmin(Group, custom_site)
++        m.search_fields = ['name']  # Only local field
++
++        request = self.factory.get('/group/', data={SEARCH_VAR: 'The Beatles'})
++        request.user = self.superuser
++        cl = m.get_changelist_instance(request)
++
++        query_string = str(cl.queryset.query)
++        # No JOINs should be present for local field search
++        self.assertNotIn('JOIN', query_string)
++        self.assertEqual(cl.queryset.count(), 1)

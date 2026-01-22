@@ -1,0 +1,223 @@
+diff --git a/sympy/parsing/latex/_parse_latex_antlr.py b/sympy/parsing/latex/_parse_latex_antlr.py
+index 2e4a45ad20..6425b544d9 100644
+--- a/sympy/parsing/latex/_parse_latex_antlr.py
++++ b/sympy/parsing/latex/_parse_latex_antlr.py
+@@ -382,7 +382,17 @@ def convert_frac(frac):
+ 
+     expr_top = convert_expr(frac.upper)
+     expr_bot = convert_expr(frac.lower)
+-    inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
++    # When expr_bot is a Pow with negative exponent (e.g., 1/x = x^-1),
++    # compute the inverse by negating the exponent to avoid nested Pow structures
++    # that print incorrectly (e.g., Pow(Pow(x,-1),-1) prints as /1/x instead of /(1/x))
++    if isinstance(expr_bot, sympy.Pow) and expr_bot.exp.is_negative:
++        neg_exp = -expr_bot.exp
++        if neg_exp == 1:
++            inverse_denom = expr_bot.base
++        else:
++            inverse_denom = sympy.Pow(expr_bot.base, neg_exp, evaluate=False)
++    else:
++        inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
+     if expr_top == 1:
+         return inverse_denom
+     else:
+diff --git a/sympy/parsing/tests/test_latex.py b/sympy/parsing/tests/test_latex.py
+index f5c61cde13..e0c8f81a03 100644
+--- a/sympy/parsing/tests/test_latex.py
++++ b/sympy/parsing/tests/test_latex.py
+@@ -319,3 +319,65 @@ def test_failing_not_parseable():
+     for latex_str in FAILING_BAD_STRINGS:
+         with raises(LaTeXParsingError):
+             parse_latex(latex_str)
++
++
++class TestNestedFractions:
++    """Test class for nested fractions parsing issue.
++    
++    Regression test for the bug where parsing nested fractions like
++    \\frac{\\frac{a^3+b}{c}}{\\frac{1}{c^2}} yielded wrong expression
++    due to missing brackets.
++    """
++    
++    def test_nested_frac_with_one_numerator(self):
++        """Test that 1/x^2 in denominator is properly grouped."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, c = symbols('a b c')
++        
++        # The problematic expression from the issue
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        
++        # When simplified, (a^3+b)/c divided by 1/c^2 should equal (a^3+b)*c
++        expected = (a**3 + b) * c
++        assert simplify(result) == expected
++        
++        # Also verify the string representation has proper grouping
++        result_str = str(result)
++        # The denominator should be properly grouped (not /1/c**2)
++        assert "/1/" not in result_str or "((" in result_str
++    
++    def test_nested_frac_general(self):
++        """Test general nested fractions."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        x, y = symbols('x y')
++        
++        # \frac{\frac{x}{y}}{\frac{1}{y}} should equal x
++        result = parse_latex(r"\frac{\frac{x}{y}}{\frac{1}{y}}")
++        assert simplify(result) == x
++        
++        # \frac{1}{\frac{1}{x}} should equal x
++        result2 = parse_latex(r"\frac{1}{\frac{1}{x}}")
++        assert simplify(result2) == x
++    
++    def test_simple_frac_still_works(self):
++        """Ensure simple fractions still work correctly after the fix."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, x = symbols('a b x')
++        
++        # Simple fraction
++        result = parse_latex(r"\frac{a}{b}")
++        assert simplify(result) == a/b
++        
++        # 1/x should still work
++        result2 = parse_latex(r"\frac{1}{x}")
++        assert simplify(result2) == 1/x
++        
++        # Fraction with numerator 1
++        result3 = parse_latex(r"\frac{1}{x^2}")
++        assert simplify(result3) == 1/x**2
+diff --git a/sympy/parsing/tests/test_latex_nested_frac.py b/sympy/parsing/tests/test_latex_nested_frac.py
+new file mode 100644
+index 0000000000..f0f009cbe9
+--- /dev/null
++++ b/sympy/parsing/tests/test_latex_nested_frac.py
+@@ -0,0 +1,124 @@
++"""
++Test for the nested fraction parsing fix.
++
++This tests the fix for the issue where parsing LaTeX nested fractions
++like ``\\frac{\\frac{a^3+b}{c}}{\\frac{1}{c^2}}`` resulted in wrong 
++expressions due to missing brackets in the denominator.
++
++Before the fix: ``((a**3 + b)/c)/1/(c**2)``
++After the fix: ``c**2*((a**3 + b)/c)`` (mathematically equivalent to the correct result)
++
++The expected mathematical result is ``((a**3 + b)/c)/(1/(c**2))`` = ``c*(a**3 + b)``
++"""
++
++from sympy.testing.pytest import raises
++from sympy.external import import_module
++from sympy import Symbol, simplify, Mul, Pow
++from sympy.abc import a, b, c, x, y
++
++antlr4 = import_module("antlr4")
++
++# disable tests if antlr4-python*-runtime is not present
++if not antlr4:
++    disabled = True
++
++
++class TestNestedFractionParsing:
++    """Test class for nested fraction parsing fix."""
++
++    def test_nested_fraction_basic(self):
++        """Test basic nested fraction parsing produces correct mathematical result."""
++        from sympy.parsing.latex import parse_latex
++        
++        # The problematic expression from the issue
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        
++        # The expected mathematical result is ((a^3+b)/c) / (1/c^2) = (a^3+b)/c * c^2 = c*(a^3+b)
++        expected_simplified = c * (a**3 + b)
++        
++        assert simplify(result - expected_simplified) == 0, \
++            f"Expected {expected_simplified}, got {simplify(result)}"
++
++    def test_nested_fraction_str_representation(self):
++        """Test that nested fraction string representation is correct.
++        
++        The string representation should not have the misleading /1/(c**2) pattern
++        which looks like division by 1 followed by division by c**2.
++        """
++        from sympy.parsing.latex import parse_latex
++        
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        result_str = str(result)
++        
++        # The result should NOT have the buggy pattern /1/(c**2)
++        # which would indicate incorrect associativity
++        assert '/1/' not in result_str, \
++            f"String representation should not have '/1/' pattern, got: {result_str}"
++
++    def test_simple_fraction_unchanged(self):
++        """Test that simple fractions still parse correctly."""
++        from sympy.parsing.latex import parse_latex
++        
++        # Simple fractions should remain unchanged
++        assert parse_latex(r"\frac{1}{x}") == Pow(x, -1)
++        assert parse_latex(r"\frac{a}{b}") == Mul(a, Pow(b, -1))
++
++    def test_double_inverse_fraction(self):
++        """Test 1/(1/x) = x."""
++        from sympy.parsing.latex import parse_latex
++        
++        result = parse_latex(r"\frac{1}{\frac{1}{x}}")
++        
++        # 1/(1/x) = x
++        assert result == x, f"Expected x, got {result}"
++
++    def test_nested_fraction_numerical_check(self):
++        """Test nested fraction with numerical evaluation."""
++        from sympy.parsing.latex import parse_latex
++        
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        
++        # Substitute numerical values and verify
++        # With a=1, b=2, c=3:
++        # ((1+2)/3) / (1/9) = (3/3) / (1/9) = 1 / (1/9) = 9
++        numerical = float(result.subs([(a, 1), (b, 2), (c, 3)]))
++        expected = 9.0
++        
++        assert abs(numerical - expected) < 1e-10, \
++            f"Expected {expected}, got {numerical}"
++
++    def test_complex_nested_fraction(self):
++        """Test more complex nested fractions."""
++        from sympy.parsing.latex import parse_latex
++        
++        # \frac{1}{\frac{1}{\frac{1}{x}}} = \frac{1}{x} 
++        result = parse_latex(r"\frac{1}{\frac{1}{\frac{1}{x}}}")
++        expected = Pow(x, -1)
++        
++        assert simplify(result - expected) == 0, \
++            f"Expected {expected}, got {simplify(result)}"
++
++    def test_fraction_with_power_denominator(self):
++        """Test fraction where denominator is a power."""
++        from sympy.parsing.latex import parse_latex
++        
++        # \frac{a}{\frac{1}{b^2}} = a * b^2
++        result = parse_latex(r"\frac{a}{\frac{1}{b^2}}")
++        expected_simplified = a * b**2
++        
++        assert simplify(result - expected_simplified) == 0, \
++            f"Expected {expected_simplified}, got {simplify(result)}"
++
++
++def test_nested_fraction_issue():
++    """Standalone test function for the nested fraction issue."""
++    from sympy.parsing.latex import parse_latex
++    
++    result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++    
++    # Mathematical check
++    expected_simplified = c * (a**3 + b)
++    assert simplify(result - expected_simplified) == 0
++    
++    # String representation check - should not have buggy /1/ pattern
++    assert '/1/' not in str(result)

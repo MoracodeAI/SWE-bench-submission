@@ -1,0 +1,142 @@
+2026-01-09 06:05:02,333 - INFO - Creating container for django__django-14915...
+2026-01-09 06:05:02,382 - INFO - Container for django__django-14915 created: d858722130913cd5586b91c61ce6b74fda2b5a2b31b82bc38ab431ca86709c9c
+2026-01-09 06:05:02,497 - INFO - Container for django__django-14915 started: d858722130913cd5586b91c61ce6b74fda2b5a2b31b82bc38ab431ca86709c9c
+2026-01-09 06:05:02,497 - INFO - Intermediate patch for django__django-14915 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14915/patch.diff, now applying to container...
+2026-01-09 06:05:02,602 - INFO - >>>>> Applied Patch:
+Checking patch django/forms/models.py...
+Checking patch tests/model_forms/test_modelchoicefield.py...
+Applied patch django/forms/models.py cleanly.
+Applied patch tests/model_forms/test_modelchoicefield.py cleanly.
+
+2026-01-09 06:05:10,079 - INFO - Git diff before:
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 5dcf923c12..7effb202e3 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -1166,6 +1166,9 @@ class ModelChoiceIteratorValue:
+     def __str__(self):
+         return str(self.value)
+ 
++    def __hash__(self):
++        return hash(self.value)
++
+     def __eq__(self, other):
+         if isinstance(other, ModelChoiceIteratorValue):
+             other = other.value
+diff --git a/tests/model_forms/test_modelchoicefield.py b/tests/model_forms/test_modelchoicefield.py
+index 2a0c05d803..32873866b9 100644
+--- a/tests/model_forms/test_modelchoicefield.py
++++ b/tests/model_forms/test_modelchoicefield.py
+@@ -1,8 +1,10 @@
+ import datetime
+ 
++import json
++
+ from django import forms
+ from django.core.exceptions import ValidationError
+-from django.forms.models import ModelChoiceIterator
++from django.forms.models import ModelChoiceIterator, ModelChoiceIteratorValue
+ from django.forms.widgets import CheckboxSelectMultiple
+ from django.template import Context, Template
+ from django.test import TestCase
+@@ -373,3 +375,75 @@ class ModelChoiceFieldTests(TestCase):
+         )
+         with self.assertNumQueries(2):
+             template.render(Context({'form': CategoriesForm()}))
++
++
++class ModelChoiceIteratorValueTests(TestCase):
++    """
++    Tests for ModelChoiceIteratorValue to ensure it's hashable.
++    Regression tests for the issue where ModelChoiceIteratorValue was not
++    hashable, causing errors when using value in dict lookups.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.c1 = Category.objects.create(name='Entertainment', slug='entertainment', url='entertainment')
++        cls.c2 = Category.objects.create(name='A test', slug='test', url='test')
++
++    def test_value_is_hashable(self):
++        """ModelChoiceIteratorValue is hashable."""
++        value = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        # Should not raise TypeError
++        hash(value)
++
++    def test_value_can_be_used_as_dict_key(self):
++        """ModelChoiceIteratorValue can be used as a dictionary key."""
++        value = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        d = {value: 'test'}
++        self.assertEqual(d[value], 'test')
++
++    def test_value_in_dict_lookup(self):
++        """
++        ModelChoiceIteratorValue can be used in 'in' operator with dict.
++        This is the original use case from the issue report.
++        """
++        class CustomSelect(forms.Select):
++            def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
++                context = super().create_option(name, value, label, selected, index, subindex, attrs)
++                if not value:
++                    return context
++                # This is the pattern that was failing: value in dict
++                show_fields = {self.c1.pk: ['first_name', 'last_name']}
++                if value in show_fields:
++                    context['attrs']['data-fields'] = json.dumps(show_fields[value])
++                return context
++
++        # Set the c1 reference on the widget class for the test
++        CustomSelect.c1 = self.c1
++
++        class CustomModelChoiceField(forms.ModelChoiceField):
++            widget = CustomSelect
++
++        field = CustomModelChoiceField(Category.objects.all())
++        # Rendering should not raise TypeError
++        field.widget.render('name', None)
++
++    def test_value_in_set(self):
++        """ModelChoiceIteratorValue can be added to a set."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c2.pk, self.c2)
++        s = {value1, value2}
++        self.assertEqual(len(s), 2)
++
++    def test_equal_values_have_same_hash(self):
++        """Two ModelChoiceIteratorValue instances with same value should have same hash."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        self.assertEqual(hash(value1), hash(value2))
++        self.assertEqual(value1, value2)
++
++    def test_different_values_can_have_different_hash(self):
++        """Two ModelChoiceIteratorValue instances with different values."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c2.pk, self.c2)
++        # They should not be equal
++        self.assertNotEqual(value1, value2)
+2026-01-09 06:05:10,079 - INFO - Eval script for django__django-14915 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14915/eval.sh; copying to container...
+2026-01-09 06:05:15,370 - INFO - Test runtime: 5.26 seconds
+2026-01-09 06:05:15,370 - INFO - Test output for django__django-14915 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14915/test_output.txt
+2026-01-09 06:05:15,425 - INFO - Git diff after:
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 5dcf923c12..7effb202e3 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -1166,6 +1166,9 @@ class ModelChoiceIteratorValue:
+     def __str__(self):
+         return str(self.value)
+ 
++    def __hash__(self):
++        return hash(self.value)
++
+     def __eq__(self, other):
+         if isinstance(other, ModelChoiceIteratorValue):
+             other = other.value
+2026-01-09 06:05:15,426 - INFO - Git diff changed after running eval script
+2026-01-09 06:05:15,426 - INFO - Grading answer for django__django-14915...
+2026-01-09 06:05:15,426 - INFO - report: {'django__django-14915': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_choice_value_hash (model_forms.test_modelchoicefield.ModelChoiceFieldTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_basics (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choice_iterator_passes_model_to_widget (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices_bool (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices_bool_empty_label (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices_freshness (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices_not_fetched_when_not_rendering (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_choices_radio_blank (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_clean_model_instance (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_clean_to_field_name (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_custom_choice_iterator_passes_model_to_widget (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_deepcopies_widget (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_disabled_modelchoicefield (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_disabled_modelchoicefield_has_changed (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_disabled_modelchoicefield_initial_model_instance (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_disabled_modelmultiplechoicefield_has_changed (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_disabled_multiplemodelchoicefield (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', "ModelChoiceField with RadioSelect widget doesn't produce unnecessary", "Widgets that render multiple subwidgets shouldn't make more than one", 'Iterator defaults to ModelChoiceIterator and can be overridden with', 'test_queryset_manager (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_queryset_none (model_forms.test_modelchoicefield.ModelChoiceFieldTests)', 'test_result_cache_not_shared (model_forms.test_modelchoicefield.ModelChoiceFieldTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14915: resolved: True
+2026-01-09 06:05:15,426 - INFO - Attempting to stop container sweb.eval.django__django-14915.moracode-run-007...
+2026-01-09 06:05:30,577 - INFO - Attempting to remove container sweb.eval.django__django-14915.moracode-run-007...
+2026-01-09 06:05:30,603 - INFO - Container sweb.eval.django__django-14915.moracode-run-007 removed.

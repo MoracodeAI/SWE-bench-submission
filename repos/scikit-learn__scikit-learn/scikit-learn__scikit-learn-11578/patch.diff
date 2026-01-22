@@ -1,0 +1,251 @@
+diff --git a/sklearn/linear_model/logistic.py b/sklearn/linear_model/logistic.py
+index e4ea696ce7..389e53b600 100644
+--- a/sklearn/linear_model/logistic.py
++++ b/sklearn/linear_model/logistic.py
+@@ -922,7 +922,8 @@ def _log_reg_scoring_path(X, y, train, test, pos_class=None, Cs=10,
+         check_input=False, max_squared_sum=max_squared_sum,
+         sample_weight=sample_weight)
+ 
+-    log_reg = LogisticRegression(fit_intercept=fit_intercept)
++    log_reg = LogisticRegression(solver=solver, multi_class=multi_class,
++                                 fit_intercept=fit_intercept)
+ 
+     # The score method of Logistic Regression has a classes_ attribute.
+     if multi_class == 'ovr':
+diff --git a/sklearn/linear_model/tests/test_logistic_multinomial_scoring.py b/sklearn/linear_model/tests/test_logistic_multinomial_scoring.py
+new file mode 100644
+index 0000000000..c63f172748
+--- /dev/null
++++ b/sklearn/linear_model/tests/test_logistic_multinomial_scoring.py
+@@ -0,0 +1,231 @@
++"""
++Tests for the bug fix related to LogisticRegressionCV(multi_class='multinomial')
++using OvR approach instead of softmax for probabilistic scorers.
++
++See issue: For probabilistic scorers, LogisticRegressionCV(multi_class='multinomial')
++uses OvR to calculate scores.
++"""
++import numpy as np
++import pytest
++
++from sklearn.datasets import make_classification
++from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
++from sklearn.linear_model.logistic import _log_reg_scoring_path
++from sklearn.metrics import log_loss
++from sklearn.utils.extmath import softmax
++from sklearn.utils.testing import assert_almost_equal, assert_greater
++
++
++class TestLogisticRegressionCVMultinomialScoring:
++    """Test class for LogisticRegressionCV multinomial scoring fix."""
++
++    def test_log_reg_scoring_path_multinomial_uses_softmax(self):
++        """Test that _log_reg_scoring_path uses softmax for multinomial.
++        
++        When multi_class='multinomial' is specified, the LogisticRegression
++        instance used for scoring should use softmax (multinomial) probability
++        estimates, not OvR normalization.
++        
++        This is a regression test for the bug where the LogisticRegression
++        instance in _log_reg_scoring_path was initialized without the
++        multi_class parameter, causing it to default to 'ovr'.
++        """
++        np.random.seed(1234)
++        
++        n_samples = 200
++        n_features = 10
++        n_classes = 3
++        
++        X, y = make_classification(
++            n_samples=n_samples,
++            n_features=n_features, 
++            n_classes=n_classes,
++            n_informative=5,
++            n_redundant=2,
++            random_state=0
++        )
++        
++        # Split into train/test
++        test_size = int(n_samples * 0.2)
++        test = np.random.choice(range(n_samples), size=test_size, replace=False)
++        train = [idx for idx in range(n_samples) if idx not in test]
++        
++        # Get coefficients and scores from _log_reg_scoring_path with multinomial
++        coefs, Cs, scores, _ = _log_reg_scoring_path(
++            X, y, train, test,
++            fit_intercept=True,
++            scoring='neg_log_loss',
++            multi_class='multinomial',
++            solver='lbfgs',
++            max_iter=1000
++        )
++        
++        # Get the first C value's coefficients
++        c_index = 0
++        coef = coefs[c_index]
++        score_from_path = scores[c_index]
++        
++        # Create a LogisticRegression instance with multi_class='multinomial'
++        # and manually set the coefficients
++        lr_multinomial = LogisticRegression(
++            fit_intercept=True,
++            multi_class='multinomial',
++            solver='lbfgs'
++        )
++        lr_multinomial.classes_ = np.unique(y[train])
++        lr_multinomial.coef_ = coef[:, :-1]
++        lr_multinomial.intercept_ = coef[:, -1]
++        
++        # Get predictions using multinomial (softmax) method
++        proba_multinomial = lr_multinomial.predict_proba(X[test])
++        
++        # Calculate expected score using multinomial probabilities
++        expected_score_multinomial = -log_loss(y[test], proba_multinomial)
++        
++        # Now create an OvR instance for comparison
++        lr_ovr = LogisticRegression(
++            fit_intercept=True,
++            multi_class='ovr',
++            solver='lbfgs'
++        )
++        lr_ovr.classes_ = np.unique(y[train])
++        lr_ovr.coef_ = coef[:, :-1]
++        lr_ovr.intercept_ = coef[:, -1]
++        
++        # Get predictions using OvR method
++        proba_ovr = lr_ovr.predict_proba(X[test])
++        expected_score_ovr = -log_loss(y[test], proba_ovr)
++        
++        # The score from _log_reg_scoring_path should match the multinomial score,
++        # not the OvR score
++        assert_almost_equal(
++            score_from_path, expected_score_multinomial, decimal=5,
++            err_msg="Score from _log_reg_scoring_path with multi_class='multinomial' "
++                    "should match the score calculated using softmax probabilities"
++        )
++        
++        # Verify OvR and multinomial give different results
++        # (unless they happen to be exactly equal, which is unlikely)
++        # This checks that there is a meaningful difference
++        assert not np.allclose(proba_multinomial, proba_ovr, atol=1e-5), \
++            "Multinomial and OvR probabilities should differ for this test to be meaningful"
++
++    def test_logistic_regression_cv_multinomial_with_neg_log_loss(self):
++        """Test LogisticRegressionCV with multinomial and neg_log_loss scorer.
++        
++        This test ensures that when using LogisticRegressionCV with 
++        multi_class='multinomial' and scoring='neg_log_loss', the cross-validation
++        scores are computed using softmax probabilities, not OvR probabilities.
++        """
++        np.random.seed(42)
++        
++        X, y = make_classification(
++            n_samples=150,
++            n_features=10,
++            n_classes=3,
++            n_informative=6,
++            random_state=0
++        )
++        
++        # Fit LogisticRegressionCV with multinomial and neg_log_loss scoring
++        lr_cv = LogisticRegressionCV(
++            multi_class='multinomial',
++            solver='lbfgs',
++            scoring='neg_log_loss',
++            cv=3,
++            max_iter=1000,
++            random_state=42
++        )
++        lr_cv.fit(X, y)
++        
++        # Fit a standard LogisticRegression with the best C
++        lr = LogisticRegression(
++            C=lr_cv.C_[0],
++            multi_class='multinomial',
++            solver='lbfgs',
++            max_iter=1000,
++            random_state=42
++        )
++        lr.fit(X, y)
++        
++        # Get predictions
++        proba_cv = lr_cv.predict_proba(X)
++        proba_lr = lr.predict_proba(X)
++        
++        # Both should use softmax and give similar predictions
++        assert_almost_equal(proba_cv, proba_lr, decimal=1,
++            err_msg="LogisticRegressionCV and LogisticRegression should give "
++                    "similar probability estimates when using multinomial")
++
++    def test_multinomial_scoring_better_than_ovr(self):
++        """Test that multinomial scoring gives better log_loss than OvR for multinomial-trained model.
++        
++        When a model is trained with multi_class='multinomial', using softmax
++        probabilities for scoring should give a lower log loss than using
++        OvR probabilities.
++        """
++        np.random.seed(0)
++        
++        X, y = make_classification(
++            n_samples=100,
++            n_features=10,
++            n_classes=3,
++            n_informative=6,
++            random_state=0
++        )
++        
++        # Train a multinomial model
++        clf = LogisticRegression(
++            multi_class='multinomial',
++            solver='lbfgs',
++            max_iter=1000
++        )
++        clf.fit(X, y)
++        
++        # Get softmax (multinomial) probabilities
++        proba_softmax = clf.predict_proba(X)
++        loss_softmax = log_loss(y, proba_softmax)
++        
++        # Get OvR probabilities using _predict_proba_lr
++        proba_ovr = clf._predict_proba_lr(X)
++        loss_ovr = log_loss(y, proba_ovr)
++        
++        # Softmax should give lower (better) loss for multinomial-trained model
++        assert_greater(loss_ovr, loss_softmax,
++            msg="Softmax probabilities should give lower log_loss than OvR "
++                "for a multinomial-trained model")
++
++    @pytest.mark.parametrize('solver', ['lbfgs', 'newton-cg'])
++    def test_log_reg_scoring_path_respects_solver(self, solver):
++        """Test that _log_reg_scoring_path passes solver to LogisticRegression.
++        
++        The solver parameter should be correctly passed to the LogisticRegression
++        instance used for scoring.
++        """
++        np.random.seed(42)
++        
++        X, y = make_classification(
++            n_samples=100,
++            n_features=5,
++            n_classes=3,
++            n_informative=3,
++            random_state=0
++        )
++        
++        test_size = 20
++        test = np.arange(test_size)
++        train = np.arange(test_size, 100)
++        
++        # This should not raise an error about solver compatibility
++        coefs, Cs, scores, _ = _log_reg_scoring_path(
++            X, y, train, test,
++            fit_intercept=True,
++            scoring='neg_log_loss',
++            multi_class='multinomial',
++            solver=solver,
++            max_iter=500
++        )
++        
++        # Verify we got valid scores
++        assert scores.shape[0] > 0
++        assert np.all(np.isfinite(scores))

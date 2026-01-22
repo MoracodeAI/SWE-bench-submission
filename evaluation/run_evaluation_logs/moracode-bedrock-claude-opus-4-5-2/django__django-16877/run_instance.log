@@ -1,0 +1,63 @@
+2026-01-09 06:10:39,041 - INFO - Creating container for django__django-16877...
+2026-01-09 06:10:39,091 - INFO - Container for django__django-16877 created: 1884ee10b9e2777c35071735b72602c52a45a7e762282af1a6c60b3c0ab4dcc8
+2026-01-09 06:10:39,204 - INFO - Container for django__django-16877 started: 1884ee10b9e2777c35071735b72602c52a45a7e762282af1a6c60b3c0ab4dcc8
+2026-01-09 06:10:39,204 - INFO - Intermediate patch for django__django-16877 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16877/patch.diff, now applying to container...
+2026-01-09 06:10:39,308 - INFO - >>>>> Applied Patch:
+Checking patch django/template/defaultfilters.py...
+Checking patch tests/template_tests/filter_tests/test_escapeseq.py...
+Applied patch django/template/defaultfilters.py cleanly.
+Applied patch tests/template_tests/filter_tests/test_escapeseq.py cleanly.
+
+2026-01-09 06:10:45,730 - INFO - Git diff before:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 5289ef34a0..baa342a2db 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -498,6 +498,16 @@ def safeseq(value):
+     return [mark_safe(obj) for obj in value]
+ 
+ 
++@register.filter(is_safe=True)
++def escapeseq(value):
++    """
++    An "escape" filter for sequences. Escape each element in the sequence,
++    individually, after converting them to strings. Return a list with the
++    results.
++    """
++    return [conditional_escape(obj) for obj in value]
++
++
+ @register.filter(is_safe=True)
+ @stringfilter
+ def striptags(value):
+2026-01-09 06:10:45,730 - INFO - Eval script for django__django-16877 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16877/eval.sh; copying to container...
+2026-01-09 06:10:50,454 - INFO - Test runtime: 4.68 seconds
+2026-01-09 06:10:50,454 - INFO - Test output for django__django-16877 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16877/test_output.txt
+2026-01-09 06:10:50,503 - INFO - Git diff after:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 5289ef34a0..baa342a2db 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -498,6 +498,16 @@ def safeseq(value):
+     return [mark_safe(obj) for obj in value]
+ 
+ 
++@register.filter(is_safe=True)
++def escapeseq(value):
++    """
++    An "escape" filter for sequences. Escape each element in the sequence,
++    individually, after converting them to strings. Return a list with the
++    results.
++    """
++    return [conditional_escape(obj) for obj in value]
++
++
+ @register.filter(is_safe=True)
+ @stringfilter
+ def striptags(value):
+2026-01-09 06:10:50,503 - INFO - Grading answer for django__django-16877...
+2026-01-09 06:10:50,503 - INFO - report: {'django__django-16877': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_autoescape_off (template_tests.filter_tests.test_escapeseq.EscapeseqTests.test_autoescape_off)', 'test_basic (template_tests.filter_tests.test_escapeseq.EscapeseqTests.test_basic)', 'test_chain_join (template_tests.filter_tests.test_escapeseq.EscapeseqTests.test_chain_join)', 'test_chain_join_autoescape_off (template_tests.filter_tests.test_escapeseq.EscapeseqTests.test_chain_join_autoescape_off)']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16877: resolved: False
+2026-01-09 06:10:50,503 - INFO - Attempting to stop container sweb.eval.django__django-16877.moracode-run-007...
+2026-01-09 06:11:05,640 - INFO - Attempting to remove container sweb.eval.django__django-16877.moracode-run-007...
+2026-01-09 06:11:05,669 - INFO - Container sweb.eval.django__django-16877.moracode-run-007 removed.

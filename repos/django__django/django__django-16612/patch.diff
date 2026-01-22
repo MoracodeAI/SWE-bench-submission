@@ -1,0 +1,101 @@
+diff --git a/django/contrib/admin/sites.py b/django/contrib/admin/sites.py
+index 61be31d890..821143595d 100644
+--- a/django/contrib/admin/sites.py
++++ b/django/contrib/admin/sites.py
+@@ -453,7 +453,14 @@ class AdminSite:
+                 pass
+             else:
+                 if getattr(match.func, "should_append_slash", True):
+-                    return HttpResponsePermanentRedirect("%s/" % request.path)
++                    return HttpResponsePermanentRedirect(
++                        "%s/" % request.path
++                        + (
++                            ("?" + request.META["QUERY_STRING"])
++                            if request.META.get("QUERY_STRING")
++                            else ""
++                        )
++                    )
+         raise Http404
+ 
+     def _build_app_dict(self, request, label=None):
+diff --git a/tests/admin_views/tests.py b/tests/admin_views/tests.py
+index 5f7aafe430..1657456242 100644
+--- a/tests/admin_views/tests.py
++++ b/tests/admin_views/tests.py
+@@ -8649,3 +8649,76 @@ class AdminSiteFinalCatchAllPatternTests(TestCase):
+         response = self.client.get(unknown_url)
+         # Does not redirect to the admin login.
+         self.assertEqual(response.status_code, 404)
++
++
++@override_settings(ROOT_URLCONF="admin_views.urls")
++class AdminSiteCatchAllViewQueryStringTests(TestCase):
++    """
++    Tests for query string preservation in AdminSite.catch_all_view() redirects.
++    """
++
++    @override_settings(APPEND_SLASH=True)
++    def test_missing_slash_append_slash_true_query_string(self):
++        """
++        catch_all_view() should preserve the query string when redirecting
++        a URL without a trailing slash to one with a trailing slash.
++        """
++        superuser = User.objects.create_user(
++            username="staff",
++            password="secret",
++            email="staff@example.com",
++            is_staff=True,
++        )
++        self.client.force_login(superuser)
++        known_url = reverse("admin:admin_views_article_changelist")
++        # URL without trailing slash but with query string.
++        response = self.client.get(known_url[:-1] + "?id=123")
++        self.assertRedirects(
++            response,
++            known_url + "?id=123",
++            status_code=301,
++            target_status_code=403,
++        )
++
++    @override_settings(APPEND_SLASH=True)
++    def test_missing_slash_append_slash_true_query_string_multiple_params(self):
++        """
++        catch_all_view() should preserve multiple query string parameters.
++        """
++        superuser = User.objects.create_user(
++            username="staff",
++            password="secret",
++            email="staff@example.com",
++            is_staff=True,
++        )
++        self.client.force_login(superuser)
++        known_url = reverse("admin:admin_views_article_changelist")
++        # URL with multiple query string parameters.
++        response = self.client.get(known_url[:-1] + "?id=123&name=test")
++        self.assertRedirects(
++            response,
++            known_url + "?id=123&name=test",
++            status_code=301,
++            target_status_code=403,
++        )
++
++    @override_settings(APPEND_SLASH=True)
++    def test_missing_slash_append_slash_true_no_query_string(self):
++        """
++        catch_all_view() should work normally without a query string.
++        """
++        superuser = User.objects.create_user(
++            username="staff",
++            password="secret",
++            email="staff@example.com",
++            is_staff=True,
++        )
++        self.client.force_login(superuser)
++        known_url = reverse("admin:admin_views_article_changelist")
++        response = self.client.get(known_url[:-1])
++        self.assertRedirects(
++            response,
++            known_url,
++            status_code=301,
++            target_status_code=403,
++        )

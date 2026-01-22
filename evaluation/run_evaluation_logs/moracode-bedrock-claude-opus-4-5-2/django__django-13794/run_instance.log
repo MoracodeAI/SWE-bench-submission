@@ -1,0 +1,123 @@
+2026-01-09 06:01:15,234 - INFO - Creating container for django__django-13794...
+2026-01-09 06:01:15,322 - INFO - Container for django__django-13794 created: 7e51a453be42d2c0d7dad527d1cc059c8c64cd32674627498a0a145a1b609d72
+2026-01-09 06:01:15,454 - INFO - Container for django__django-13794 started: 7e51a453be42d2c0d7dad527d1cc059c8c64cd32674627498a0a145a1b609d72
+2026-01-09 06:01:15,454 - INFO - Intermediate patch for django__django-13794 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13794/patch.diff, now applying to container...
+2026-01-09 06:01:15,584 - INFO - >>>>> Applied Patch:
+Checking patch django/template/defaultfilters.py...
+Checking patch tests/template_tests/filter_tests/test_add.py...
+Applied patch django/template/defaultfilters.py cleanly.
+Applied patch tests/template_tests/filter_tests/test_add.py cleanly.
+
+2026-01-09 06:01:21,780 - INFO - Git diff before:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 1c844580c6..bc0190d4f6 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -11,6 +11,7 @@ from urllib.parse import quote
+ from django.utils import formats
+ from django.utils.dateformat import format, time_format
+ from django.utils.encoding import iri_to_uri
++from django.utils.functional import Promise
+ from django.utils.html import (
+     avoid_wrapping, conditional_escape, escape, escapejs,
+     json_script as _json_script, linebreaks, strip_tags, urlize as _urlize,
+@@ -680,6 +681,14 @@ def add(value, arg):
+         try:
+             return value + arg
+         except Exception:
++            # Concatenation with lazy strings fails because the proxy
++            # doesn't implement __radd__ for str. Force evaluation and
++            # retry if either argument is a lazy string (Promise).
++            if isinstance(value, Promise) or isinstance(arg, Promise):
++                try:
++                    return str(value) + str(arg)
++                except Exception:
++                    pass
+             return ''
+ 
+ 
+diff --git a/tests/template_tests/filter_tests/test_add.py b/tests/template_tests/filter_tests/test_add.py
+index 0fcc661f4a..c2bcda8f57 100644
+--- a/tests/template_tests/filter_tests/test_add.py
++++ b/tests/template_tests/filter_tests/test_add.py
+@@ -2,6 +2,8 @@ from datetime import date, timedelta
+ 
+ from django.template.defaultfilters import add
+ from django.test import SimpleTestCase
++from django.utils.functional import lazystr
++from django.utils.translation import gettext_lazy
+ 
+ from ..utils import setup
+ 
+@@ -51,3 +53,35 @@ class FunctionTests(SimpleTestCase):
+ 
+     def test_add(self):
+         self.assertEqual(add('1', '2'), 3)
++
++class LazyStringTests(SimpleTestCase):
++    """
++    Tests for concatenating strings with lazy strings (#33397).
++    """
++
++    def test_add_lazy_string_with_string(self):
++        """Test adding a lazy string to a regular string."""
++        result = add('hello ', lazystr('world'))
++        self.assertEqual(result, 'hello world')
++
++    def test_add_string_with_lazy_string(self):
++        """Test adding a regular string to a lazy string."""
++        result = add(lazystr('hello '), 'world')
++        self.assertEqual(result, 'hello world')
++
++    def test_add_lazy_strings(self):
++        """Test adding two lazy strings."""
++        result = add(lazystr('hello '), lazystr('world'))
++        self.assertEqual(result, 'hello world')
++
++    def test_add_gettext_lazy_with_string(self):
++        """Test adding a gettext_lazy string to a regular string."""
++        lazy_str = gettext_lazy('hello')
++        result = add(lazy_str, ' world')
++        self.assertEqual(result, 'hello world')
++
++    def test_add_string_with_gettext_lazy(self):
++        """Test adding a regular string to a gettext_lazy string."""
++        lazy_str = gettext_lazy('world')
++        result = add('hello ', lazy_str)
++        self.assertEqual(result, 'hello world')
+2026-01-09 06:01:21,780 - INFO - Eval script for django__django-13794 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13794/eval.sh; copying to container...
+2026-01-09 06:01:29,134 - INFO - Test runtime: 7.31 seconds
+2026-01-09 06:01:29,134 - INFO - Test output for django__django-13794 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13794/test_output.txt
+2026-01-09 06:01:29,187 - INFO - Git diff after:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 1c844580c6..bc0190d4f6 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -11,6 +11,7 @@ from urllib.parse import quote
+ from django.utils import formats
+ from django.utils.dateformat import format, time_format
+ from django.utils.encoding import iri_to_uri
++from django.utils.functional import Promise
+ from django.utils.html import (
+     avoid_wrapping, conditional_escape, escape, escapejs,
+     json_script as _json_script, linebreaks, strip_tags, urlize as _urlize,
+@@ -680,6 +681,14 @@ def add(value, arg):
+         try:
+             return value + arg
+         except Exception:
++            # Concatenation with lazy strings fails because the proxy
++            # doesn't implement __radd__ for str. Force evaluation and
++            # retry if either argument is a lazy string (Promise).
++            if isinstance(value, Promise) or isinstance(arg, Promise):
++                try:
++                    return str(value) + str(arg)
++                except Exception:
++                    pass
+             return ''
+2026-01-09 06:01:29,187 - INFO - Git diff changed after running eval script
+2026-01-09 06:01:29,187 - INFO - Grading answer for django__django-13794...
+2026-01-09 06:01:29,187 - INFO - report: {'django__django-13794': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_add08 (template_tests.filter_tests.test_add.AddTests)', 'test_add09 (template_tests.filter_tests.test_add.AddTests)'], 'failure': ['test_lazy_add (utils_tests.test_functional.FunctionalTests)']}, 'PASS_TO_PASS': {'success': ['test_add (template_tests.filter_tests.test_add.FunctionTests)', 'cached_property caches its value and behaves like a property.', 'test_cached_property_auto_name (utils_tests.test_functional.FunctionalTests)', "Disallow this case because the decorated function wouldn't be cached.", 'test_cached_property_reuse_same_name (utils_tests.test_functional.FunctionalTests)', 'test_cached_property_set_name_not_called (utils_tests.test_functional.FunctionalTests)', 'test_classproperty_getter (utils_tests.test_functional.FunctionalTests)', 'test_classproperty_override_getter (utils_tests.test_functional.FunctionalTests)', 'test_lazy (utils_tests.test_functional.FunctionalTests)', 'lazy also finds base class methods in the proxy object', 'lazy finds the correct (overridden) method implementation', 'test_lazy_class_preparation_caching (utils_tests.test_functional.FunctionalTests)', 'test_lazy_equality (utils_tests.test_functional.FunctionalTests)', 'test_lazy_object_to_string (utils_tests.test_functional.FunctionalTests)', 'test_lazy_repr_bytes (utils_tests.test_functional.FunctionalTests)', 'test_lazy_repr_int (utils_tests.test_functional.FunctionalTests)', 'test_lazy_repr_text (utils_tests.test_functional.FunctionalTests)', 'test_add01 (template_tests.filter_tests.test_add.AddTests)', 'test_add02 (template_tests.filter_tests.test_add.AddTests)', 'test_add03 (template_tests.filter_tests.test_add.AddTests)', 'test_add04 (template_tests.filter_tests.test_add.AddTests)', 'test_add05 (template_tests.filter_tests.test_add.AddTests)', 'test_add06 (template_tests.filter_tests.test_add.AddTests)', 'test_add07 (template_tests.filter_tests.test_add.AddTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13794: resolved: False
+2026-01-09 06:01:29,188 - INFO - Attempting to stop container sweb.eval.django__django-13794.moracode-run-007...
+2026-01-09 06:01:44,364 - INFO - Attempting to remove container sweb.eval.django__django-13794.moracode-run-007...
+2026-01-09 06:01:44,426 - INFO - Container sweb.eval.django__django-13794.moracode-run-007 removed.

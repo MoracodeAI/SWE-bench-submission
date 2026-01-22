@@ -1,0 +1,95 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index a44adfc760..83a54956bf 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -425,7 +425,11 @@ class SQLCompiler:
+                 # If the columns list is limited, then all combined queries
+                 # must have the same columns list. Set the selects defined on
+                 # the query on all combined queries, if not already set.
+-                if not compiler.query.values_select and self.query.values_select:
++                if self.query.values_select and compiler.query.model == self.query.model:
++                    # Clone the query to avoid modifying the original combined
++                    # query objects, which can cause issues when the queryset
++                    # is evaluated multiple times with different values().
++                    compiler.query = compiler.query.chain()
+                     compiler.query.set_values((
+                         *self.query.extra_select,
+                         *self.query.values_select,
+diff --git a/tests/queries/test_qs_combinators.py b/tests/queries/test_qs_combinators.py
+index 3902db59e2..4a53a81893 100644
+--- a/tests/queries/test_qs_combinators.py
++++ b/tests/queries/test_qs_combinators.py
+@@ -225,3 +225,73 @@ class QuerySetSetOperationTests(TestCase):
+         qs1 = Number.objects.all()
+         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
+         self.assertEqual(qs1.difference(qs2).count(), 2)
++
++
++@skipUnlessDBFeature('supports_select_union')
++class QuerySetComposedValuesListTests(TestCase):
++    """
++    Tests for composed queries with values()/values_list() evaluated multiple times.
++    Regression test for the issue where composed queries cannot change the list
++    of columns when values()/values_list() is evaluated multiple times.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        ReservedName.objects.create(name='a', order=2)
++
++    def test_union_values_list_change_columns(self):
++        """
++        Composed queries should allow changing columns via values_list()
++        on subsequent evaluations.
++        """
++        qs1 = ReservedName.objects.all()
++        union_qs = qs1.union(qs1)
++        # First evaluation with two columns
++        result1 = union_qs.values_list('name', 'order').get()
++        self.assertEqual(result1, ('a', 2))
++        # Second evaluation with one column should return only that column
++        result2 = union_qs.values_list('order').get()
++        self.assertEqual(result2, (2,))
++
++    def test_union_values_change_columns(self):
++        """
++        Composed queries should allow changing columns via values()
++        on subsequent evaluations.
++        """
++        qs1 = ReservedName.objects.all()
++        union_qs = qs1.union(qs1)
++        # First evaluation with two columns
++        result1 = union_qs.values('name', 'order').get()
++        self.assertEqual(result1, {'name': 'a', 'order': 2})
++        # Second evaluation with one column should return only that column
++        result2 = union_qs.values('order').get()
++        self.assertEqual(result2, {'order': 2})
++
++    def test_union_values_list_flat_change_columns(self):
++        """
++        Composed queries should allow changing to flat values_list()
++        on subsequent evaluations.
++        """
++        qs1 = ReservedName.objects.all()
++        union_qs = qs1.union(qs1)
++        # First evaluation with two columns
++        result1 = union_qs.values_list('name', 'order').get()
++        self.assertEqual(result1, ('a', 2))
++        # Second evaluation with flat=True should return single value
++        result2 = union_qs.values_list('name', flat=True).get()
++        self.assertEqual(result2, 'a')
++
++    @skipUnlessDBFeature('supports_select_intersection')
++    def test_intersection_values_list_change_columns(self):
++        """
++        Intersection queries should allow changing columns via values_list()
++        on subsequent evaluations.
++        """
++        qs1 = ReservedName.objects.all()
++        intersect_qs = qs1.intersection(qs1)
++        # First evaluation with two columns
++        result1 = intersect_qs.values_list('name', 'order').get()
++        self.assertEqual(result1, ('a', 2))
++        # Second evaluation with one column should return only that column
++        result2 = intersect_qs.values_list('order').get()
++        self.assertEqual(result2, (2,))

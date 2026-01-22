@@ -1,0 +1,62 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..0606cbf4ef 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -106,6 +106,7 @@ def get_format(format_type, lang=None, use_l10n=None):
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
++    format_type = str(format_type)
+     if use_l10n is None:
+         try:
+             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/tests/i18n/tests.py b/tests/i18n/tests.py
+index 0093181f64..7549f9d9aa 100644
+--- a/tests/i18n/tests.py
++++ b/tests/i18n/tests.py
+@@ -2404,6 +2404,45 @@ class TranslationFileChangedTests(SimpleTestCase):
+         self.assertIsInstance(trans_real._active, Local)
+ 
+ 
++class LazyFormatStringTests(SimpleTestCase):
++    """
++    Tests for get_format allowing lazy strings (#20296 regression).
++    """
++
++    def test_get_format_with_lazy_string(self):
++        """
++        get_format() should accept lazy strings as format_type.
++        """
++        lazy_format = gettext_lazy("DATE_FORMAT")
++        # Should not raise TypeError
++        result = get_format(lazy_format)
++        self.assertIsNotNone(result)
++
++    def test_date_filter_with_lazy_format(self):
++        """
++        The date template filter should work with lazy format strings.
++        This is the use case from the original bug report:
++        some_date|date:_('Y-m-d')
++        """
++        template = Template('{{ d|date:format_string }}')
++        d = datetime.date(2009, 12, 31)
++        lazy_format = gettext_lazy("Y-m-d")
++        context = Context({"d": d, "format_string": lazy_format})
++        output = template.render(context)
++        self.assertEqual(output, "2009-12-31")
++
++    def test_time_filter_with_lazy_format(self):
++        """
++        The time template filter should work with lazy format strings.
++        """
++        template = Template('{{ t|time:format_string }}')
++        t = datetime.time(10, 15, 30)
++        lazy_format = gettext_lazy("H:i:s")
++        context = Context({"t": t, "format_string": lazy_format})
++        output = template.render(context)
++        self.assertEqual(output, "10:15:30")
++
++
+ class UtilsTests(SimpleTestCase):
+     def test_round_away_from_one(self):
+         tests = [

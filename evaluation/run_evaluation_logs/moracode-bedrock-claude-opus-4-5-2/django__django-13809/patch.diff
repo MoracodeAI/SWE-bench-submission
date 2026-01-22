@@ -1,0 +1,92 @@
+diff --git a/django/core/management/commands/runserver.py b/django/core/management/commands/runserver.py
+index d9fb088350..23ff513d41 100644
+--- a/django/core/management/commands/runserver.py
++++ b/django/core/management/commands/runserver.py
+@@ -51,6 +51,10 @@ class Command(BaseCommand):
+             '--noreload', action='store_false', dest='use_reloader',
+             help='Tells Django to NOT use the auto-reloader.',
+         )
++        parser.add_argument(
++            '--skip-checks', action='store_true',
++            help='Skip system checks.',
++        )
+ 
+     def execute(self, *args, **options):
+         if options['no_color']:
+@@ -114,8 +118,9 @@ class Command(BaseCommand):
+         shutdown_message = options.get('shutdown_message', '')
+         quit_command = 'CTRL-BREAK' if sys.platform == 'win32' else 'CONTROL-C'
+ 
+-        self.stdout.write("Performing system checks...\n\n")
+-        self.check(display_num_errors=True)
++        if not options['skip_checks']:
++            self.stdout.write("Performing system checks...\n\n")
++            self.check(display_num_errors=True)
+         # Need to check migrations here, so can't use the
+         # requires_migrations_check attribute.
+         self.check_migrations()
+diff --git a/tests/admin_scripts/tests.py b/tests/admin_scripts/tests.py
+index d9ec07a3e3..f51aaf859b 100644
+--- a/tests/admin_scripts/tests.py
++++ b/tests/admin_scripts/tests.py
+@@ -1357,6 +1357,60 @@ class ManageRunserverEmptyAllowedHosts(AdminScriptTestCase):
+         self.assertOutput(err, 'CommandError: You must set settings.ALLOWED_HOSTS if DEBUG is False.')
+ 
+ 
++class ManageRunserverSkipChecks(SimpleTestCase):
++    """
++    Tests for the runserver command --skip-checks option.
++    """
++    def test_skip_checks_option_exists(self):
++        """
++        The runserver command has a --skip-checks option.
++        """
++        output = StringIO()
++        self.cmd = RunserverCommand(stdout=output)
++        parser = self.cmd.create_parser('django', 'runserver')
++        # Should not raise an error when parsing --skip-checks
++        options = parser.parse_args(['--skip-checks'])
++        self.assertIs(options.skip_checks, True)
++
++    @mock.patch('django.core.management.commands.runserver.run')
++    def test_skip_checks_skips_system_checks(self, mocked_run):
++        """
++        The --skip-checks option skips the system checks.
++        """
++        output = StringIO()
++        cmd = RunserverCommand(stdout=output, stderr=StringIO())
++        # Set up required attributes that are normally set in handle()
++        cmd.addr = '127.0.0.1'
++        cmd.port = '8000'
++        cmd._raw_ipv6 = False
++        cmd.use_ipv6 = False
++        with mock.patch.object(cmd, 'check') as mocked_check, \
++             mock.patch.object(cmd, 'check_migrations'):
++            cmd.inner_run(skip_checks=True, use_threading=False, shutdown_message='')
++            # check() should not be called when skip_checks=True
++            self.assertFalse(mocked_check.called)
++        self.assertNotIn('Performing system checks...', output.getvalue())
++
++    @mock.patch('django.core.management.commands.runserver.run')
++    def test_default_performs_system_checks(self, mocked_run):
++        """
++        By default (without --skip-checks), system checks are performed.
++        """
++        output = StringIO()
++        cmd = RunserverCommand(stdout=output, stderr=StringIO())
++        # Set up required attributes that are normally set in handle()
++        cmd.addr = '127.0.0.1'
++        cmd.port = '8000'
++        cmd._raw_ipv6 = False
++        cmd.use_ipv6 = False
++        with mock.patch.object(cmd, 'check') as mocked_check, \
++             mock.patch.object(cmd, 'check_migrations'):
++            cmd.inner_run(skip_checks=False, use_threading=False, shutdown_message='')
++            # check() should be called when skip_checks=False
++            mocked_check.assert_called_once_with(display_num_errors=True)
++        self.assertIn('Performing system checks...', output.getvalue())
++
++
+ class ManageTestserver(SimpleTestCase):
+ 
+     @mock.patch.object(TestserverCommand, 'handle', return_value='')

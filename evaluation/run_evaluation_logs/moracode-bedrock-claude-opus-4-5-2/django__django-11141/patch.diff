@@ -1,0 +1,87 @@
+diff --git a/django/db/migrations/loader.py b/django/db/migrations/loader.py
+index 8c308621d2..d075fcc5df 100644
+--- a/django/db/migrations/loader.py
++++ b/django/db/migrations/loader.py
+@@ -84,11 +84,6 @@ class MigrationLoader:
+                     continue
+                 raise
+             else:
+-                # Empty directories are namespaces.
+-                # getattr() needed on PY36 and older (replace w/attribute access).
+-                if getattr(module, '__file__', None) is None:
+-                    self.unmigrated_apps.add(app_config.label)
+-                    continue
+                 # Module is not a package (e.g. migrations.py).
+                 if not hasattr(module, '__path__'):
+                     self.unmigrated_apps.add(app_config.label)
+diff --git a/tests/migrations/test_loader.py b/tests/migrations/test_loader.py
+index 0f0a590e7c..034109c9b7 100644
+--- a/tests/migrations/test_loader.py
++++ b/tests/migrations/test_loader.py
+@@ -190,12 +190,12 @@ class LoaderTests(TestCase):
+             )
+ 
+     def test_load_empty_dir(self):
++        """Empty directories can be loaded as namespace packages."""
+         with override_settings(MIGRATION_MODULES={"migrations": "migrations.faulty_migrations.namespace"}):
+             loader = MigrationLoader(connection)
+-            self.assertIn(
+-                "migrations", loader.unmigrated_apps,
+-                "App missing __init__.py in migrations module not in unmigrated apps."
+-            )
++            # Empty namespace packages are treated as migrated apps with no migrations.
++            self.assertIn("migrations", loader.migrated_apps)
++            self.assertNotIn("migrations", loader.unmigrated_apps)
+ 
+     @override_settings(
+         INSTALLED_APPS=['migrations.migrations_test_apps.migrated_app'],
+@@ -541,3 +541,25 @@ class PycLoaderTests(MigrationTestBase):
+             )
+             with self.assertRaisesRegex(ImportError, msg):
+                 MigrationLoader(connection)
++
++
++class NamespacePackageLoaderTests(TestCase):
++    """
++    Tests for loading migrations from namespace packages
++    (directories without __init__.py files).
++    """
++
++    @override_settings(
++        MIGRATION_MODULES={"migrations": "migrations.test_migrations_namespace_package"},
++    )
++    def test_load_namespace_package_migrations(self):
++        """
++        Migration directories without __init__.py files can be loaded as
++        namespace packages.
++        """
++        loader = MigrationLoader(connection)
++        # The app should be recognized as migrated (not unmigrated)
++        self.assertIn("migrations", loader.migrated_apps)
++        self.assertNotIn("migrations", loader.unmigrated_apps)
++        # The migration should be found
++        self.assertIn(("migrations", "0001_initial"), loader.disk_migrations)
+diff --git a/tests/migrations/test_migrations_namespace_package/0001_initial.py b/tests/migrations/test_migrations_namespace_package/0001_initial.py
+new file mode 100644
+index 0000000000..689f5112da
+--- /dev/null
++++ b/tests/migrations/test_migrations_namespace_package/0001_initial.py
+@@ -0,0 +1,18 @@
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++    """
++    Test migration in a namespace package (directory without __init__.py).
++    """
++    initial = True
++
++    operations = [
++        migrations.CreateModel(
++            "Author",
++            [
++                ("id", models.AutoField(primary_key=True)),
++                ("name", models.CharField(max_length=255)),
++            ],
++        ),
++    ]

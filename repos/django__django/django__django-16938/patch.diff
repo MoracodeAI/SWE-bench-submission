@@ -1,0 +1,191 @@
+diff --git a/django/core/serializers/python.py b/django/core/serializers/python.py
+index 36048601af..f8f405e1a2 100644
+--- a/django/core/serializers/python.py
++++ b/django/core/serializers/python.py
+@@ -79,7 +79,9 @@ class Serializer(base.Serializer):
+                     return self._value_from_field(value, value._meta.pk)
+ 
+                 def queryset_iterator(obj, field):
+-                    return getattr(obj, field.name).only("pk").iterator()
++                    return (
++                        getattr(obj, field.name).select_related(None).only("pk").iterator()
++                    )
+ 
+             m2m_iter = getattr(obj, "_prefetched_objects_cache", {}).get(
+                 field.name,
+diff --git a/django/core/serializers/xml_serializer.py b/django/core/serializers/xml_serializer.py
+index 1d3269c41a..843e30780e 100644
+--- a/django/core/serializers/xml_serializer.py
++++ b/django/core/serializers/xml_serializer.py
+@@ -155,7 +155,9 @@ class Serializer(base.Serializer):
+                     self.xml.addQuickElement("object", attrs={"pk": str(value.pk)})
+ 
+                 def queryset_iterator(obj, field):
+-                    return getattr(obj, field.name).only("pk").iterator()
++                    return (
++                        getattr(obj, field.name).select_related(None).only("pk").iterator()
++                    )
+ 
+             m2m_iter = getattr(obj, "_prefetched_objects_cache", {}).get(
+                 field.name,
+diff --git a/tests/serializers/models/data.py b/tests/serializers/models/data.py
+index 3d863a3fb2..b8a7133108 100644
+--- a/tests/serializers/models/data.py
++++ b/tests/serializers/models/data.py
+@@ -318,3 +318,34 @@ class LengthModel(models.Model):
+ 
+     def __len__(self):
+         return self.data
++
++
++# Models for testing M2M serialization with custom manager using select_related
++# Regression test for the issue where serializing M2M relations with a custom
++# manager that uses select_related() caused FieldError.
++
++
++class SelectRelatedMaster(models.Model):
++    """Master model for select_related testing."""
++    name = models.CharField(max_length=120)
++
++
++class SelectRelatedTagManager(models.Manager):
++    """Custom manager that uses select_related in get_queryset()."""
++    def get_queryset(self):
++        return super().get_queryset().select_related("master")
++
++
++class SelectRelatedTag(models.Model):
++    """Tag model with a custom manager using select_related."""
++    objects = SelectRelatedTagManager()
++    name = models.CharField(max_length=120)
++    master = models.ForeignKey(
++        SelectRelatedMaster, on_delete=models.SET_NULL, null=True
++    )
++
++
++class SelectRelatedItem(models.Model):
++    """Item model with M2M to tag model with custom select_related manager."""
++    name = models.CharField(max_length=120)
++    tags = models.ManyToManyField(SelectRelatedTag, blank=True)
+diff --git a/tests/serializers/test_m2m_select_related.py b/tests/serializers/test_m2m_select_related.py
+new file mode 100644
+index 0000000000..867fb9e1d7
+--- /dev/null
++++ b/tests/serializers/test_m2m_select_related.py
+@@ -0,0 +1,116 @@
++"""
++Tests for serialization of M2M relations with custom managers using select_related.
++
++Regression tests for the issue where serializing many-to-many relations with a 
++custom manager that uses select_related() in get_queryset() caused FieldError:
++"Field cannot be both deferred and traversed using select_related at the same time."
++
++The issue was that the serializers used .only("pk") on the M2M queryset for 
++performance optimization (#33937), but when the related model's default manager 
++includes select_related(), it conflicted with the deferred fields from only().
++
++The fix clears any select_related from the queryset before applying only("pk").
++"""
++from django.core import serializers
++from django.test import TestCase
++
++from .models import SelectRelatedItem, SelectRelatedMaster, SelectRelatedTag
++
++
++class M2MSelectRelatedSerializerTests(TestCase):
++    """
++    Tests for serialization of M2M relations when the related model's
++    manager uses select_related in get_queryset().
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.master = SelectRelatedMaster.objects.create(name="master")
++        cls.tag = SelectRelatedTag.objects.create(name="tag", master=cls.master)
++        cls.item = SelectRelatedItem.objects.create(name="item")
++        cls.item.tags.add(cls.tag)
++
++    def test_json_serialization_with_m2m_select_related_manager(self):
++        """
++        JSON serialization of M2M relations should work when the related
++        model has a custom manager using select_related().
++        """
++        # This should not raise FieldError
++        data = serializers.serialize("json", [self.item])
++        self.assertIn('"name": "item"', data)
++        self.assertIn('"tags":', data)
++        # Verify the serialized tag pk is correct
++        self.assertIn(str(self.tag.pk), data)
++
++    def test_xml_serialization_with_m2m_select_related_manager(self):
++        """
++        XML serialization of M2M relations should work when the related
++        model has a custom manager using select_related().
++        """
++        # This should not raise FieldError
++        data = serializers.serialize("xml", [self.item])
++        self.assertIn('model="serializers.selectrelateditem"', data)
++        self.assertIn('name="tags"', data)
++        # Verify the serialized tag pk is present
++        self.assertIn('pk="%s"' % self.tag.pk, data)
++
++    def test_jsonl_serialization_with_m2m_select_related_manager(self):
++        """
++        JSONL serialization of M2M relations should work when the related
++        model has a custom manager using select_related().
++        """
++        # This should not raise FieldError
++        data = serializers.serialize("jsonl", [self.item])
++        self.assertIn('"name": "item"', data)
++        self.assertIn('"tags":', data)
++
++    def test_serialization_multiple_items_with_m2m_select_related(self):
++        """
++        Serialization should work with multiple items having M2M relations
++        to a model with a custom select_related manager.
++        """
++        item2 = SelectRelatedItem.objects.create(name="item2")
++        item2.tags.add(self.tag)
++        
++        master2 = SelectRelatedMaster.objects.create(name="master2")
++        tag2 = SelectRelatedTag.objects.create(name="tag2", master=master2)
++        item2.tags.add(tag2)
++
++        # This should not raise FieldError
++        data = serializers.serialize("json", [self.item, item2])
++        self.assertIn('"name": "item"', data)
++        self.assertIn('"name": "item2"', data)
++
++    def test_deserialization_with_m2m_select_related_manager(self):
++        """
++        Deserialization should work correctly for data from models with
++        M2M relations to models with custom select_related managers.
++        """
++        # Serialize
++        data = serializers.serialize("json", [self.item])
++        
++        # Delete the item
++        item_pk = self.item.pk
++        self.item.delete()
++        
++        # Deserialize
++        for obj in serializers.deserialize("json", data):
++            obj.save()
++        
++        # Verify the item was recreated with its M2M relation
++        item = SelectRelatedItem.objects.get(pk=item_pk)
++        self.assertEqual(item.name, "item")
++        self.assertEqual(list(item.tags.all()), [self.tag])
++
++    def test_natural_key_serialization_with_m2m_select_related(self):
++        """
++        Serialization with natural foreign keys should work when the
++        M2M target has a custom select_related manager.
++        """
++        # This should not raise FieldError even with natural key options
++        data = serializers.serialize(
++            "json",
++            [self.item],
++            use_natural_foreign_keys=True,
++        )
++        self.assertIn('"name": "item"', data)

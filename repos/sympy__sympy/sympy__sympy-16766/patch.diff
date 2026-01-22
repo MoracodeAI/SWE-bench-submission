@@ -1,0 +1,74 @@
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index a3f0310735..8462f6eebf 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -346,6 +346,14 @@ def _print_Stream(self, strm):
+     def _print_NoneToken(self, arg):
+         return 'None'
+ 
++    def _print_Indexed(self, expr):
++        base = expr.args[0]
++        index = expr.args[1:]
++        return "{}[{}]".format(self._print(base), ", ".join([self._print(ind) for ind in index]))
++
++    def _print_IndexedBase(self, expr):
++        return self._print(expr.label)
++
+ 
+ class PythonCodePrinter(AbstractPythonCodePrinter):
+ 
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index f1a9a37898..13cd75748f 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -96,3 +96,50 @@ def test_NumPyPrinter_print_seq():
+     n = NumPyPrinter()
+ 
+     assert n._print_seq(range(2)) == '(0, 1,)'
++
++
++class TestPythonCodePrinterIndexed:
++    """Test class for Indexed printing in PythonCodePrinter"""
++
++    def test_pycode_Indexed_simple(self):
++        from sympy.tensor import IndexedBase, Idx
++        from sympy.printing.pycode import pycode
++
++        p = IndexedBase('p')
++        assert pycode(p[0]) == 'p[0]'
++        assert pycode(p[1]) == 'p[1]'
++
++    def test_pycode_Indexed_multiple_indices(self):
++        from sympy.tensor import IndexedBase
++        from sympy import symbols
++        from sympy.printing.pycode import pycode
++
++        A = IndexedBase('A')
++        i, j, k = symbols('i j k')
++
++        assert pycode(A[i, j]) == 'A[i, j]'
++        assert pycode(A[i, j, k]) == 'A[i, j, k]'
++        assert pycode(A[0, 1, 2]) == 'A[0, 1, 2]'
++
++    def test_pycode_Indexed_in_expression(self):
++        from sympy.tensor import IndexedBase
++        from sympy import symbols
++        from sympy.printing.pycode import pycode
++
++        x = IndexedBase('x')
++        y = IndexedBase('y')
++        i, j = symbols('i j')
++
++        result = pycode(x[i] + y[j])
++        assert 'x[i]' in result
++        assert 'y[j]' in result
++
++    def test_pycode_IndexedBase(self):
++        from sympy.tensor import IndexedBase
++        from sympy.printing.pycode import PythonCodePrinter
++
++        p = IndexedBase('p')
++        prntr = PythonCodePrinter()
++
++        # Test IndexedBase directly
++        assert prntr.doprint(p) == 'p'

@@ -1,0 +1,129 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 893bb0a22..9da36b093 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -71,8 +71,13 @@ pairindextypes = {
+ def _parse_annotation(annotation: str) -> List[Node]:
+     """Parse type annotation."""
+     def make_xref(text: str) -> addnodes.pending_xref:
++        if text == 'None':
++            # None is not a type, so use obj role instead.
++            reftype = 'obj'
++        else:
++            reftype = 'class'
+         return pending_xref('', nodes.Text(text),
+-                            refdomain='py', reftype='class', reftarget=text)
++                            refdomain='py', reftype=reftype, reftarget=text)
+ 
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+diff --git a/tests/test_domain_py_none_annotation.py b/tests/test_domain_py_none_annotation.py
+new file mode 100644
+index 000000000..7dc812d66
+--- /dev/null
++++ b/tests/test_domain_py_none_annotation.py
+@@ -0,0 +1,104 @@
++"""
++    test_domain_py_none_annotation
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Tests for the handling of None in type annotations in the Python domain.
++    This specifically tests that None gets the 'obj' reftype instead of 'class'
++    so that intersphinx can properly link to Python's documentation.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx import addnodes
++from sphinx.addnodes import (
++    desc, desc_name, desc_parameterlist, desc_returns, desc_signature, pending_xref,
++)
++from sphinx.domains.python import _parse_annotation
++from sphinx.testing import restructuredtext
++from sphinx.testing.util import assert_node
++
++
++class TestNoneAnnotation:
++    """Test class for None handling in type annotations."""
++
++    def test_parse_annotation_none_uses_obj_role(self):
++        """Test that _parse_annotation uses 'obj' role for None instead of 'class'."""
++        doctree = _parse_annotation("None")
++        assert_node(doctree, ([pending_xref, "None"],))
++        # Check that None gets 'obj' reftype, not 'class'
++        assert doctree[0]['reftype'] == 'obj'
++        assert doctree[0]['reftarget'] == 'None'
++        assert doctree[0]['refdomain'] == 'py'
++
++    def test_parse_annotation_regular_type_uses_class_role(self):
++        """Test that regular types like int still use 'class' role."""
++        doctree = _parse_annotation("int")
++        assert_node(doctree, ([pending_xref, "int"],))
++        assert doctree[0]['reftype'] == 'class'
++        assert doctree[0]['reftarget'] == 'int'
++
++    def test_parse_annotation_optional_none(self):
++        """Test that None in Optional[...] uses 'obj' role."""
++        doctree = _parse_annotation("Optional[int]")
++        # Optional[int] parses as: Optional, [, int, ]
++        # The "Optional" is a type and should use 'class' role
++        assert doctree[0]['reftype'] == 'class'
++        assert doctree[0]['reftarget'] == 'Optional'
++
++    def test_pyfunction_with_none_return(self, app):
++        """Test that function with -> None return type has correct reftype."""
++        text = ".. py:function:: returns_none() -> None"
++        doctree = restructuredtext.parse(app, text)
++        
++        # Navigate to the desc_returns node and find the pending_xref for None
++        desc_node = doctree[1]
++        assert_node(desc_node, desc)
++        sig_node = desc_node[0]
++        assert_node(sig_node, desc_signature)
++        
++        # Find the desc_returns node
++        returns_node = sig_node[-1]
++        assert_node(returns_node, addnodes.desc_returns)
++        
++        # The pending_xref inside should have reftype='obj'
++        xref_node = returns_node[0]
++        assert_node(xref_node, pending_xref)
++        assert xref_node['reftype'] == 'obj'
++        assert xref_node['reftarget'] == 'None'
++
++    def test_pyfunction_with_int_return(self, app):
++        """Test that function with -> int return type still has reftype='class'."""
++        text = ".. py:function:: returns_int() -> int"
++        doctree = restructuredtext.parse(app, text)
++        
++        desc_node = doctree[1]
++        sig_node = desc_node[0]
++        returns_node = sig_node[-1]
++        assert_node(returns_node, addnodes.desc_returns)
++        
++        xref_node = returns_node[0]
++        assert_node(xref_node, pending_xref)
++        assert xref_node['reftype'] == 'class'
++        assert xref_node['reftarget'] == 'int'
++
++    def test_pymethod_with_none_return(self, app):
++        """Test that method with -> None return type has correct reftype."""
++        text = (".. py:class:: MyClass\n"
++                "\n"
++                "   .. py:method:: returns_none() -> None\n")
++        doctree = restructuredtext.parse(app, text)
++        
++        # Navigate to the method's desc_returns node
++        class_content = doctree[1][1]  # desc_content of the class
++        method_desc = class_content[1]  # The method desc node
++        method_sig = method_desc[0]  # desc_signature
++        returns_node = method_sig[-1]
++        
++        assert_node(returns_node, addnodes.desc_returns)
++        xref_node = returns_node[0]
++        assert_node(xref_node, pending_xref)
++        assert xref_node['reftype'] == 'obj'
++        assert xref_node['reftarget'] == 'None'

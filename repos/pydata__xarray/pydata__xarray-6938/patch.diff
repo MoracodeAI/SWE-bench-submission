@@ -1,0 +1,127 @@
+diff --git a/xarray/core/dataset.py b/xarray/core/dataset.py
+index c775d05c..67bf4a87 100644
+--- a/xarray/core/dataset.py
++++ b/xarray/core/dataset.py
+@@ -3773,7 +3773,9 @@ class Dataset(
+             dims = tuple(dims_dict.get(dim, dim) for dim in v.dims)
+             if k in result_dims:
+                 var = v.to_index_variable()
+-                var.dims = dims
++                if var.dims != dims:
++                    var = var.copy()
++                    var.dims = dims
+                 if k in self._indexes:
+                     indexes[k] = self._indexes[k]
+                     variables[k] = var
+diff --git a/xarray/tests/test_swap_dims_no_modify.py b/xarray/tests/test_swap_dims_no_modify.py
+new file mode 100644
+index 00000000..f5ac856e
+--- /dev/null
++++ b/xarray/tests/test_swap_dims_no_modify.py
+@@ -0,0 +1,106 @@
++"""Regression test for swap_dims modifying original object.
++
++See: https://github.com/pydata/xarray/issues/XXXX
++"""
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray import Dataset
++
++
++class TestSwapDimsNoModify:
++    """Tests to ensure swap_dims does not modify the original dataset."""
++
++    def test_swap_dims_does_not_modify_original(self) -> None:
++        """Regression test for swap_dims modifying original object.
++
++        When swap_dims creates a new dataset, it should not modify the
++        dimensions of variables in the original dataset.
++        """
++        nz = 11
++        ds = xr.Dataset(
++            data_vars={
++                "y": ("z", np.random.rand(nz)),
++                "lev": ("z", np.arange(nz) * 10),
++            },
++        )
++
++        # Create ds2 through a chain of operations that involves swap_dims
++        ds2 = (
++            ds.swap_dims(z="lev")
++            .rename_dims(lev="z")
++            .reset_index("lev")
++            .reset_coords()
++        )
++
++        # Verify ds2's lev variable has dims ('z',)
++        assert ds2["lev"].dims == ("z",)
++
++        # Now swap_dims on ds2 - this should NOT modify ds2
++        ds3 = ds2.swap_dims(z="lev")
++
++        # ds3 should have lev with dims ('lev',)
++        assert ds3["lev"].dims == ("lev",)
++
++        # ds2 should STILL have lev with dims ('z',) - this was the bug
++        assert ds2["lev"].dims == ("z",), (
++            f"swap_dims modified the original dataset! "
++            f"ds2['lev'].dims should be ('z',) but got {ds2['lev'].dims}"
++        )
++
++    def test_swap_dims_does_not_modify_original_simple(self) -> None:
++        """Simple test that swap_dims does not modify the original dataset."""
++        ds = xr.Dataset({"x": [1, 2, 3], "y": ("x", list("abc")), "z": 42})
++
++        # Store original dims
++        original_x_dims = ds["x"].dims
++        original_y_dims = ds["y"].dims
++
++        # Perform swap_dims
++        swapped = ds.swap_dims({"x": "y"})
++
++        # Verify original dataset was not modified
++        assert ds["x"].dims == original_x_dims
++        assert ds["y"].dims == original_y_dims
++
++        # Verify new dataset has correct dims
++        assert swapped["x"].dims == ("y",)
++        assert swapped["y"].dims == ("y",)
++
++    def test_swap_dims_roundtrip_preserves_original(self) -> None:
++        """Test that swap_dims roundtrip doesn't affect original."""
++        ds = xr.Dataset({"x": [1, 2, 3], "y": ("x", list("abc")), "z": 42})
++
++        # Store original dims
++        original_y_dims = ds["y"].dims
++
++        # Swap and swap back
++        swapped = ds.swap_dims({"x": "y"})
++        roundtripped = swapped.swap_dims({"y": "x"})
++
++        # Original should be unchanged
++        assert ds["y"].dims == original_y_dims
++
++    def test_multiple_swap_dims_operations(self) -> None:
++        """Test that multiple swap_dims calls don't accumulate mutations."""
++        ds = xr.Dataset(
++            data_vars={
++                "a": ("x", [1, 2, 3]),
++                "b": ("x", [4, 5, 6]),
++            },
++        )
++
++        original_a_dims = ds["a"].dims
++        original_b_dims = ds["b"].dims
++
++        # Perform multiple swap operations
++        for _ in range(3):
++            swapped = ds.swap_dims({"x": "a"})
++            assert swapped["a"].dims == ("a",)
++
++        # Original should still be unchanged
++        assert ds["a"].dims == original_a_dims
++        assert ds["b"].dims == original_b_dims

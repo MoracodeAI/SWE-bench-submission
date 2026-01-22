@@ -1,0 +1,83 @@
+2026-01-09 05:58:53,839 - INFO - Creating container for django__django-13297...
+2026-01-09 05:58:53,887 - INFO - Container for django__django-13297 created: 382e187af5916dab5ccf7284ba495d1c17dfbe407840bbe43f35c7132800aab5
+2026-01-09 05:58:53,999 - INFO - Container for django__django-13297 started: 382e187af5916dab5ccf7284ba495d1c17dfbe407840bbe43f35c7132800aab5
+2026-01-09 05:58:54,000 - INFO - Intermediate patch for django__django-13297 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13297/patch.diff, now applying to container...
+2026-01-09 05:58:54,109 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:48: trailing whitespace.
+    
+/tmp/patch.diff:49: trailing whitespace.
+    Regression test for the issue where TemplateView.get_context_data()'s 
+/tmp/patch.diff:52: trailing whitespace.
+    
+/tmp/patch.diff:56: trailing whitespace.
+    
+/tmp/patch.diff:61: trailing whitespace.
+        
+Checking patch django/db/models/fields/__init__.py...
+Checking patch tests/generic_views/test_simplelazyobject.py...
+Applied patch django/db/models/fields/__init__.py cleanly.
+Applied patch tests/generic_views/test_simplelazyobject.py cleanly.
+warning: squelched 13 whitespace errors
+warning: 18 lines add whitespace errors.
+
+2026-01-09 05:59:02,595 - INFO - Git diff before:
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 28374272f4..ea3da5db87 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -21,7 +21,7 @@ from django.utils.dateparse import (
+     parse_date, parse_datetime, parse_duration, parse_time,
+ )
+ from django.utils.duration import duration_microseconds, duration_string
+-from django.utils.functional import Promise, cached_property
++from django.utils.functional import Promise, cached_property, LazyObject, empty
+ from django.utils.ipv6 import clean_ipv6_address
+ from django.utils.itercompat import is_iterable
+ from django.utils.text import capfirst
+@@ -806,6 +806,11 @@ class Field(RegisterLookupMixin):
+         """Perform preliminary non-db specific value checks and conversions."""
+         if isinstance(value, Promise):
+             value = value._proxy____cast()
++        if isinstance(value, LazyObject):
++            # Resolve lazy objects (e.g., SimpleLazyObject)
++            if value._wrapped is empty:
++                value._setup()
++            value = value._wrapped
+         return value
+ 
+     def get_db_prep_value(self, value, connection, prepared=False):
+2026-01-09 05:59:02,595 - INFO - Eval script for django__django-13297 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13297/eval.sh; copying to container...
+2026-01-09 05:59:17,335 - INFO - Test runtime: 14.70 seconds
+2026-01-09 05:59:17,337 - INFO - Test output for django__django-13297 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13297/test_output.txt
+2026-01-09 05:59:17,397 - INFO - Git diff after:
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 28374272f4..ea3da5db87 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -21,7 +21,7 @@ from django.utils.dateparse import (
+     parse_date, parse_datetime, parse_duration, parse_time,
+ )
+ from django.utils.duration import duration_microseconds, duration_string
+-from django.utils.functional import Promise, cached_property
++from django.utils.functional import Promise, cached_property, LazyObject, empty
+ from django.utils.ipv6 import clean_ipv6_address
+ from django.utils.itercompat import is_iterable
+ from django.utils.text import capfirst
+@@ -806,6 +806,11 @@ class Field(RegisterLookupMixin):
+         """Perform preliminary non-db specific value checks and conversions."""
+         if isinstance(value, Promise):
+             value = value._proxy____cast()
++        if isinstance(value, LazyObject):
++            # Resolve lazy objects (e.g., SimpleLazyObject)
++            if value._wrapped is empty:
++                value._setup()
++            value = value._wrapped
+         return value
+ 
+     def get_db_prep_value(self, value, connection, prepared=False):
+2026-01-09 05:59:17,397 - INFO - Grading answer for django__django-13297...
+2026-01-09 05:59:17,398 - INFO - report: {'django__django-13297': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_template_params_filtering (generic_views.test_base.DeprecationTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_get_context_data_super (generic_views.test_base.GetContextDataTest)', 'test_object_at_custom_name_in_context_data (generic_views.test_base.GetContextDataTest)', 'test_object_in_get_context_data (generic_views.test_base.GetContextDataTest)', 'test_overwrite_queryset (generic_views.test_base.UseMultipleObjectMixinTest)', 'test_use_queryset_from_view (generic_views.test_base.UseMultipleObjectMixinTest)', 'test_template_mixin_without_template (generic_views.test_base.SingleObjectTemplateResponseMixinTest)', 'test_args_kwargs_request_on_self (generic_views.test_base.ViewTest)', 'test_calling_more_than_once (generic_views.test_base.ViewTest)', 'test_class_attributes (generic_views.test_base.ViewTest)', 'test_direct_instantiation (generic_views.test_base.ViewTest)', 'test_dispatch_decoration (generic_views.test_base.ViewTest)', 'test_get_and_head (generic_views.test_base.ViewTest)', 'test_get_and_post (generic_views.test_base.ViewTest)', 'test_get_only (generic_views.test_base.ViewTest)', 'test_head_no_get (generic_views.test_base.ViewTest)', 'test_invalid_keyword_argument (generic_views.test_base.ViewTest)', 'test_no_init_args (generic_views.test_base.ViewTest)', 'test_no_init_kwargs (generic_views.test_base.ViewTest)', 'test_not_calling_parent_setup_error (generic_views.test_base.ViewTest)', 'test_options (generic_views.test_base.ViewTest)', 'test_options_for_get_and_post_view (generic_views.test_base.ViewTest)', 'test_options_for_get_view (generic_views.test_base.ViewTest)', 'test_options_for_post_view (generic_views.test_base.ViewTest)', 'test_overridden_setup (generic_views.test_base.ViewTest)', 'test_pathological_http_method (generic_views.test_base.ViewTest)', 'test_setup_adds_args_kwargs_request (generic_views.test_base.ViewTest)', 'test_setup_get_and_head (generic_views.test_base.ViewTest)', 'Default is a temporary redirect', 'test_direct_instantiation (generic_views.test_base.RedirectViewTest)', 'GET arguments can be included in the redirected URL', 'GET arguments can be URL-encoded when included in the redirected URL', 'Named pattern parameter should reverse to the matching pattern', 'test_named_url_pattern_using_args (generic_views.test_base.RedirectViewTest)', 'Without any configuration, returns HTTP 410 GONE', 'Redirection URLs can be parameterized', 'Permanent redirects are an option', 'regression for #16705', 'Temporary redirects are an option', 'A template view can be customized to return extra context.', 'A generic template view passes kwargs as context.', 'test_template_params_warning (generic_views.test_base.DeprecationTests)', 'test_cached_views (generic_views.test_base.TemplateViewTest)', 'test_content_type (generic_views.test_base.TemplateViewTest)', 'test_extra_context (generic_views.test_base.TemplateViewTest)', 'test_get (generic_views.test_base.TemplateViewTest)', 'test_get_generic_template (generic_views.test_base.TemplateViewTest)', 'test_get_template_attribute (generic_views.test_base.TemplateViewTest)', 'test_head (generic_views.test_base.TemplateViewTest)', 'test_resolve_login_required_view (generic_views.test_base.TemplateViewTest)', 'test_resolve_view (generic_views.test_base.TemplateViewTest)', 'test_template_engine (generic_views.test_base.TemplateViewTest)', 'test_template_name_required (generic_views.test_base.TemplateViewTest)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13297: resolved: True
+2026-01-09 05:59:17,400 - INFO - Attempting to stop container sweb.eval.django__django-13297.moracode-run-007...
+2026-01-09 05:59:32,549 - INFO - Attempting to remove container sweb.eval.django__django-13297.moracode-run-007...
+2026-01-09 05:59:32,584 - INFO - Container sweb.eval.django__django-13297.moracode-run-007 removed.

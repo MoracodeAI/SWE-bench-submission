@@ -1,0 +1,304 @@
+diff --git a/pylint/pyreverse/inspector.py b/pylint/pyreverse/inspector.py
+index 8fa122022..fd869125b 100644
+--- a/pylint/pyreverse/inspector.py
++++ b/pylint/pyreverse/inspector.py
+@@ -28,6 +28,48 @@ def _iface_hdlr(_):
+     return True
+ 
+ 
++def _get_annotation_for_argument(func, arg_name):
++    """Get the type annotation for a function argument.
++
++    :param func: astroid.FunctionDef node
++    :param arg_name: name of the argument
++    :returns: annotation node or None
++    """
++    args_node = func.args
++
++    # Check regular args
++    for i, arg in enumerate(args_node.args or []):
++        if arg.name == arg_name:
++            if args_node.annotations and len(args_node.annotations) > i:
++                return args_node.annotations[i]
++            return None
++
++    # Check keyword-only args
++    for i, arg in enumerate(args_node.kwonlyargs or []):
++        if arg.name == arg_name:
++            if args_node.kwonlyargs_annotations and len(args_node.kwonlyargs_annotations) > i:
++                return args_node.kwonlyargs_annotations[i]
++            return None
++
++    # Check positional-only args (Python 3.8+)
++    if hasattr(args_node, 'posonlyargs'):
++        for i, arg in enumerate(args_node.posonlyargs or []):
++            if arg.name == arg_name:
++                if args_node.posonlyargs_annotations and len(args_node.posonlyargs_annotations) > i:
++                    return args_node.posonlyargs_annotations[i]
++                return None
++
++    # Check *args
++    if args_node.vararg and args_node.vararg == arg_name:
++        return args_node.varargannotation
++
++    # Check **kwargs
++    if args_node.kwarg and args_node.kwarg == arg_name:
++        return args_node.kwargannotation
++
++    return None
++
++
+ def _astroid_wrapper(func, modname):
+     print("parsing %s..." % modname)
+     try:
+@@ -236,6 +278,33 @@ class Linker(IdGeneratorMixIn, utils.LocalsVisitor):
+         except astroid.InferenceError:
+             pass
+ 
++        # Check for type annotation on the assignment itself (AnnAssign)
++        if isinstance(node.parent, astroid.AnnAssign) and node.parent.annotation:
++            try:
++                for inferred in node.parent.annotation.infer():
++                    if inferred is not astroid.Uninferable:
++                        current = set(parent.instance_attrs_type[node.attrname])
++                        parent.instance_attrs_type[node.attrname] = list(current | {inferred})
++            except astroid.InferenceError:
++                pass
++            return
++
++        # Check if the value being assigned is a function argument with type hint
++        if isinstance(node.parent, astroid.Assign):
++            value = node.parent.value
++            if isinstance(value, astroid.Name):
++                frame = node.frame()
++                if isinstance(frame, astroid.FunctionDef):
++                    annotation = _get_annotation_for_argument(frame, value.name)
++                    if annotation:
++                        try:
++                            for inferred in annotation.infer():
++                                if inferred is not astroid.Uninferable:
++                                    current = set(parent.instance_attrs_type[node.attrname])
++                                    parent.instance_attrs_type[node.attrname] = list(current | {inferred})
++                        except astroid.InferenceError:
++                            pass
++
+     def visit_import(self, node):
+         """visit an astroid.Import node
+ 
+diff --git a/tests/unittest_pyreverse_type_hints.py b/tests/unittest_pyreverse_type_hints.py
+new file mode 100644
+index 000000000..de1e1100b
+--- /dev/null
++++ b/tests/unittest_pyreverse_type_hints.py
+@@ -0,0 +1,211 @@
++# Copyright (c) 2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
++
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/master/LICENSE
++
++"""
++Tests for type hints support in pyreverse UML generation.
++
++This tests the fix for reading Python type hints (PEP 484) when generating UML diagrams.
++"""
++
++import astroid
++import pytest
++
++from pylint.pyreverse import inspector
++
++
++class TestTypeHintsForUML:
++    """Test that pyreverse reads type hints for UML generation."""
++
++    def test_type_hint_from_constructor_argument(self):
++        """Test that type hints from constructor arguments are used.
++        
++        When you have:
++            class C:
++                def __init__(self, a: str = None):
++                    self.a = a
++        
++        The attribute 'a' should have type 'str' from the annotation,
++        not 'NoneType' from the default value.
++        """
++        module = astroid.parse(
++            """
++        class C:
++            def __init__(self, a: str = None):
++                self.a = a
++        """
++        )
++        klass = module["C"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        assert hasattr(klass, "instance_attrs_type")
++        type_dict = klass.instance_attrs_type
++        assert "a" in type_dict
++        # The type should include 'str' from the annotation
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["a"]]
++        assert "str" in type_names
++
++    def test_type_hint_with_annotated_assignment(self):
++        """Test type hints from annotated assignment (AnnAssign).
++        
++        When you have:
++            class C:
++                def __init__(self, value):
++                    self.attr: int = value
++        
++        The attribute 'attr' should have type 'int' from the annotation.
++        """
++        module = astroid.parse(
++            """
++        class C:
++            def __init__(self, value):
++                self.attr: int = value
++        """
++        )
++        klass = module["C"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        assert hasattr(klass, "instance_attrs_type")
++        type_dict = klass.instance_attrs_type
++        assert "attr" in type_dict
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["attr"]]
++        assert "int" in type_names
++
++    def test_type_hint_multiple_attributes(self):
++        """Test multiple attributes with different type hints."""
++        module = astroid.parse(
++            """
++        class Person:
++            def __init__(self, name: str, age: int = None, active: bool = True):
++                self.name = name
++                self.age = age
++                self.active = active
++        """
++        )
++        klass = module["Person"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        type_dict = klass.instance_attrs_type
++        
++        # Check 'name' has type 'str'
++        assert "name" in type_dict
++        name_types = [t.name if hasattr(t, "name") else str(t) for t in type_dict["name"]]
++        assert "str" in name_types
++
++        # Check 'age' has type 'int'
++        assert "age" in type_dict
++        age_types = [t.name if hasattr(t, "name") else str(t) for t in type_dict["age"]]
++        assert "int" in age_types
++
++        # Check 'active' has type 'bool'
++        assert "active" in type_dict
++        active_types = [t.name if hasattr(t, "name") else str(t) for t in type_dict["active"]]
++        assert "bool" in active_types
++
++    def test_type_hint_custom_class(self):
++        """Test type hints with custom classes."""
++        module = astroid.parse(
++            """
++        class MyType:
++            pass
++
++        class Container:
++            def __init__(self, item: MyType = None):
++                self.item = item
++        """
++        )
++        klass = module["Container"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        type_dict = klass.instance_attrs_type
++        assert "item" in type_dict
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["item"]]
++        assert "MyType" in type_names
++
++    def test_type_hint_without_default_value(self):
++        """Test type hints without default values still work."""
++        module = astroid.parse(
++            """
++        class C:
++            def __init__(self, value: str):
++                self.value = value
++        """
++        )
++        klass = module["C"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        type_dict = klass.instance_attrs_type
++        assert "value" in type_dict
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["value"]]
++        assert "str" in type_names
++
++    def test_type_hint_kwonly_argument(self):
++        """Test type hints from keyword-only arguments."""
++        module = astroid.parse(
++            """
++        class C:
++            def __init__(self, *, data: bytes = None):
++                self.data = data
++        """
++        )
++        klass = module["C"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        type_dict = klass.instance_attrs_type
++        assert "data" in type_dict
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["data"]]
++        assert "bytes" in type_names
++
++    def test_no_type_hint_fallback_to_inference(self):
++        """Test that without type hints, normal inference still works."""
++        module = astroid.parse(
++            """
++        class C:
++            def __init__(self, value):
++                self.value = "string literal"
++        """
++        )
++        klass = module["C"]
++        linker = inspector.Linker(
++            inspector.Project("test"),
++            inherited_interfaces=0,
++            tag=False
++        )
++        linker.visit_classdef(klass)
++
++        type_dict = klass.instance_attrs_type
++        assert "value" in type_dict
++        # Should infer str from the string literal
++        type_names = [t.name if hasattr(t, "name") else str(t) for t in type_dict["value"]]
++        assert "str" in type_names

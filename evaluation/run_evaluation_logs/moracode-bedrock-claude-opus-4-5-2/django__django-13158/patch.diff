@@ -1,0 +1,81 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 686e75c979..45997c4793 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -432,6 +432,9 @@ class SQLCompiler:
+ 
+     def get_combinator_sql(self, combinator, all):
+         features = self.connection.features
++        # Check if the outer query is empty (e.g., .none() was called).
++        if self.query.is_empty():
++            raise EmptyResultSet
+         compilers = [
+             query.get_compiler(self.using, self.connection)
+             for query in self.query.combined_queries if not query.is_empty()
+diff --git a/tests/queries/test_qs_combinators.py b/tests/queries/test_qs_combinators.py
+index 9c6fd474ca..b288ccff4b 100644
+--- a/tests/queries/test_qs_combinators.py
++++ b/tests/queries/test_qs_combinators.py
+@@ -314,3 +314,62 @@ class QuerySetSetOperationTests(TestCase):
+                         msg % (operation, combinator),
+                     ):
+                         getattr(getattr(qs, combinator)(qs), operation)()
++
++
++class QuerySetNoneOnCombinedQueriesTests(TestCase):
++    """
++    Tests for calling .none() on combined queries (union, intersection, difference).
++    Regression test for the issue where QuerySet.none() on combined queries
++    returns all results instead of an empty queryset.
++    """
++    @classmethod
++    def setUpTestData(cls):
++        Number.objects.bulk_create(Number(num=i, other_num=10 - i) for i in range(10))
++
++    @skipUnlessDBFeature('supports_select_union')
++    def test_union_none(self):
++        """Calling .none() on a union queryset should return an empty queryset."""
++        qs1 = Number.objects.filter(num__lte=1)
++        qs2 = Number.objects.filter(num__gte=8)
++        union_qs = qs1.union(qs2)
++        # Verify union works normally
++        self.assertEqual(union_qs.count(), 4)
++        # Calling .none() should return empty queryset
++        self.assertEqual(union_qs.none().count(), 0)
++        self.assertEqual(list(union_qs.none()), [])
++
++    @skipUnlessDBFeature('supports_select_intersection')
++    def test_intersection_none(self):
++        """Calling .none() on an intersection queryset should return an empty queryset."""
++        qs1 = Number.objects.filter(num__lte=5)
++        qs2 = Number.objects.filter(num__gte=3)
++        intersection_qs = qs1.intersection(qs2)
++        # Verify intersection works normally
++        self.assertEqual(intersection_qs.count(), 3)  # 3, 4, 5
++        # Calling .none() should return empty queryset
++        self.assertEqual(intersection_qs.none().count(), 0)
++        self.assertEqual(list(intersection_qs.none()), [])
++
++    @skipUnlessDBFeature('supports_select_difference')
++    def test_difference_none(self):
++        """Calling .none() on a difference queryset should return an empty queryset."""
++        qs1 = Number.objects.filter(num__lte=5)
++        qs2 = Number.objects.filter(num__lte=3)
++        difference_qs = qs1.difference(qs2)
++        # Verify difference works normally
++        self.assertEqual(difference_qs.count(), 2)  # 4, 5
++        # Calling .none() should return empty queryset
++        self.assertEqual(difference_qs.none().count(), 0)
++        self.assertEqual(list(difference_qs.none()), [])
++
++    @skipUnlessDBFeature('supports_select_union')
++    def test_union_none_with_values(self):
++        """Calling .none() on a union queryset with values() should return an empty queryset."""
++        qs1 = Number.objects.filter(num__lte=1).values('num')
++        qs2 = Number.objects.filter(num__gte=8).values('num')
++        union_qs = qs1.union(qs2)
++        # Calling .none() should return empty queryset
++        self.assertEqual(union_qs.none().count(), 0)
++        self.assertEqual(list(union_qs.none()), [])
++
++

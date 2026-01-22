@@ -1,0 +1,102 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..24453e218a 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -202,7 +202,7 @@ class ModelBase(type):
+                 continue
+             # Locate OneToOneField instances.
+             for field in base._meta.local_fields:
+-                if isinstance(field, OneToOneField):
++                if isinstance(field, OneToOneField) and field.remote_field.parent_link:
+                     related = resolve_relation(new_class, field.remote_field.model)
+                     parent_links[make_model_tuple(related)] = field
+ 
+diff --git a/tests/invalid_models_tests/test_models.py b/tests/invalid_models_tests/test_models.py
+index 60b89b6f2e..c269e17e3a 100644
+--- a/tests/invalid_models_tests/test_models.py
++++ b/tests/invalid_models_tests/test_models.py
+@@ -1007,13 +1007,23 @@ class OtherModelTests(SimpleTestCase):
+         self.assertEqual(ShippingMethod.check(), [])
+ 
+     def test_missing_parent_link(self):
+-        msg = 'Add parent_link=True to invalid_models_tests.ParkingLot.parent.'
+-        with self.assertRaisesMessage(ImproperlyConfigured, msg):
+-            class Place(models.Model):
+-                pass
++        """
++        A OneToOneField to a parent model without parent_link=True should not
++        be treated as a parent link. Django should auto-create the default
++        parent link instead.
++        """
++        class Place(models.Model):
++            pass
++
++        class ParkingLot(Place):
++            # This is NOT a parent link (no parent_link=True), so Django
++            # should auto-create place_ptr as the actual parent link.
++            other_place = models.OneToOneField(Place, models.CASCADE, related_name='other')
+ 
+-            class ParkingLot(Place):
+-                parent = models.OneToOneField(Place, models.CASCADE)
++        self.assertEqual(ParkingLot._meta.pk.name, 'place_ptr')
++        self.assertIsNotNone(ParkingLot._meta.parents.get(Place))
++        self.assertEqual(ParkingLot._meta.parents[Place].name, 'place_ptr')
++        self.assertTrue(ParkingLot._meta.parents[Place].remote_field.parent_link)
+ 
+     def test_m2m_table_name_clash(self):
+         class Foo(models.Model):
+@@ -1233,3 +1243,54 @@ class ConstraintsTests(SimpleTestCase):
+                 constraints = [models.CheckConstraint(check=models.Q(age__gte=18), name='is_adult')]
+ 
+         self.assertEqual(Model.check(), [])
++
++
++@isolate_apps('invalid_models_tests')
++class MultipleOneToOneParentLinkTests(SimpleTestCase):
++    """
++    Tests for MTI parent_link with multiple OneToOneField references.
++    Regression test for the issue where explicit parent_link=True was
++    getting confused by other OneToOneFields to the same parent model.
++    """
++
++    def test_explicit_parent_link_with_additional_o2o_before(self):
++        """
++        A model with parent_link=True defined before another OneToOneField
++        to the same parent should work correctly.
++        """
++        class Document(models.Model):
++            pass
++
++        class Picking(Document):
++            document_ptr = models.OneToOneField(
++                Document, on_delete=models.CASCADE, parent_link=True,
++                primary_key=True, related_name='+'
++            )
++            origin = models.OneToOneField(
++                Document, related_name='picking', on_delete=models.PROTECT
++            )
++
++        self.assertIs(Picking._meta.parents[Document], Picking._meta.get_field('document_ptr'))
++        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
++        self.assertEqual(Picking.check(), [])
++
++    def test_explicit_parent_link_with_additional_o2o_after(self):
++        """
++        A model with another OneToOneField defined before parent_link=True
++        should also work correctly (the order shouldn't matter).
++        """
++        class Document(models.Model):
++            pass
++
++        class Picking(Document):
++            origin = models.OneToOneField(
++                Document, related_name='picking', on_delete=models.PROTECT
++            )
++            document_ptr = models.OneToOneField(
++                Document, on_delete=models.CASCADE, parent_link=True,
++                primary_key=True, related_name='+'
++            )
++
++        self.assertIs(Picking._meta.parents[Document], Picking._meta.get_field('document_ptr'))
++        self.assertEqual(Picking._meta.pk.name, 'document_ptr')
++        self.assertEqual(Picking.check(), [])

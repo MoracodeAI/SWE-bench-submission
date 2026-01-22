@@ -1,0 +1,83 @@
+diff --git a/sympy/utilities/lambdify.py b/sympy/utilities/lambdify.py
+index da67263b19..159185dcf5 100644
+--- a/sympy/utilities/lambdify.py
++++ b/sympy/utilities/lambdify.py
+@@ -961,7 +961,10 @@ def _recursive_to_string(doprint, arg):
+             left, right = "()"
+         else:
+             raise NotImplementedError("unhandled type: %s, %s" % (type(arg), arg))
+-        return left +', '.join(_recursive_to_string(doprint, e) for e in arg) + right
++        contents = ', '.join(_recursive_to_string(doprint, e) for e in arg)
++        if isinstance(arg, tuple) and len(arg) == 1:
++            contents += ','
++        return left + contents + right
+     elif isinstance(arg, str):
+         return arg
+     else:
+diff --git a/sympy/utilities/tests/test_lambdify.py b/sympy/utilities/tests/test_lambdify.py
+index 023c2fb55a..c5ca20eaae 100644
+--- a/sympy/utilities/tests/test_lambdify.py
++++ b/sympy/utilities/tests/test_lambdify.py
+@@ -1570,3 +1570,62 @@ def assertAllClose(self, result, *, abstol=1e-15, reltol=1e-15):
+ def test_deprecated_set():
+     with warns_deprecated_sympy():
+         lambdify({x, y}, x + y)
++
++
++class TestSingleElementTuple:
++    """Test class for single-element tuple handling in lambdify.
++    
++    This addresses the issue where Python code printer was not respecting
++    single-element tuples, generating `(1)` instead of `(1,)` which would
++    return an integer instead of a tuple.
++    """
++    
++    def test_single_element_tuple_return(self):
++        """Test that lambdify returns a tuple for single-element tuple expressions."""
++        f = lambdify([], tuple([1]))
++        result = f()
++        assert isinstance(result, tuple), f"Expected tuple, got {type(result)}"
++        assert result == (1,)
++    
++    def test_single_element_tuple_source_code(self):
++        """Test that the generated source code contains trailing comma for single-element tuples."""
++        f = lambdify([], tuple([1]))
++        source = inspect.getsource(f)
++        assert '(1,)' in source, f"Source should contain '(1,)', got: {source}"
++    
++    def test_multi_element_tuple_unchanged(self):
++        """Test that multi-element tuples still work correctly."""
++        f = lambdify([], tuple([1, 2]))
++        result = f()
++        assert isinstance(result, tuple)
++        assert result == (1, 2)
++    
++    def test_nested_single_element_tuple(self):
++        """Test nested single-element tuples."""
++        f = lambdify([], (tuple([1]),))
++        result = f()
++        assert isinstance(result, tuple)
++        assert len(result) == 1
++        assert result[0] == (1,)
++    
++    def test_single_element_tuple_with_symbol(self):
++        """Test single-element tuple with symbolic argument."""
++        f = lambdify(x, tuple([x]))
++        result = f(5)
++        assert isinstance(result, tuple)
++        assert result == (5,)
++    
++    def test_empty_tuple(self):
++        """Test that empty tuples still work."""
++        f = lambdify([], ())
++        result = f()
++        assert isinstance(result, tuple)
++        assert result == ()
++    
++    def test_single_element_tuple_in_list(self):
++        """Test single-element tuple inside a list."""
++        f = lambdify([], [tuple([1])])
++        result = f()
++        assert isinstance(result, list)
++        assert len(result) == 1
++        assert result[0] == (1,)

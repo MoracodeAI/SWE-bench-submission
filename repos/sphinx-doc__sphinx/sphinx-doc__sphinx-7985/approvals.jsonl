@@ -1,0 +1,14 @@
+{"ts": "2026-01-08T02:31:13.320915+00:00", "approval_id": "0276122a-a2c6-4c89-8aa1-d741c89f792f", "type": 1, "title": "Modify linkcheck.py", "description": "+1 -1 lines"}
+{"ts": "2026-01-08T02:32:48.101689+00:00", "approval_id": "a8faf479-a9fa-4289-81c8-21cd35142c88", "type": 0, "title": "Overwrite linkcheck.py", "description": "Overwrite: 5 lines"}
+{"ts": "2026-01-08T02:33:08.626292+00:00", "approval_id": "2db58aac-73ce-46c5-aeb7-1ba617a7071c", "type": 2, "title": "Execute: mkdir -p tests/roots/test-linkcheck-locallinks", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:33:13.709097+00:00", "approval_id": "b05fcf13-e857-4043-a250-a9a2db4aa4b6", "type": 0, "title": "Create conf.py", "description": "Create: 3 lines"}
+{"ts": "2026-01-08T02:33:19.179006+00:00", "approval_id": "4565fdc8-5a52-490f-8753-e8925f08143c", "type": 0, "title": "Create index.rst", "description": "Create: 8 lines"}
+{"ts": "2026-01-08T02:33:24.417191+00:00", "approval_id": "e1162899-bfbc-4d47-9013-61f36b24c906", "type": 0, "title": "Create existing_file.txt", "description": "Create: 8 lines"}
+{"ts": "2026-01-08T02:33:45.499385+00:00", "approval_id": "7f2327f8-d172-4e8b-97ec-24c14e742647", "type": 1, "title": "Modify test_build_linkcheck.py", "description": "+38 -0 lines"}
+{"ts": "2026-01-08T02:33:57.143395+00:00", "approval_id": "677883ba-e04b-4f68-a935-0b61b7f49d3b", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:34:54.641524+00:00", "approval_id": "05a730a4-81f5-492e-91c8-f674cba20de8", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:35:02.564223+00:00", "approval_id": "d51f6258-ccad-4836-9899-0c28ec35d9b1", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:35:22.812237+00:00", "approval_id": "d698bde5-f777-494e-a810-56e49b973477", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:35:43.633751+00:00", "approval_id": "2f27a281-2db5-4ccf-bae1-6b1993930c3c", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:36:13.656506+00:00", "approval_id": "622501a1-bda3-4aa9-a0a4-4c91a1e30668", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:36:18.482894+00:00", "approval_id": "3aec8984-d026-44a6-9459-ed1382d43d2f", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}

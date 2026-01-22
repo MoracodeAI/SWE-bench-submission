@@ -1,0 +1,213 @@
+diff --git a/pylint/lint/run.py b/pylint/lint/run.py
+index a7e5d5574..6c697f765 100644
+--- a/pylint/lint/run.py
++++ b/pylint/lint/run.py
+@@ -52,12 +52,12 @@ def _query_cpu() -> int | None:
+         with open("/sys/fs/cgroup/cpu/cpu.cfs_period_us", encoding="utf-8") as file:
+             cpu_period = int(file.read().rstrip())
+         # Divide quota by period and you should get num of allotted CPU to the container, rounded down if fractional.
+-        avail_cpu = int(cpu_quota / cpu_period)
++        avail_cpu = int(cpu_quota / cpu_period) or 1
+     elif Path("/sys/fs/cgroup/cpu/cpu.shares").is_file():
+         with open("/sys/fs/cgroup/cpu/cpu.shares", encoding="utf-8") as file:
+             cpu_shares = int(file.read().rstrip())
+         # For AWS, gives correct value * 1024.
+-        avail_cpu = int(cpu_shares / 1024)
++        avail_cpu = int(cpu_shares / 1024) or 1
+     return avail_cpu
+ 
+ 
+diff --git a/tests/lint/test_run.py b/tests/lint/test_run.py
+new file mode 100644
+index 000000000..4003b9cfa
+--- /dev/null
++++ b/tests/lint/test_run.py
+@@ -0,0 +1,188 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Tests for pylint.lint.run functions."""
++
++from __future__ import annotations
++
++from pathlib import Path
++from unittest.mock import mock_open, patch
++
++import pytest
++
++from pylint.lint.run import _cpu_count, _query_cpu
++
++
++class TestQueryCpu:
++    """Tests for _query_cpu function.
++
++    These tests verify that _query_cpu returns at least 1 CPU when the
++    calculation would otherwise return 0, fixing issues in environments
++    like Kubernetes where cpu.shares can be very low.
++
++    Regression test for https://github.com/PyCQA/pylint/issues/7086
++    """
++
++    @staticmethod
++    def test_query_cpu_low_cpu_shares() -> None:
++        """Test _query_cpu returns at least 1 when cpu.shares is low.
++
++        This simulates a Kubernetes environment where:
++        - cpu.cfs_quota_us = -1 (no quota)
++        - cpu.shares = 2 (very low value)
++
++        Without the fix, this would return int(2/1024) = 0
++        """
++        # Define which files "exist"
++        def fake_is_file(path: Path) -> bool:
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return True
++            if "cpu.shares" in path_str:
++                return True
++            return False
++
++        # Mock file contents
++        def fake_open(path: str, *args, **kwargs):  # type: ignore[no-untyped-def]
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return mock_open(read_data="-1")()
++            if "cpu.shares" in path_str:
++                return mock_open(read_data="2")()
++            raise FileNotFoundError(f"No mock for {path}")
++
++        with patch.object(Path, "is_file", fake_is_file):
++            with patch("builtins.open", fake_open):
++                result = _query_cpu()
++
++        assert result is not None
++        assert result >= 1, "CPU count should be at least 1"
++        assert result == 1
++
++    @staticmethod
++    def test_query_cpu_low_quota_to_period_ratio() -> None:
++        """Test _query_cpu returns at least 1 when quota/period is less than 1.
++
++        This simulates an environment where:
++        - cpu.cfs_quota_us = 50000 (50ms)
++        - cpu.cfs_period_us = 100000 (100ms)
++
++        This gives a ratio of 0.5 which would truncate to 0 with int()
++        """
++
++        def fake_is_file(path: Path) -> bool:
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return True
++            if "cpu.cfs_period_us" in path_str:
++                return True
++            return False
++
++        def fake_open(path: str, *args, **kwargs):  # type: ignore[no-untyped-def]
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return mock_open(read_data="50000")()
++            if "cpu.cfs_period_us" in path_str:
++                return mock_open(read_data="100000")()
++            raise FileNotFoundError(f"No mock for {path}")
++
++        with patch.object(Path, "is_file", fake_is_file):
++            with patch("builtins.open", fake_open):
++                result = _query_cpu()
++
++        assert result is not None
++        assert result >= 1, "CPU count should be at least 1"
++        assert result == 1
++
++    @staticmethod
++    def test_query_cpu_normal_cpu_shares() -> None:
++        """Test _query_cpu returns correct value for normal cpu.shares.
++
++        When cpu.shares = 2048, result should be int(2048/1024) = 2
++        """
++
++        def fake_is_file(path: Path) -> bool:
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return True
++            if "cpu.shares" in path_str:
++                return True
++            return False
++
++        def fake_open(path: str, *args, **kwargs):  # type: ignore[no-untyped-def]
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return mock_open(read_data="-1")()
++            if "cpu.shares" in path_str:
++                return mock_open(read_data="2048")()
++            raise FileNotFoundError(f"No mock for {path}")
++
++        with patch.object(Path, "is_file", fake_is_file):
++            with patch("builtins.open", fake_open):
++                result = _query_cpu()
++
++        assert result == 2
++
++    @staticmethod
++    def test_query_cpu_normal_quota_period() -> None:
++        """Test _query_cpu returns correct value for normal quota/period.
++
++        When quota=200000 and period=100000, result should be 2
++        """
++
++        def fake_is_file(path: Path) -> bool:
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return True
++            if "cpu.cfs_period_us" in path_str:
++                return True
++            return False
++
++        def fake_open(path: str, *args, **kwargs):  # type: ignore[no-untyped-def]
++            path_str = str(path)
++            if "cpu.cfs_quota_us" in path_str:
++                return mock_open(read_data="200000")()
++            if "cpu.cfs_period_us" in path_str:
++                return mock_open(read_data="100000")()
++            raise FileNotFoundError(f"No mock for {path}")
++
++        with patch.object(Path, "is_file", fake_is_file):
++            with patch("builtins.open", fake_open):
++                result = _query_cpu()
++
++        assert result == 2
++
++    @staticmethod
++    def test_query_cpu_no_cgroup_files() -> None:
++        """Test _query_cpu returns None when cgroup files don't exist."""
++        with patch.object(Path, "is_file", return_value=False):
++            result = _query_cpu()
++
++        assert result is None
++
++
++class TestCpuCount:
++    """Tests for _cpu_count function."""
++
++    @staticmethod
++    def test_cpu_count_with_low_cpu_shares() -> None:
++        """Test _cpu_count returns at least 1 when cpu.shares is very low.
++
++        This is the main regression test for the Kubernetes issue where
++        --jobs=0 would fail with 'Number of processes must be at least 1'.
++        """
++        with patch("pylint.lint.run._query_cpu", return_value=1):
++            with patch("os.sched_getaffinity", return_value={0, 1, 2, 3}):
++                result = _cpu_count()
++
++        assert result >= 1
++
++    @staticmethod
++    def test_cpu_count_query_returns_none() -> None:
++        """Test _cpu_count uses system cpu_count when _query_cpu returns None."""
++        with patch("pylint.lint.run._query_cpu", return_value=None):
++            with patch("os.sched_getaffinity", return_value={0, 1}):
++                result = _cpu_count()
++
++        assert result == 2

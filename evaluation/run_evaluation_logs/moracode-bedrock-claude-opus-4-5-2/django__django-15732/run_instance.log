@@ -1,0 +1,199 @@
+2026-01-09 06:07:35,070 - INFO - Creating container for django__django-15732...
+2026-01-09 06:07:35,118 - INFO - Container for django__django-15732 created: 7a3f90bc5ab3dc8921a7bd934289ace8958d469c6e8666cb332f5260b08c3bcb
+2026-01-09 06:07:35,239 - INFO - Container for django__django-15732 started: 7a3f90bc5ab3dc8921a7bd934289ace8958d469c6e8666cb332f5260b08c3bcb
+2026-01-09 06:07:35,240 - INFO - Intermediate patch for django__django-15732 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15732/patch.diff, now applying to container...
+2026-01-09 06:07:35,345 - INFO - >>>>> Applied Patch:
+Checking patch django/db/backends/base/schema.py...
+Checking patch tests/schema/tests.py...
+Applied patch django/db/backends/base/schema.py cleanly.
+Applied patch tests/schema/tests.py cleanly.
+
+2026-01-09 06:07:41,707 - INFO - Git diff before:
+diff --git a/django/db/backends/base/schema.py b/django/db/backends/base/schema.py
+index f2ca8c8df9..594b155c93 100644
+--- a/django/db/backends/base/schema.py
++++ b/django/db/backends/base/schema.py
+@@ -528,7 +528,10 @@ class BaseDatabaseSchemaEditor:
+         # Deleted uniques
+         for fields in olds.difference(news):
+             self._delete_composed_index(
+-                model, fields, {"unique": True}, self.sql_delete_unique
++                model,
++                fields,
++                {"unique": True, "primary_key": False},
++                self.sql_delete_unique,
+             )
+         # Created uniques
+         for field_names in news.difference(olds):
+diff --git a/tests/schema/tests.py b/tests/schema/tests.py
+index fe717f8841..1e76145589 100644
+--- a/tests/schema/tests.py
++++ b/tests/schema/tests.py
+@@ -4736,3 +4736,68 @@ class SchemaTests(TransactionTestCase):
+             if connection.vendor == "postgresql":
+                 with connection.cursor() as cursor:
+                     cursor.execute("DROP COLLATION IF EXISTS case_insensitive")
++
++
++class AlterUniqueTogetherDropsPrimaryKeyTest(TransactionTestCase):
++    """
++    Tests for dropping unique_together constraint on a field that is also
++    a primary key (issue with multiple constraints on the same column).
++    """
++    available_apps = []
++
++    @isolate_apps("schema")
++    def test_alter_unique_together_on_pk_does_not_raise(self):
++        """
++        Dropping a unique_together constraint on a single field that is also
++        the primary key should not raise a ValueError.
++
++        This is a regression test for the bug where a model had an erroneous
++        unique_together = (('id',),) constraint that couldn't be dropped
++        because the migration tried to find all unique constraints on the
++        column and expected there to be only one, but there were two:
++        the primary key and the unique_together constraint.
++        """
++        class FooBar(Model):
++            class Meta:
++                app_label = "schema"
++                unique_together = (("id",),)
++
++        # Create the table with the unique_together constraint on the pk
++        with connection.schema_editor() as editor:
++            editor.create_model(FooBar)
++
++        # Get the constraints before the change
++        constraints_before = self.get_constraints(FooBar._meta.db_table)
++        # Should have at least the primary key constraint
++        pk_constraints = [
++            name for name, details in constraints_before.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints), 1)
++
++        # Now try to drop the unique_together constraint
++        # This previously raised a ValueError:
++        # "Found wrong number (2) of unique constraints for
++        # foo_bar(id)"
++        with connection.schema_editor() as editor:
++            editor.alter_unique_together(
++                FooBar,
++                (("id",),),  # old_unique_together
++                (),  # new_unique_together (empty, dropping the constraint)
++            )
++
++        # The primary key should still exist after dropping unique_together
++        constraints_after = self.get_constraints(FooBar._meta.db_table)
++        pk_constraints_after = [
++            name for name, details in constraints_after.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints_after), 1)
++
++        # Clean up
++        with connection.schema_editor() as editor:
++            editor.delete_model(FooBar)
++
++    def get_constraints(self, table):
++        with connection.cursor() as cursor:
++            return connection.introspection.get_constraints(cursor, table)
+2026-01-09 06:07:41,707 - INFO - Eval script for django__django-15732 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15732/eval.sh; copying to container...
+2026-01-09 06:07:47,578 - INFO - Test runtime: 5.84 seconds
+2026-01-09 06:07:47,579 - INFO - Test output for django__django-15732 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15732/test_output.txt
+2026-01-09 06:07:47,631 - INFO - Git diff after:
+diff --git a/django/db/backends/base/schema.py b/django/db/backends/base/schema.py
+index f2ca8c8df9..594b155c93 100644
+--- a/django/db/backends/base/schema.py
++++ b/django/db/backends/base/schema.py
+@@ -528,7 +528,10 @@ class BaseDatabaseSchemaEditor:
+         # Deleted uniques
+         for fields in olds.difference(news):
+             self._delete_composed_index(
+-                model, fields, {"unique": True}, self.sql_delete_unique
++                model,
++                fields,
++                {"unique": True, "primary_key": False},
++                self.sql_delete_unique,
+             )
+         # Created uniques
+         for field_names in news.difference(olds):
+diff --git a/tests/schema/tests.py b/tests/schema/tests.py
+index fe717f8841..1e76145589 100644
+--- a/tests/schema/tests.py
++++ b/tests/schema/tests.py
+@@ -4736,3 +4736,68 @@ class SchemaTests(TransactionTestCase):
+             if connection.vendor == "postgresql":
+                 with connection.cursor() as cursor:
+                     cursor.execute("DROP COLLATION IF EXISTS case_insensitive")
++
++
++class AlterUniqueTogetherDropsPrimaryKeyTest(TransactionTestCase):
++    """
++    Tests for dropping unique_together constraint on a field that is also
++    a primary key (issue with multiple constraints on the same column).
++    """
++    available_apps = []
++
++    @isolate_apps("schema")
++    def test_alter_unique_together_on_pk_does_not_raise(self):
++        """
++        Dropping a unique_together constraint on a single field that is also
++        the primary key should not raise a ValueError.
++
++        This is a regression test for the bug where a model had an erroneous
++        unique_together = (('id',),) constraint that couldn't be dropped
++        because the migration tried to find all unique constraints on the
++        column and expected there to be only one, but there were two:
++        the primary key and the unique_together constraint.
++        """
++        class FooBar(Model):
++            class Meta:
++                app_label = "schema"
++                unique_together = (("id",),)
++
++        # Create the table with the unique_together constraint on the pk
++        with connection.schema_editor() as editor:
++            editor.create_model(FooBar)
++
++        # Get the constraints before the change
++        constraints_before = self.get_constraints(FooBar._meta.db_table)
++        # Should have at least the primary key constraint
++        pk_constraints = [
++            name for name, details in constraints_before.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints), 1)
++
++        # Now try to drop the unique_together constraint
++        # This previously raised a ValueError:
++        # "Found wrong number (2) of unique constraints for
++        # foo_bar(id)"
++        with connection.schema_editor() as editor:
++            editor.alter_unique_together(
++                FooBar,
++                (("id",),),  # old_unique_together
++                (),  # new_unique_together (empty, dropping the constraint)
++            )
++
++        # The primary key should still exist after dropping unique_together
++        constraints_after = self.get_constraints(FooBar._meta.db_table)
++        pk_constraints_after = [
++            name for name, details in constraints_after.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints_after), 1)
++
++        # Clean up
++        with connection.schema_editor() as editor:
++            editor.delete_model(FooBar)
++
++    def get_constraints(self, table):
++        with connection.cursor() as cursor:
++            return connection.introspection.get_constraints(cursor, table)
+2026-01-09 06:07:47,631 - INFO - Grading answer for django__django-15732...
+2026-01-09 06:07:47,633 - INFO - report: {'django__django-15732': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_remove_unique_together_on_unique_field (migrations.test_operations.OperationTests)']}, 'PASS_TO_PASS': {'success': ['test_reference_field_by_through_fields (migrations.test_operations.FieldOperationTests)', 'test_references_field_by_from_fields (migrations.test_operations.FieldOperationTests)', 'test_references_field_by_name (migrations.test_operations.FieldOperationTests)', 'test_references_field_by_remote_field_model (migrations.test_operations.FieldOperationTests)', 'test_references_field_by_through (migrations.test_operations.FieldOperationTests)', 'test_references_field_by_to_fields (migrations.test_operations.FieldOperationTests)', 'test_references_model (migrations.test_operations.FieldOperationTests)', 'test_references_model_mixin (migrations.test_operations.TestCreateModel)', 'Tests the AddField operation.', 'The CreateTable operation ignores swapped models.', 'Tests the DeleteModel operation ignores swapped models.', 'Add/RemoveIndex operations ignore swapped models.', 'Tests the AddField operation on TextField/BinaryField.', 'Tests the AddField operation on TextField.', 'test_add_constraint (migrations.test_operations.OperationTests)', 'test_add_constraint_combinable (migrations.test_operations.OperationTests)', 'test_add_constraint_percent_escaping (migrations.test_operations.OperationTests)', 'test_add_covering_unique_constraint (migrations.test_operations.OperationTests)', 'test_add_deferred_unique_constraint (migrations.test_operations.OperationTests)', 'Tests the AddField operation with a ManyToManyField.', "Tests the AddField operation's state alteration", 'test_add_func_index (migrations.test_operations.OperationTests)', 'test_add_func_unique_constraint (migrations.test_operations.OperationTests)', 'Test the AddIndex operation.', 'test_add_index_state_forwards (migrations.test_operations.OperationTests)', 'test_add_or_constraint (migrations.test_operations.OperationTests)', 'test_add_partial_unique_constraint (migrations.test_operations.OperationTests)', 'Tests the AlterField operation.', 'AlterField operation is a noop when adding only a db_column and the', 'test_alter_field_m2m (migrations.test_operations.OperationTests)', "The AlterField operation on primary keys (things like PostgreSQL's", 'Tests the AlterField operation on primary keys changes any FKs pointing to it.', 'AlterField operation of db_collation on primary keys changes any FKs', 'test_alter_field_pk_mti_and_fk_to_base (migrations.test_operations.OperationTests)', 'test_alter_field_pk_mti_fk (migrations.test_operations.OperationTests)', 'test_alter_field_reloads_state_fk_with_to_field_related_name_target_type_change (migrations.test_operations.OperationTests)', "If AlterField doesn't reload state appropriately, the second AlterField", 'test_alter_field_reloads_state_on_fk_with_to_field_target_type_change (migrations.test_operations.OperationTests)', 'test_alter_field_with_func_index (migrations.test_operations.OperationTests)', 'test_alter_field_with_func_unique_constraint (migrations.test_operations.OperationTests)', 'Test AlterField operation with an index to ensure indexes created via', 'Creating and then altering an FK works correctly', 'Altering an FK to a non-FK works (#23244)', 'Tests the AlterIndexTogether operation.', 'test_alter_index_together_remove (migrations.test_operations.OperationTests)', 'test_alter_index_together_remove_with_unique_together (migrations.test_operations.OperationTests)', 'The managers on a model are set.', 'Tests the AlterModelOptions operation.', 'The AlterModelOptions operation removes keys from the dict (#23121)', 'Tests the AlterModelTable operation.', 'AlterModelTable should rename auto-generated M2M tables.', 'Tests the AlterModelTable operation if the table name is set to None.', 'Tests the AlterModelTable operation if the table name is not changed.', 'Tests the AlterOrderWithRespectTo operation.', 'Tests the AlterUniqueTogether operation.', 'test_alter_unique_together_remove (migrations.test_operations.OperationTests)', 'A field may be migrated from AutoField to BigAutoField.', "Column names that are SQL keywords shouldn't cause problems when used", 'Creation of models with a FK to a PK with db_collation.', 'Tests the CreateModel operation.', 'Tests the CreateModel operation on a multi-table inheritance setup.', 'Test the creation of a model with a ManyToMany field and the', 'test_create_model_with_boolean_expression_in_check_constraint (migrations.test_operations.OperationTests)', 'test_create_model_with_constraint (migrations.test_operations.OperationTests)', 'test_create_model_with_deferred_unique_constraint (migrations.test_operations.OperationTests)', 'test_create_model_with_duplicate_base (migrations.test_operations.OperationTests)', 'test_create_model_with_duplicate_field_name (migrations.test_operations.OperationTests)', 'test_create_model_with_duplicate_manager_name (migrations.test_operations.OperationTests)', 'test_create_model_with_partial_unique_constraint (migrations.test_operations.OperationTests)', 'Tests the CreateModel operation directly followed by an', 'CreateModel ignores proxy models.', 'CreateModel ignores unmanaged models.', 'Tests the DeleteModel operation.', 'test_delete_mti_model (migrations.test_operations.OperationTests)', 'Tests the DeleteModel operation ignores proxy models.', 'A model with BigAutoField can be created.', 'test_remove_constraint (migrations.test_operations.OperationTests)', 'test_remove_covering_unique_constraint (migrations.test_operations.OperationTests)', 'test_remove_deferred_unique_constraint (migrations.test_operations.OperationTests)', 'Tests the RemoveField operation.', 'test_remove_field_m2m (migrations.test_operations.OperationTests)', 'test_remove_field_m2m_with_through (migrations.test_operations.OperationTests)', 'Tests the RemoveField operation on a foreign key.', 'test_remove_func_index (migrations.test_operations.OperationTests)', 'test_remove_func_unique_constraint (migrations.test_operations.OperationTests)', 'Test the RemoveIndex operation.', 'test_remove_index_state_forwards (migrations.test_operations.OperationTests)', 'test_remove_partial_unique_constraint (migrations.test_operations.OperationTests)', 'test_remove_unique_together_on_pk_field (migrations.test_operations.OperationTests)', 'Tests the RenameField operation.', 'test_rename_field_case (migrations.test_operations.OperationTests)', "If RenameField doesn't reload state appropriately, the AlterField", 'test_rename_field_with_db_column (migrations.test_operations.OperationTests)', 'test_rename_index (migrations.test_operations.OperationTests)', 'test_rename_index_arguments (migrations.test_operations.OperationTests)', 'test_rename_index_state_forwards (migrations.test_operations.OperationTests)', 'test_rename_index_state_forwards_unnamed_index (migrations.test_operations.OperationTests)', 'test_rename_index_unknown_unnamed_index (migrations.test_operations.OperationTests)', 'test_rename_index_unnamed_index (migrations.test_operations.OperationTests)', 'RenameModel renames a many-to-many column after a RenameField.', 'test_rename_m2m_target_model (migrations.test_operations.OperationTests)', 'test_rename_m2m_through_model (migrations.test_operations.OperationTests)', 'test_rename_missing_field (migrations.test_operations.OperationTests)', 'Tests the RenameModel operation.', "RenameModel operations shouldn't trigger the caching of rendered apps", 'test_rename_model_with_db_table_noop (migrations.test_operations.OperationTests)', 'test_rename_model_with_m2m (migrations.test_operations.OperationTests)', 'Tests the RenameModel operation on model with self referential FK.', 'test_rename_model_with_self_referential_m2m (migrations.test_operations.OperationTests)', 'Tests the RenameModel operation on a model which has a superclass that', 'test_rename_referenced_field_state_forward (migrations.test_operations.OperationTests)', 'test_repoint_field_m2m (migrations.test_operations.OperationTests)', 'Tests the RunPython operation', 'Tests the RunPython operation correctly handles the "atomic" keyword', '#24098 - Tests no-op RunPython operations.', '#24282 - Model changes to a FK reverse side update the model', 'Tests the RunSQL operation.', 'test_run_sql_add_missing_semicolon_on_collect_sql (migrations.test_operations.OperationTests)', '#24098 - Tests no-op RunSQL operations.', '#23426 - RunSQL should accept parameters.', '#23426 - RunSQL should fail when a list of statements with an incorrect', 'Tests the SeparateDatabaseAndState operation.', 'A complex SeparateDatabaseAndState operation: Multiple operations both', 'A field may be migrated from SmallAutoField to AutoField.', 'A field may be migrated from SmallAutoField to BigAutoField.'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-15732: resolved: False
+2026-01-09 06:07:47,633 - INFO - Attempting to stop container sweb.eval.django__django-15732.moracode-run-007...
+2026-01-09 06:08:02,791 - INFO - Attempting to remove container sweb.eval.django__django-15732.moracode-run-007...
+2026-01-09 06:08:02,816 - INFO - Container sweb.eval.django__django-15732.moracode-run-007 removed.

@@ -1,0 +1,93 @@
+diff --git a/src/_pytest/mark/expression.py b/src/_pytest/mark/expression.py
+index 04c73411a..2af3ac9bb 100644
+--- a/src/_pytest/mark/expression.py
++++ b/src/_pytest/mark/expression.py
+@@ -152,6 +152,12 @@ def and_expr(s: Scanner) -> ast.expr:
+     return ret
+ 
+ 
++# Build a mapping to True, False, None keywords to their AST equivalents.
++# Using `ast.Name` for these keywords on Python 3.8+ is a compilation failure
++# on debug builds of CPython. See https://bugs.python.org/issue40870.
++KEYWORD_MAPPING = {"True": True, "False": False, "None": None}
++
++
+ def not_expr(s: Scanner) -> ast.expr:
+     if s.accept(TokenType.NOT):
+         return ast.UnaryOp(ast.Not(), not_expr(s))
+@@ -161,6 +167,12 @@ def not_expr(s: Scanner) -> ast.expr:
+         return ret
+     ident = s.accept(TokenType.IDENT)
+     if ident:
++        if ident.value in KEYWORD_MAPPING:
++            return ast.Subscript(
++                value=ast.Name("__pytest_pykey__", ast.Load()),
++                slice=ast.Index(ast.Str(ident.value)),
++                ctx=ast.Load(),
++            )
+         return ast.Name(ident.value, ast.Load())
+     s.reject((TokenType.NOT, TokenType.LPAREN, TokenType.IDENT))
+ 
+@@ -213,6 +225,8 @@ class Expression:
+         Returns whether the expression matches or not.
+         """
+         ret = eval(
+-            self.code, {"__builtins__": {}}, MatcherAdapter(matcher)
++            self.code,
++            {"__builtins__": {}, "__pytest_pykey__": MatcherAdapter(matcher)},
++            MatcherAdapter(matcher),
+         )  # type: bool
+         return ret
+diff --git a/testing/test_mark_expression.py b/testing/test_mark_expression.py
+index 335888618..5ba78999e 100644
+--- a/testing/test_mark_expression.py
++++ b/testing/test_mark_expression.py
+@@ -166,3 +166,48 @@ def test_valid_idents(ident: str) -> None:
+ def test_invalid_idents(ident: str) -> None:
+     with pytest.raises(ParseError):
+         evaluate(ident, lambda ident: True)
++
++
++class TestPythonKeywordIdents:
++    """Test that Python keywords True, False, None can be used as identifiers.
++
++    This is a regression test for issue bpo-40870: using ast.Name("True", ...)
++    etc. would cause the Python compiler to crash on debug builds for Python 3.8+.
++    """
++
++    def test_compile_does_not_crash(self) -> None:
++        """Expression.compile should not crash for Python keywords."""
++        # These should not crash - this is the main bug fix
++        Expression.compile("True")
++        Expression.compile("False")
++        Expression.compile("None")
++
++    def test_keywords_as_idents(self) -> None:
++        """Python keywords should work as mark identifiers."""
++        # Test that keywords are properly looked up via matcher
++        assert evaluate("True", {"True": True}.__getitem__) is True
++        assert evaluate("False", {"False": True}.__getitem__) is True
++        assert evaluate("None", {"None": True}.__getitem__) is True
++
++        # Test that keywords return the matcher's value, not Python's value
++        assert evaluate("True", {"True": False}.__getitem__) is False
++        assert evaluate("False", {"False": False}.__getitem__) is False
++        assert evaluate("None", {"None": False}.__getitem__) is False
++
++    def test_keywords_in_expressions(self) -> None:
++        """Python keywords should work in complex expressions."""
++        matcher = {"True": True, "False": False, "None": False}.__getitem__
++
++        assert evaluate("True and False", matcher) is False
++        assert evaluate("True or False", matcher) is True
++        assert evaluate("not None", matcher) is True
++        assert evaluate("True and not None", matcher) is True
++        assert evaluate("(True or False) and not None", matcher) is True
++
++    def test_keywords_with_other_idents(self) -> None:
++        """Python keywords should work alongside other identifiers."""
++        matcher = {"True": True, "foo": True, "bar": False}.__getitem__
++
++        assert evaluate("True and foo", matcher) is True
++        assert evaluate("True and bar", matcher) is False
++        assert evaluate("foo or True", matcher) is True

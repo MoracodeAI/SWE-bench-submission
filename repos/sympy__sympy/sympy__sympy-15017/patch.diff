@@ -1,0 +1,219 @@
+diff --git a/sympy/tensor/array/dense_ndim_array.py b/sympy/tensor/array/dense_ndim_array.py
+index 9be94a8631..485a8b1df2 100644
+--- a/sympy/tensor/array/dense_ndim_array.py
++++ b/sympy/tensor/array/dense_ndim_array.py
+@@ -149,7 +149,7 @@ def _new(cls, iterable, shape, **kwargs):
+         self._shape = shape
+         self._array = list(flat_list)
+         self._rank = len(shape)
+-        self._loop_size = functools.reduce(lambda x,y: x*y, shape) if shape else 0
++        self._loop_size = functools.reduce(lambda x,y: x*y, shape, 1)
+         return self
+ 
+     def __setitem__(self, index, value):
+@@ -174,7 +174,7 @@ def _new(cls, iterable, shape, **kwargs):
+         self._shape = shape
+         self._array = list(flat_list)
+         self._rank = len(shape)
+-        self._loop_size = functools.reduce(lambda x,y: x*y, shape) if shape else 0
++        self._loop_size = functools.reduce(lambda x,y: x*y, shape, 1)
+         return self
+ 
+     def __setitem__(self, index, value):
+diff --git a/sympy/tensor/array/ndim_array.py b/sympy/tensor/array/ndim_array.py
+index 099b291167..1b68b5e657 100644
+--- a/sympy/tensor/array/ndim_array.py
++++ b/sympy/tensor/array/ndim_array.py
+@@ -66,6 +66,8 @@ def __new__(cls, iterable, shape=None, **kwargs):
+     def _parse_index(self, index):
+ 
+         if isinstance(index, (SYMPY_INTS, Integer)):
++            if self._rank == 0:
++                raise ValueError("index out of range")
+             if index >= self._loop_size:
+                 raise ValueError("index out of range")
+             return index
+diff --git a/sympy/tensor/array/sparse_ndim_array.py b/sympy/tensor/array/sparse_ndim_array.py
+index 72b5d51299..9db9b91ccd 100644
+--- a/sympy/tensor/array/sparse_ndim_array.py
++++ b/sympy/tensor/array/sparse_ndim_array.py
+@@ -112,7 +112,7 @@ def tomatrix(self):
+     def __iter__(self):
+         def iterator():
+             for i in range(self._loop_size):
+-                yield self[i]
++                yield self._sparse_array.get(i, S.Zero)
+         return iterator()
+ 
+     def reshape(self, *newshape):
+@@ -130,7 +130,7 @@ def __new__(cls, iterable=None, shape=None, **kwargs):
+ 
+         shape, flat_list = cls._handle_ndarray_creation_inputs(iterable, shape, **kwargs)
+         shape = Tuple(*map(_sympify, shape))
+-        loop_size = functools.reduce(lambda x,y: x*y, shape) if shape else 0
++        loop_size = functools.reduce(lambda x,y: x*y, shape, 1)
+ 
+         # Sparse array:
+         if isinstance(flat_list, (dict, Dict)):
+@@ -167,7 +167,7 @@ def __new__(cls, iterable=None, shape=None, **kwargs):
+         self = object.__new__(cls)
+         self._shape = shape
+         self._rank = len(shape)
+-        self._loop_size = functools.reduce(lambda x,y: x*y, shape) if shape else 0
++        self._loop_size = functools.reduce(lambda x,y: x*y, shape, 1)
+ 
+         # Sparse array:
+         if isinstance(flat_list, (dict, Dict)):
+diff --git a/sympy/tensor/array/tests/test_immutable_ndim_array.py b/sympy/tensor/array/tests/test_immutable_ndim_array.py
+index 5a576c44f0..44b317a4c7 100644
+--- a/sympy/tensor/array/tests/test_immutable_ndim_array.py
++++ b/sympy/tensor/array/tests/test_immutable_ndim_array.py
+@@ -73,7 +73,7 @@ def test_ndim_array_initiation():
+ 
+     from sympy.abc import x
+     rank_zero_array = ImmutableDenseNDimArray(x)
+-    assert len(rank_zero_array) == 0
++    assert len(rank_zero_array) == 1
+     assert rank_zero_array.shape == ()
+     assert rank_zero_array.rank() == 0
+     assert rank_zero_array[()] == x
+diff --git a/sympy/tensor/array/tests/test_ndim_array_len_rank0.py b/sympy/tensor/array/tests/test_ndim_array_len_rank0.py
+new file mode 100644
+index 0000000000..3d35151cc7
+--- /dev/null
++++ b/sympy/tensor/array/tests/test_ndim_array_len_rank0.py
+@@ -0,0 +1,134 @@
++"""
++Tests for rank-0 array `len` returning 1 instead of 0.
++
++This test file validates the fix for the issue where `len` of rank-0 arrays
++(scalars) was returning 0 instead of 1, which is inconsistent with the
++number of elements in the iterator and with numpy behavior.
++
++Related issue: `len` of rank-0 arrays returns 0
++"""
++from sympy import Symbol
++from sympy.tensor.array import (
++    Array,
++    ImmutableDenseNDimArray,
++    ImmutableSparseNDimArray,
++    MutableDenseNDimArray,
++    MutableSparseNDimArray,
++)
++from sympy.utilities.pytest import raises
++
++
++def test_immutable_dense_rank0_len():
++    """Test that ImmutableDenseNDimArray rank-0 array has len == 1."""
++    x = Symbol('x')
++    
++    # Numeric scalar
++    arr = ImmutableDenseNDimArray(3)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == 3
++    assert len(list(arr)) == 1
++    
++    # Symbolic scalar
++    arr = ImmutableDenseNDimArray(x)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == x
++    assert len(list(arr)) == 1
++    
++    # Integer index should raise ValueError for rank-0 arrays
++    raises(ValueError, lambda: arr[0])
++
++
++def test_immutable_sparse_rank0_len():
++    """Test that ImmutableSparseNDimArray rank-0 array has len == 1."""
++    x = Symbol('x')
++    
++    # Numeric scalar
++    arr = ImmutableSparseNDimArray(3)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == 3
++    assert len(list(arr)) == 1
++    
++    # Symbolic scalar
++    arr = ImmutableSparseNDimArray(x)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == x
++    assert len(list(arr)) == 1
++    
++    # Integer index should raise ValueError for rank-0 arrays
++    raises(ValueError, lambda: arr[0])
++
++
++def test_mutable_dense_rank0_len():
++    """Test that MutableDenseNDimArray rank-0 array has len == 1."""
++    x = Symbol('x')
++    
++    # Numeric scalar
++    arr = MutableDenseNDimArray(3)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == 3
++    assert len(list(arr)) == 1
++    
++    # Symbolic scalar
++    arr = MutableDenseNDimArray(x)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == x
++    assert len(list(arr)) == 1
++    
++    # Integer index should raise ValueError for rank-0 arrays
++    raises(ValueError, lambda: arr[0])
++
++
++def test_mutable_sparse_rank0_len():
++    """Test that MutableSparseNDimArray rank-0 array has len == 1."""
++    x = Symbol('x')
++    
++    # Numeric scalar
++    arr = MutableSparseNDimArray(3)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == 3
++    assert len(list(arr)) == 1
++    
++    # Symbolic scalar
++    arr = MutableSparseNDimArray(x)
++    assert len(arr) == 1
++    assert arr.shape == ()
++    assert arr.rank() == 0
++    assert arr[()] == x
++    assert len(list(arr)) == 1
++    
++    # Integer index should raise ValueError for rank-0 arrays
++    raises(ValueError, lambda: arr[0])
++
++
++def test_array_alias_rank0_len():
++    """Test that Array alias (ImmutableDenseNDimArray) rank-0 array has len == 1."""
++    # This test verifies the exact scenario from the issue report
++    a = Array(3)
++    assert len(a) == 1
++    assert len(list(a)) == 1
++    assert a[()] == 3
++
++
++def test_len_consistency_with_list():
++    """Test that len(array) == len(list(array)) for rank-0 arrays."""
++    x = Symbol('x')
++    
++    for ArrayClass in [ImmutableDenseNDimArray, ImmutableSparseNDimArray,
++                       MutableDenseNDimArray, MutableSparseNDimArray]:
++        arr = ArrayClass(x)
++        assert len(arr) == len(list(arr)), \
++            f"len({ArrayClass.__name__}(x)) != len(list({ArrayClass.__name__}(x)))"

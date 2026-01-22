@@ -1,0 +1,115 @@
+2026-01-09 06:35:32,994 - INFO - Creating container for sympy__sympy-22714...
+2026-01-09 06:35:33,043 - INFO - Container for sympy__sympy-22714 created: 380c0267c9a50f0fdf2d4e8cbab79d2ed1922bbfb422bdcdfb450d048f45a219
+2026-01-09 06:35:33,156 - INFO - Container for sympy__sympy-22714 started: 380c0267c9a50f0fdf2d4e8cbab79d2ed1922bbfb422bdcdfb450d048f45a219
+2026-01-09 06:35:33,156 - INFO - Intermediate patch for sympy__sympy-22714 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22714/patch.diff, now applying to container...
+2026-01-09 06:35:33,253 - INFO - >>>>> Applied Patch:
+Checking patch sympy/geometry/point.py...
+Checking patch sympy/geometry/tests/test_point.py...
+Applied patch sympy/geometry/point.py cleanly.
+Applied patch sympy/geometry/tests/test_point.py cleanly.
+
+2026-01-09 06:35:35,068 - INFO - Git diff before:
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..11bad7ff9c 100644
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -152,7 +152,7 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
++        if any(a.is_number and im(a).is_zero is False for a in coords):
+             raise ValueError('Imaginary coordinates are not permitted.')
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')
+diff --git a/sympy/geometry/tests/test_point.py b/sympy/geometry/tests/test_point.py
+index 930d707735..e7d19cfb6e 100644
+--- a/sympy/geometry/tests/test_point.py
++++ b/sympy/geometry/tests/test_point.py
+@@ -471,3 +471,62 @@ def test_direction_cosine():
+     assert p2.direction_cosine(Point3D(0, 0, 0)) == [-sqrt(3) / 3, -sqrt(3) / 3, -sqrt(3) / 3]
+     assert p2.direction_cosine(Point3D(1, 1, 12)) == [0, 0, 1]
+     assert p2.direction_cosine(Point3D(12, 1, 12)) == [sqrt(2) / 2, 0, sqrt(2) / 2]
++
++
++class TestIssuePointEvaluateFalse:
++    """Test for issue where Point2D/Point3D creation fails with evaluate(False).
++
++    When using `with evaluate(False):`, creating a Point with real integer
++    coordinates was raising 'Imaginary coordinates are not permitted.' because
++    `im(Integer(1))` returned an unevaluated `im(1)` expression which was truthy.
++    The fix changes the check to use `im(a).is_zero is False` instead of just `im(a)`.
++    """
++
++    def test_point2d_with_evaluate_false_context(self):
++        """Test Point2D creation inside `with evaluate(False):` context."""
++        from sympy import S, evaluate
++
++        # This was the original failing case
++        with evaluate(False):
++            result = S('Point2D(Integer(1),Integer(2))')
++        assert result == Point2D(1, 2)
++
++    def test_point3d_with_evaluate_false_context(self):
++        """Test Point3D creation inside `with evaluate(False):` context."""
++        from sympy import S, evaluate
++
++        with evaluate(False):
++            result = S('Point3D(Integer(1),Integer(2),Integer(3))')
++        assert result == Point3D(1, 2, 3)
++
++    def test_point_with_evaluate_false_parameter(self):
++        """Test that evaluate=False parameter still works correctly."""
++        from sympy import S
++
++        # These should work (and did work before the fix)
++        result = S('Point2D(Integer(1),Integer(2))', evaluate=False)
++        assert result == Point2D(1, 2)
++
++    def test_imaginary_coordinates_still_rejected(self):
++        """Ensure imaginary coordinates are still properly rejected."""
++        # These should still raise ValueError
++        raises(ValueError, lambda: Point(3, I))
++        raises(ValueError, lambda: Point(2*I, I))
++        raises(ValueError, lambda: Point(3 + I, I))
++        raises(ValueError, lambda: Point3D(1, 2, I))
++
++    def test_imaginary_coordinates_rejected_with_evaluate_false(self):
++        """Ensure imaginary coordinates are rejected even with evaluate(False)."""
++        from sympy import evaluate
++
++        with evaluate(False):
++            raises(ValueError, lambda: Point(3, I))
++            raises(ValueError, lambda: Point(2*I, I))
++
++    def test_normal_point_creation_unaffected(self):
++        """Ensure normal Point creation still works."""
++        p = Point(1, 2)
++        assert p == Point2D(1, 2)
++
++        p = Point(1, 2, 3)
++        assert p == Point3D(1, 2, 3)
+2026-01-09 06:35:35,068 - INFO - Eval script for sympy__sympy-22714 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22714/eval.sh; copying to container...
+2026-01-09 06:35:41,326 - INFO - Test runtime: 6.22 seconds
+2026-01-09 06:35:41,326 - INFO - Test output for sympy__sympy-22714 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22714/test_output.txt
+2026-01-09 06:35:41,368 - INFO - Git diff after:
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..11bad7ff9c 100644
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -152,7 +152,7 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
++        if any(a.is_number and im(a).is_zero is False for a in coords):
+             raise ValueError('Imaginary coordinates are not permitted.')
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')
+2026-01-09 06:35:41,368 - INFO - Git diff changed after running eval script
+2026-01-09 06:35:41,368 - INFO - Grading answer for sympy__sympy-22714...
+2026-01-09 06:35:41,368 - INFO - report: {'sympy__sympy-22714': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_22684'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_point', 'test_point3D', 'test_Point2D', 'test_issue_9214', 'test_issue_11617', 'test_transform', 'test_concyclic_doctest_bug', 'test_arguments', 'test_unit', 'test_dot', 'test__normalize_dimension'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-22714: resolved: True
+2026-01-09 06:35:41,368 - INFO - Attempting to stop container sweb.eval.sympy__sympy-22714.moracode-run-007...
+2026-01-09 06:35:56,505 - INFO - Attempting to remove container sweb.eval.sympy__sympy-22714.moracode-run-007...
+2026-01-09 06:35:56,535 - INFO - Container sweb.eval.sympy__sympy-22714.moracode-run-007 removed.

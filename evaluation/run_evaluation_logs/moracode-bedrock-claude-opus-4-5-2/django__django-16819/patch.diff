@@ -1,0 +1,105 @@
+diff --git a/django/db/migrations/operations/models.py b/django/db/migrations/operations/models.py
+index 967a91fdc8..671bfff733 100644
+--- a/django/db/migrations/operations/models.py
++++ b/django/db/migrations/operations/models.py
+@@ -820,6 +820,15 @@ class AddIndex(IndexOperation):
+             )
+         self.index = index
+ 
++    def reduce(self, operation, app_label):
++        if (
++            isinstance(operation, RemoveIndex)
++            and self.model_name_lower == operation.model_name_lower
++            and self.index.name == operation.name
++        ):
++            return []
++        return super().reduce(operation, app_label)
++
+     def state_forwards(self, app_label, state):
+         state.add_index(app_label, self.model_name_lower, self.index)
+ 
+diff --git a/tests/migrations/test_optimizer.py b/tests/migrations/test_optimizer.py
+index 8cd4c67fbd..34da56f340 100644
+--- a/tests/migrations/test_optimizer.py
++++ b/tests/migrations/test_optimizer.py
+@@ -1158,3 +1158,80 @@ class OptimizerTests(SimpleTestCase):
+                 ),
+             ]
+         )
++
++
++class AddRemoveIndexOptimizationTests(SimpleTestCase):
++    """
++    Tests for AddIndex and RemoveIndex optimization.
++    """
++
++    def optimize(self, operations, app_label):
++        """
++        Handy shortcut for getting results + number of loops
++        """
++        optimizer = MigrationOptimizer()
++        return optimizer.optimize(operations, app_label), optimizer._iterations
++
++    def serialize(self, value):
++        return serializer_factory(value).serialize()[0]
++
++    def assertOptimizesTo(
++        self, operations, expected, exact=None, less_than=None, app_label=None
++    ):
++        result, iterations = self.optimize(operations, app_label or "migrations")
++        result = [self.serialize(f) for f in result]
++        expected = [self.serialize(f) for f in expected]
++        self.assertEqual(expected, result)
++        if exact is not None and iterations != exact:
++            raise self.failureException(
++                "Optimization did not take exactly %s iterations (it took %s)"
++                % (exact, iterations)
++            )
++        if less_than is not None and iterations >= less_than:
++            raise self.failureException(
++                "Optimization did not take less than %s iterations (it took %s)"
++                % (less_than, iterations)
++            )
++
++    def assertDoesNotOptimize(self, operations, **kwargs):
++        self.assertOptimizesTo(operations, operations, **kwargs)
++
++    def test_add_index_remove_index(self):
++        """
++        AddIndex and RemoveIndex should collapse into nothing.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AddIndex(
++                    "Pony", models.Index(fields=["pink"], name="pony_pink_idx")
++                ),
++                migrations.RemoveIndex("Pony", "pony_pink_idx"),
++            ],
++            [],
++        )
++
++    def test_add_index_remove_index_different_model(self):
++        """
++        AddIndex and RemoveIndex should not collapse if model names differ.
++        """
++        self.assertDoesNotOptimize(
++            [
++                migrations.AddIndex(
++                    "Pony", models.Index(fields=["pink"], name="pony_pink_idx")
++                ),
++                migrations.RemoveIndex("Horse", "pony_pink_idx"),
++            ],
++        )
++
++    def test_add_index_remove_index_different_name(self):
++        """
++        AddIndex and RemoveIndex should not collapse if index names differ.
++        """
++        self.assertDoesNotOptimize(
++            [
++                migrations.AddIndex(
++                    "Pony", models.Index(fields=["pink"], name="pony_pink_idx")
++                ),
++                migrations.RemoveIndex("Pony", "pony_other_idx"),
++            ],
++        )

@@ -1,0 +1,217 @@
+diff --git a/sphinx/domains/cpp.py b/sphinx/domains/cpp.py
+index fe52d881d..e8b6049e8 100644
+--- a/sphinx/domains/cpp.py
++++ b/sphinx/domains/cpp.py
+@@ -35,7 +35,7 @@ from sphinx.util.cfamily import (
+     BaseParser, DefinitionError, UnsupportedMultiCharacterCharLiteral,
+     identifier_re, anon_identifier_re, integer_literal_re, octal_literal_re,
+     hex_literal_re, binary_literal_re, float_literal_re,
+-    char_literal_re
++    char_literal_re, udl_identifier_re
+ )
+ from sphinx.util.docfields import Field, GroupedField
+ from sphinx.util.docutils import SphinxDirective
+@@ -882,6 +882,24 @@ class ASTCharLiteral(ASTLiteral):
+         signode.append(nodes.Text(txt, txt))
+ 
+ 
++class ASTUserDefinedLiteral(ASTLiteral):
++    def __init__(self, literal: ASTLiteral, ident: ASTIdentifier) -> None:
++        self.literal = literal
++        self.ident = ident
++
++    def _stringify(self, transform: StringifyTransform) -> str:
++        return transform(self.literal) + transform(self.ident)
++
++    def get_id(self, version: int) -> str:
++        # mangle as if it was a function call: ident(literal)
++        return 'clL_Zli' + self.ident.get_id(version) + 'E' + self.literal.get_id(version) + 'E'
++
++    def describe_signature(self, signode: TextElement, mode: str,
++                           env: "BuildEnvironment", symbol: "Symbol") -> None:
++        self.literal.describe_signature(signode, mode, env, symbol)
++        self.ident.describe_signature(signode, mode, env, '', '', symbol)
++
++
+ class ASTThisLiteral(ASTExpression):
+     def _stringify(self, transform: StringifyTransform) -> str:
+         return "this"
+@@ -4664,25 +4682,39 @@ class DefinitionParser(BaseParser):
+             if self.match(regex):
+                 while self.current_char in 'uUlLfF':
+                     self.pos += 1
+-                return ASTNumberLiteral(self.definition[pos:self.pos])
++                literal = ASTNumberLiteral(self.definition[pos:self.pos])  # type: ASTLiteral
++                # user-defined literal (UDL)
++                if self.match(udl_identifier_re):
++                    ident = ASTIdentifier(self.matched_text)
++                    return ASTUserDefinedLiteral(literal, ident)
++                return literal
+ 
+         string = self._parse_string()
+         if string is not None:
+-            return ASTStringLiteral(string)
++            literal = ASTStringLiteral(string)
++            # user-defined literal (UDL)
++            if self.match(udl_identifier_re):
++                ident = ASTIdentifier(self.matched_text)
++                return ASTUserDefinedLiteral(literal, ident)
++            return literal
+ 
+         # character-literal
+         if self.match(char_literal_re):
+             prefix = self.last_match.group(1)  # may be None when no prefix
+             data = self.last_match.group(2)
+             try:
+-                return ASTCharLiteral(prefix, data)
++                literal = ASTCharLiteral(prefix, data)
+             except UnicodeDecodeError as e:
+                 self.fail("Can not handle character literal. Internal error was: %s" % e)
+             except UnsupportedMultiCharacterCharLiteral:
+                 self.fail("Can not handle character literal"
+                           " resulting in multiple decoded characters.")
++            # user-defined literal (UDL)
++            if self.match(udl_identifier_re):
++                ident = ASTIdentifier(self.matched_text)
++                return ASTUserDefinedLiteral(literal, ident)
++            return literal
+ 
+-        # TODO: user-defined lit
+         return None
+ 
+     def _parse_fold_or_paren_expression(self) -> ASTExpression:
+diff --git a/sphinx/util/cfamily.py b/sphinx/util/cfamily.py
+index 790a492a5..cb2fc310a 100644
+--- a/sphinx/util/cfamily.py
++++ b/sphinx/util/cfamily.py
+@@ -41,6 +41,10 @@ integer_literal_re = re.compile(r'[1-9][0-9]*')
+ octal_literal_re = re.compile(r'0[0-7]*')
+ hex_literal_re = re.compile(r'0[xX][0-9a-fA-F][0-9a-fA-F]*')
+ binary_literal_re = re.compile(r'0[bB][01][01]*')
++# user-defined literal (UDL) suffix identifier
++# note: this does not use a word boundary at the start, so it can immediately
++# follow a numeric/string/char literal
++udl_identifier_re = re.compile(r'[a-zA-Z_][a-zA-Z0-9_]*\b')
+ float_literal_re = re.compile(r'''(?x)
+     [+-]?(
+     # decimal
+diff --git a/tests/test_domain_cpp_user_defined_literals.py b/tests/test_domain_cpp_user_defined_literals.py
+new file mode 100644
+index 000000000..ea63b846e
+--- /dev/null
++++ b/tests/test_domain_cpp_user_defined_literals.py
+@@ -0,0 +1,114 @@
++"""
++    test_domain_cpp_user_defined_literals
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Tests the C++ Domain for user-defined literals (UDL) support.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx.domains.cpp import DefinitionParser, DefinitionError
++
++
++class TestUserDefinedLiterals:
++    """Test class for C++ user-defined literals parsing."""
++
++    @staticmethod
++    def _parse_expression(expr):
++        """Helper to parse an expression and return string representation."""
++        class Config:
++            cpp_id_attributes = []
++            cpp_paren_attributes = []
++        parser = DefinitionParser(expr, location=None, config=Config())
++        parser.allowFallbackExpressionParsing = False
++        ast = parser.parse_expression()
++        parser.assert_end()
++        return str(ast)
++
++    def test_udl_integer_literal(self):
++        """Test user-defined literal with integer."""
++        # Simple integer with UDL suffix
++        assert self._parse_expression('123_km') == '123_km'
++        assert self._parse_expression('0_s') == '0_s'
++        assert self._parse_expression('42_units') == '42_units'
++
++    def test_udl_float_literal(self):
++        """Test user-defined literal with floating point."""
++        # Float with UDL suffix (from the issue)
++        assert self._parse_expression('6.62607015e-34_J') == '6.62607015e-34_J'
++        assert self._parse_expression('1.0_s') == '1.0_s'
++        assert self._parse_expression('3.14_rad') == '3.14_rad'
++        assert self._parse_expression('.5_half') == '.5_half'
++        assert self._parse_expression('1._one') == '1._one'
++
++    def test_udl_hex_literal(self):
++        """Test user-defined literal with hex numbers."""
++        assert self._parse_expression('0xFF_byte') == '0xFF_byte'
++        assert self._parse_expression('0x1234_addr') == '0x1234_addr'
++
++    def test_udl_binary_literal(self):
++        """Test user-defined literal with binary numbers."""
++        assert self._parse_expression('0b1010_bits') == '0b1010_bits'
++
++    def test_udl_octal_literal(self):
++        """Test user-defined literal with octal numbers."""
++        assert self._parse_expression('0777_perm') == '0777_perm'
++
++    def test_udl_string_literal(self):
++        """Test user-defined literal with string."""
++        assert self._parse_expression('"hello"_s') == '"hello"_s'
++        assert self._parse_expression('"test"_str') == '"test"_str'
++
++    def test_udl_char_literal(self):
++        """Test user-defined literal with character."""
++        assert self._parse_expression("'a'_c") == "'a'_c"
++        assert self._parse_expression("'\\n'_nl") == "'\\n'_nl"
++
++    def test_udl_with_suffix_variants(self):
++        """Test various UDL suffix naming conventions."""
++        # Standard library style (typically starting with _)
++        assert self._parse_expression('100_ms') == '100_ms'
++        # User defined (must start with underscore per C++ standard)
++        assert self._parse_expression('42_myunit') == '42_myunit'
++
++    def test_udl_in_binary_expression(self):
++        """Test UDL in binary expressions (from the original issue)."""
++        # The original issue: 6.62607015e-34q_J * 1q_s
++        expr = '6.62607015e-34_J * 1_s'
++        result = self._parse_expression(expr)
++        assert result == '6.62607015e-34_J * 1_s'
++
++    def test_udl_in_addition(self):
++        """Test UDL in addition expressions."""
++        expr = '100_km + 50_km'
++        result = self._parse_expression(expr)
++        assert result == '100_km + 50_km'
++
++    def test_non_udl_still_works(self):
++        """Ensure regular literals without UDL still work."""
++        assert self._parse_expression('42') == '42'
++        assert self._parse_expression('3.14') == '3.14'
++        assert self._parse_expression('"hello"') == '"hello"'
++        assert self._parse_expression("'a'") == "'a'"
++        # With standard suffixes
++        assert self._parse_expression('42UL') == '42UL'
++        assert self._parse_expression('3.14f') == '3.14f'
++        assert self._parse_expression('3.14L') == '3.14L'
++
++    def test_issue_original_example(self):
++        """Test the exact example from the original issue.
++
++        The original issue reported that this code:
++            inline constexpr auto planck_constant = 6.62607015e-34q_J * 1q_s;
++        caused a parsing error.
++        """
++        # Test individual UDLs from the issue
++        assert self._parse_expression('6.62607015e-34q_J') == '6.62607015e-34q_J'
++        assert self._parse_expression('1q_s') == '1q_s'
++        # Test the full expression
++        expr = '6.62607015e-34q_J * 1q_s'
++        result = self._parse_expression(expr)
++        assert result == '6.62607015e-34q_J * 1q_s'

@@ -1,0 +1,119 @@
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..95985684ee 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -441,7 +441,8 @@ class ImageField(FileField):
+         # after their corresponding image field don't stay cleared by
+         # Model.__init__, see bug #11196.
+         # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        # with width_field/height_field.
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):
+diff --git a/tests/model_fields/test_imagefield.py b/tests/model_fields/test_imagefield.py
+index 6ef46ef200..71edcabaa5 100644
+--- a/tests/model_fields/test_imagefield.py
++++ b/tests/model_fields/test_imagefield.py
+@@ -359,6 +359,100 @@ class ImageFieldUsingFileTests(ImageFieldTwoDimensionsTests):
+     File = File
+ 
+ 
++@skipIf(Image is None, "Pillow is required to test ImageField")
++class ImageFieldPostInitSignalTests(TestCase):
++    """
++    Tests that ImageField only connects to post_init signal when
++    width_field or height_field is set. This avoids unnecessary
++    overhead when dimension fields are not used.
++    """
++
++    def test_post_init_not_connected_without_dimension_fields(self):
++        """
++        When neither width_field nor height_field are set, the post_init
++        signal handler should not be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model without dimension fields
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelNoDim(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(upload_to="tests")
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that no new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count,
++            "post_init signal should not be connected when no dimension fields are set",
++        )
++
++    def test_post_init_connected_with_dimension_fields(self):
++        """
++        When width_field and/or height_field are set, the post_init
++        signal handler should be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model with dimension fields
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelWithDim(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(
++                upload_to="tests",
++                width_field="mugshot_width",
++                height_field="mugshot_height",
++            )
++            mugshot_width = models.PositiveSmallIntegerField(null=True)
++            mugshot_height = models.PositiveSmallIntegerField(null=True)
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that a new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count + 1,
++            "post_init signal should be connected when dimension fields are set",
++        )
++
++    def test_post_init_connected_with_height_field_only(self):
++        """
++        When only height_field is set, the post_init signal handler
++        should be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model with only height field
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelHeightOnly(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(
++                upload_to="tests",
++                height_field="mugshot_height",
++            )
++            mugshot_height = models.PositiveSmallIntegerField(null=True)
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that a new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count + 1,
++            "post_init signal should be connected when height_field is set",
++        )
++
++
+ @skipIf(Image is None, "Pillow is required to test ImageField")
+ class TwoImageFieldTests(ImageFieldTestMixin, TestCase):
+     """

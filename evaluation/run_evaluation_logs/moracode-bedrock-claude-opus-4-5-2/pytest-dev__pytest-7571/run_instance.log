@@ -1,0 +1,138 @@
+2026-01-09 06:23:57,586 - INFO - Creating container for pytest-dev__pytest-7571...
+2026-01-09 06:23:57,639 - INFO - Container for pytest-dev__pytest-7571 created: 55589fab52377e0728f9cc367529719f163b3d62ffffc4459506a05de4f2eb12
+2026-01-09 06:23:57,760 - INFO - Container for pytest-dev__pytest-7571 started: 55589fab52377e0728f9cc367529719f163b3d62ffffc4459506a05de4f2eb12
+2026-01-09 06:23:57,760 - INFO - Intermediate patch for pytest-dev__pytest-7571 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7571/patch.diff, now applying to container...
+2026-01-09 06:23:57,863 - INFO - >>>>> Applied Patch:
+Checking patch src/_pytest/logging.py...
+Checking patch testing/logging/test_fixture.py...
+Applied patch src/_pytest/logging.py cleanly.
+Applied patch testing/logging/test_fixture.py cleanly.
+
+2026-01-09 06:23:58,270 - INFO - Git diff before:
+diff --git a/src/_pytest/logging.py b/src/_pytest/logging.py
+index 11031f2f2..1941a94df 100644
+--- a/src/_pytest/logging.py
++++ b/src/_pytest/logging.py
+@@ -346,6 +346,7 @@ class LogCaptureFixture:
+         self._item = item
+         # dict of log name -> log level
+         self._initial_logger_levels = {}  # type: Dict[Optional[str], int]
++        self._initial_handler_level = None  # type: Optional[int]
+ 
+     def _finalize(self) -> None:
+         """Finalizes the fixture.
+@@ -356,6 +357,9 @@ class LogCaptureFixture:
+         for logger_name, level in self._initial_logger_levels.items():
+             logger = logging.getLogger(logger_name)
+             logger.setLevel(level)
++        # restore handler level
++        if self._initial_handler_level is not None:
++            self.handler.setLevel(self._initial_handler_level)
+ 
+     @property
+     def handler(self) -> LogCaptureHandler:
+@@ -434,6 +438,9 @@ class LogCaptureFixture:
+         # save the original log-level to restore it during teardown
+         self._initial_logger_levels.setdefault(logger, logger_obj.level)
+         logger_obj.setLevel(level)
++        # save the original handler level if not already saved
++        if self._initial_handler_level is None:
++            self._initial_handler_level = self.handler.level
+         self.handler.setLevel(level)
+ 
+     @contextmanager
+diff --git a/testing/logging/test_fixture.py b/testing/logging/test_fixture.py
+index da5303302..e01b4e3d6 100644
+--- a/testing/logging/test_fixture.py
++++ b/testing/logging/test_fixture.py
+@@ -274,3 +274,47 @@ def test_log_report_captures_according_to_config_option_upon_failure(testdir):
+         ["*Print message*", "*INFO log message*", "*WARNING log message*"]
+     )
+     assert result.ret == 1
++
++
++class TestCaplogHandlerLevelRestoration:
++    """Tests for caplog handler level restoration after tests.
++
++    Issue: https://github.com/pytest-dev/pytest/issues/7571
++    The caplog fixture should restore the handler level after each test.
++    """
++
++    def test_caplog_handler_level_restored(self, testdir):
++        """Ensure that caplog.handler.level is restored after the test.
++
++        This is a regression test for the issue where caplog.set_level() would
++        set the handler level but not restore it at the end of the test.
++        """
++        testdir.makepyfile(
++            """
++            def test_foo(caplog):
++                caplog.set_level(42)
++
++            def test_bar(caplog):
++                # handler level should be restored to 0 (NOTSET)
++                assert caplog.handler.level == 0
++        """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*2 passed*"])
++
++    def test_caplog_handler_level_restored_after_multiple_set_level(self, testdir):
++        """Ensure handler level is restored even after multiple set_level calls."""
++        testdir.makepyfile(
++            """
++            def test_foo(caplog):
++                caplog.set_level(10)
++                caplog.set_level(20)
++                caplog.set_level(30)
++
++            def test_bar(caplog):
++                # handler level should be restored to 0 (NOTSET)
++                assert caplog.handler.level == 0
++        """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*2 passed*"])
+2026-01-09 06:23:58,270 - INFO - Eval script for pytest-dev__pytest-7571 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7571/eval.sh; copying to container...
+2026-01-09 06:24:01,876 - INFO - Test runtime: 3.56 seconds
+2026-01-09 06:24:01,877 - INFO - Test output for pytest-dev__pytest-7571 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7571/test_output.txt
+2026-01-09 06:24:01,920 - INFO - Git diff after:
+diff --git a/src/_pytest/logging.py b/src/_pytest/logging.py
+index 11031f2f2..1941a94df 100644
+--- a/src/_pytest/logging.py
++++ b/src/_pytest/logging.py
+@@ -346,6 +346,7 @@ class LogCaptureFixture:
+         self._item = item
+         # dict of log name -> log level
+         self._initial_logger_levels = {}  # type: Dict[Optional[str], int]
++        self._initial_handler_level = None  # type: Optional[int]
+ 
+     def _finalize(self) -> None:
+         """Finalizes the fixture.
+@@ -356,6 +357,9 @@ class LogCaptureFixture:
+         for logger_name, level in self._initial_logger_levels.items():
+             logger = logging.getLogger(logger_name)
+             logger.setLevel(level)
++        # restore handler level
++        if self._initial_handler_level is not None:
++            self.handler.setLevel(self._initial_handler_level)
+ 
+     @property
+     def handler(self) -> LogCaptureHandler:
+@@ -434,6 +438,9 @@ class LogCaptureFixture:
+         # save the original log-level to restore it during teardown
+         self._initial_logger_levels.setdefault(logger, logger_obj.level)
+         logger_obj.setLevel(level)
++        # save the original handler level if not already saved
++        if self._initial_handler_level is None:
++            self._initial_handler_level = self.handler.level
+         self.handler.setLevel(level)
+ 
+     @contextmanager
+2026-01-09 06:24:01,920 - INFO - Git diff changed after running eval script
+2026-01-09 06:24:01,920 - INFO - Grading answer for pytest-dev__pytest-7571...
+2026-01-09 06:24:01,921 - INFO - report: {'pytest-dev__pytest-7571': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['testing/logging/test_fixture.py::test_change_level_undos_handler_level'], 'failure': []}, 'PASS_TO_PASS': {'success': ['testing/logging/test_fixture.py::test_change_level', 'testing/logging/test_fixture.py::test_with_statement', 'testing/logging/test_fixture.py::test_log_access', 'testing/logging/test_fixture.py::test_messages', 'testing/logging/test_fixture.py::test_record_tuples', 'testing/logging/test_fixture.py::test_unicode', 'testing/logging/test_fixture.py::test_clear', 'testing/logging/test_fixture.py::test_caplog_captures_for_all_stages', 'testing/logging/test_fixture.py::test_fixture_help', 'testing/logging/test_fixture.py::test_change_level_undo', 'testing/logging/test_fixture.py::test_ini_controls_global_log_level', 'testing/logging/test_fixture.py::test_caplog_can_override_global_log_level', 'testing/logging/test_fixture.py::test_caplog_captures_despite_exception', 'testing/logging/test_fixture.py::test_log_report_captures_according_to_config_option_upon_failure'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for pytest-dev__pytest-7571: resolved: True
+2026-01-09 06:24:01,921 - INFO - Attempting to stop container sweb.eval.pytest-dev__pytest-7571.moracode-run-007...
+2026-01-09 06:24:17,044 - INFO - Attempting to remove container sweb.eval.pytest-dev__pytest-7571.moracode-run-007...
+2026-01-09 06:24:17,068 - INFO - Container sweb.eval.pytest-dev__pytest-7571.moracode-run-007 removed.

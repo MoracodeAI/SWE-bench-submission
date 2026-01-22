@@ -1,0 +1,80 @@
+diff --git a/django/core/management/commands/loaddata.py b/django/core/management/commands/loaddata.py
+index ac97f13161..4ee97569d0 100644
+--- a/django/core/management/commands/loaddata.py
++++ b/django/core/management/commands/loaddata.py
+@@ -362,12 +362,14 @@ class Command(BaseCommand):
+         """
+         dirs = []
+         fixture_dirs = settings.FIXTURE_DIRS
+-        if len(fixture_dirs) != len(set(fixture_dirs)):
++        # Convert to str to handle Path instances uniformly for duplicate check.
++        fixture_dirs_str = [str(d) for d in fixture_dirs]
++        if len(fixture_dirs_str) != len(set(fixture_dirs_str)):
+             raise ImproperlyConfigured("settings.FIXTURE_DIRS contains duplicates.")
+         for app_config in apps.get_app_configs():
+             app_label = app_config.label
+             app_dir = os.path.join(app_config.path, "fixtures")
+-            if app_dir in fixture_dirs:
++            if app_dir in fixture_dirs_str:
+                 raise ImproperlyConfigured(
+                     "'%s' is a default fixture directory for the '%s' app "
+                     "and cannot be listed in settings.FIXTURE_DIRS."
+diff --git a/tests/fixtures_regress/tests.py b/tests/fixtures_regress/tests.py
+index 8c9228f675..c85c452220 100644
+--- a/tests/fixtures_regress/tests.py
++++ b/tests/fixtures_regress/tests.py
+@@ -955,3 +955,54 @@ class TestLoadFixtureFromOtherAppDirectory(TestCase):
+     def test_fixtures_loaded(self):
+         count = Absolute.objects.count()
+         self.assertGreater(count, 0, "Fixtures not loaded properly.")
++
++
++class TestFixtureDirsPathlib(TestCase):
++    """
++    Test that FIXTURE_DIRS duplicate detection works with Path instances.
++    """
++
++    @override_settings(
++        FIXTURE_DIRS=[
++            Path(_cur_dir) / "fixtures_1",
++            Path(_cur_dir) / "fixtures_1",
++        ]
++    )
++    def test_fixture_dirs_with_pathlib_duplicates(self):
++        """
++        settings.FIXTURE_DIRS cannot contain duplicates with Path instances.
++        """
++        with self.assertRaisesMessage(
++            ImproperlyConfigured, "settings.FIXTURE_DIRS contains duplicates."
++        ):
++            management.call_command("loaddata", "absolute.json", verbosity=0)
++
++    @override_settings(
++        FIXTURE_DIRS=[
++            str(Path(_cur_dir) / "fixtures_1"),
++            Path(_cur_dir) / "fixtures_1",
++        ]
++    )
++    def test_fixture_dirs_with_pathlib_and_str_duplicates(self):
++        """
++        settings.FIXTURE_DIRS cannot contain duplicates when mixing
++        Path instances and strings.
++        """
++        with self.assertRaisesMessage(
++            ImproperlyConfigured, "settings.FIXTURE_DIRS contains duplicates."
++        ):
++            management.call_command("loaddata", "absolute.json", verbosity=0)
++
++    @override_settings(FIXTURE_DIRS=[Path(_cur_dir) / "fixtures"])
++    def test_fixture_dirs_with_pathlib_default_fixture_path(self):
++        """
++        settings.FIXTURE_DIRS cannot contain a default fixtures directory
++        for application (app/fixtures) as a Path instance.
++        """
++        msg = (
++            "'%s' is a default fixture directory for the '%s' app "
++            "and cannot be listed in settings.FIXTURE_DIRS."
++            % (os.path.join(_cur_dir, "fixtures"), "fixtures_regress")
++        )
++        with self.assertRaisesMessage(ImproperlyConfigured, msg):
++            management.call_command("loaddata", "absolute.json", verbosity=0)

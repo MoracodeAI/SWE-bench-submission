@@ -1,0 +1,115 @@
+diff --git a/xarray/core/computation.py b/xarray/core/computation.py
+index 823cbe02..f6e3a78a 100644
+--- a/xarray/core/computation.py
++++ b/xarray/core/computation.py
+@@ -1933,11 +1933,23 @@ def _ensure_numeric(data: T_Xarray) -> T_Xarray:
+     from .dataset import Dataset
+ 
+     def to_floatable(x: DataArray) -> DataArray:
+-        if x.dtype.kind in "mM":
++        if x.dtype.kind == "M":  # datetime64
++            # Use offset=None to compute offset from minimum value,
++            # producing relative values that work for polynomial evaluation
+             return x.copy(
+                 data=datetime_to_numeric(
+                     x.data,
+-                    offset=np.datetime64("1970-01-01"),
++                    offset=None,
++                    datetime_unit="ns",
++                ),
++            )
++        elif x.dtype.kind == "m":  # timedelta64
++            # Timedelta64 is already a relative value, so use zero offset
++            # to preserve the raw numeric value when converting to float
++            return x.copy(
++                data=datetime_to_numeric(
++                    x.data,
++                    offset=np.timedelta64(0, "ns"),
+                     datetime_unit="ns",
+                 ),
+             )
+diff --git a/xarray/tests/test_computation.py b/xarray/tests/test_computation.py
+index 737ed82b..08ed0d7e 100644
+--- a/xarray/tests/test_computation.py
++++ b/xarray/tests/test_computation.py
+@@ -2142,3 +2142,80 @@ def test_cross(a, b, ae, be, dim: str, axis: int, use_dask: bool) -> None:
+ 
+     actual = xr.cross(a, b, dim=dim)
+     xr.testing.assert_duckarray_allclose(expected, actual)
++
++
++
++class TestPolyvalTimedelta64:
++    """Test polyval with timedelta64 coordinates.
++
++    Regression tests for GitHub issue: polyval with timedelta64 coordinates
++    produces wrong results.
++    """
++
++    def test_polyval_timedelta64_coords(self) -> None:
++        """Test that polyval produces correct results with timedelta64 coordinates."""
++        # Create test data similar to the bug report
++        values = np.array(
++            [
++                "2021-04-01T05:25:19.000000000",
++                "2021-04-01T05:25:29.000000000",
++                "2021-04-01T05:25:39.000000000",
++                "2021-04-01T05:25:49.000000000",
++                "2021-04-01T05:25:59.000000000",
++                "2021-04-01T05:26:09.000000000",
++            ],
++            dtype="datetime64[ns]",
++        )
++        azimuth_time = xr.DataArray(
++            values, name="azimuth_time", coords={"azimuth_time": values - values[0]}
++        )
++
++        # Use simple polynomial coefficients for easier verification
++        # p(x) = 1 + 2*x (in nanoseconds)
++        polyfit_coefficients = xr.DataArray(
++            [2.0, 1.0],
++            dims=("degree",),
++            coords={"degree": [1, 0]},
++        )
++
++        result = xr.polyval(azimuth_time.coords["azimuth_time"], polyfit_coefficients)
++
++        # The timedelta values in nanoseconds are: 0, 10e9, 20e9, 30e9, 40e9, 50e9
++        # So with p(x) = 1 + 2*x, expected = 1 + 2*[0, 10e9, 20e9, 30e9, 40e9, 50e9]
++        expected_values = 1.0 + 2.0 * np.array([0, 10, 20, 30, 40, 50]) * 1e9
++
++        np.testing.assert_allclose(result.values, expected_values)
++
++    def test_polyval_timedelta64_simple(self) -> None:
++        """Test polyval with simple timedelta64 coordinates."""
++        # Create simple timedelta coords
++        timedeltas = np.array([0, 1, 2, 3], dtype="timedelta64[s]")
++        coords = xr.DataArray(timedeltas, dims="time", coords={"time": timedeltas})
++
++        # p(x) = 3 + 2*x (coefficients in increasing degree order in polyval)
++        coeffs = xr.DataArray([2.0, 3.0], dims="degree", coords={"degree": [1, 0]})
++
++        result = xr.polyval(coords, coeffs)
++
++        # timedeltas in ns: [0, 1e9, 2e9, 3e9]
++        # expected: 3 + 2*[0, 1e9, 2e9, 3e9] = [3, 3+2e9, 3+4e9, 3+6e9]
++        expected = 3.0 + 2.0 * np.array([0, 1, 2, 3]) * 1e9
++        np.testing.assert_allclose(result.values, expected)
++
++    def test_polyval_timedelta64_no_offset_applied(self) -> None:
++        """Verify that timedelta64 values are not offset (unlike datetime64)."""
++        # The bug was that timedelta64 was being treated like datetime64,
++        # and an offset of 1970-01-01 was being subtracted, resulting in wrong values.
++
++        # Create timedelta coord of 10 seconds
++        td = np.array([10], dtype="timedelta64[s]")
++        coord = xr.DataArray(td, dims="x", coords={"x": td})
++
++        # p(x) = x (identity polynomial)
++        coeffs = xr.DataArray([1.0, 0.0], dims="degree", coords={"degree": [1, 0]})
++
++        result = xr.polyval(coord, coeffs)
++
++        # 10 seconds = 10e9 nanoseconds
++        expected = np.array([10e9])
++        np.testing.assert_allclose(result.values, expected)

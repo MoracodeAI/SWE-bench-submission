@@ -1,0 +1,128 @@
+diff --git a/django/db/migrations/autodetector.py b/django/db/migrations/autodetector.py
+index 0dc1c77c53..c802fd2a62 100644
+--- a/django/db/migrations/autodetector.py
++++ b/django/db/migrations/autodetector.py
+@@ -963,6 +963,10 @@ class MigrationAutodetector:
+                             preserve_default = False
+                     else:
+                         field = new_field
++                    # Get dependencies for the new field (if it's a FK)
++                    dependencies = []
++                    if field.remote_field and field.remote_field.model:
++                        dependencies.extend(self._get_dependencies_for_foreign_key(field))
+                     self.add_operation(
+                         app_label,
+                         operations.AlterField(
+@@ -970,7 +974,8 @@ class MigrationAutodetector:
+                             name=field_name,
+                             field=field,
+                             preserve_default=preserve_default,
+-                        )
++                        ),
++                        dependencies=dependencies,
+                     )
+                 else:
+                     # We cannot alter between m2m and concrete fields
+diff --git a/tests/migrations/test_autodetector.py b/tests/migrations/test_autodetector.py
+index e9926ba3bf..0700a4d45a 100644
+--- a/tests/migrations/test_autodetector.py
++++ b/tests/migrations/test_autodetector.py
+@@ -18,6 +18,98 @@ from django.test.utils import isolate_lru_cache
+ from .models import FoodManager, FoodQuerySet
+ 
+ 
++class AutodetectorAlterFieldDependencyTests(TestCase):
++    """
++    Tests for the issue where changing a field to a ForeignKey does not create
++    the proper dependency to the target model's app.
++    """
++
++    def test_alter_field_to_fk_dependency(self):
++        """
++        Changing a field to a ForeignKey to another app's model should add a
++        dependency on that app's migration.
++        """
++        # Model in testapp with a UUIDField
++        before_app1 = ModelState("testapp", "App1", [
++            ("id", models.AutoField(primary_key=True)),
++            ("another_app", models.UUIDField(null=True, blank=True)),
++        ])
++        # Model in otherapp (the target of the FK)
++        app2 = ModelState("otherapp", "App2", [
++            ("id", models.UUIDField(primary_key=True)),
++        ])
++        # After: the UUIDField is changed to a ForeignKey pointing to otherapp.App2
++        after_app1 = ModelState("testapp", "App1", [
++            ("id", models.AutoField(primary_key=True)),
++            ("another_app", models.ForeignKey("otherapp.App2", models.SET_NULL, null=True, blank=True)),
++        ])
++
++        # Build project states
++        before = ProjectState()
++        before.add_model(before_app1.clone())
++        before.add_model(app2.clone())
++
++        after = ProjectState()
++        after.add_model(after_app1.clone())
++        after.add_model(app2.clone())
++
++        autodetector = MigrationAutodetector(before, after)
++        changes = autodetector._detect_changes()
++
++        # Should have a migration for testapp
++        self.assertIn('testapp', changes)
++        self.assertEqual(len(changes['testapp']), 1)
++        migration = changes['testapp'][0]
++        # The operation should be AlterField
++        self.assertEqual(len(migration.operations), 1)
++        self.assertEqual(migration.operations[0].__class__.__name__, 'AlterField')
++        # The migration should have a dependency on otherapp
++        self.assertIn(('otherapp', '__first__'), migration.dependencies)
++
++    def test_alter_field_to_fk_same_app_no_dependency(self):
++        """
++        Changing a field to a ForeignKey within the same app should not add a
++        self-dependency.
++        """
++        # Model with a regular field
++        before_author = ModelState("testapp", "Author", [
++            ("id", models.AutoField(primary_key=True)),
++            ("name", models.CharField(max_length=200)),
++        ])
++        before_book = ModelState("testapp", "Book", [
++            ("id", models.AutoField(primary_key=True)),
++            ("author_id", models.IntegerField(null=True)),
++        ])
++        # After: the IntegerField is changed to a ForeignKey
++        after_book = ModelState("testapp", "Book", [
++            ("id", models.AutoField(primary_key=True)),
++            ("author_id", models.ForeignKey("testapp.Author", models.SET_NULL, null=True)),
++        ])
++
++        # Build project states
++        before = ProjectState()
++        before.add_model(before_author.clone())
++        before.add_model(before_book.clone())
++
++        after = ProjectState()
++        after.add_model(before_author.clone())
++        after.add_model(after_book.clone())
++
++        autodetector = MigrationAutodetector(before, after)
++        changes = autodetector._detect_changes()
++
++        # Should have a migration for testapp
++        self.assertIn('testapp', changes)
++        self.assertEqual(len(changes['testapp']), 1)
++        migration = changes['testapp'][0]
++        # The operation should be AlterField
++        self.assertEqual(len(migration.operations), 1)
++        self.assertEqual(migration.operations[0].__class__.__name__, 'AlterField')
++        # The migration should NOT have a dependency on testapp (no self-dependency)
++        for dep in migration.dependencies:
++            self.assertNotEqual(dep[0], 'testapp')
++
++
+ class DeconstructibleObject:
+     """
+     A custom deconstructible object.

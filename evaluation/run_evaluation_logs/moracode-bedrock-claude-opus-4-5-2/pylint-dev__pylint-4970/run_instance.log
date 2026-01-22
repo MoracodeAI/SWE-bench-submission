@@ -1,0 +1,119 @@
+2026-01-09 06:22:11,014 - INFO - Creating container for pylint-dev__pylint-4970...
+2026-01-09 06:22:11,073 - INFO - Container for pylint-dev__pylint-4970 created: ff39dc4f97aa57c9d2a567b1d32fb892befbeb5f33f8cf601c0108ce16bf4e20
+2026-01-09 06:22:11,196 - INFO - Container for pylint-dev__pylint-4970 started: ff39dc4f97aa57c9d2a567b1d32fb892befbeb5f33f8cf601c0108ce16bf4e20
+2026-01-09 06:22:11,196 - INFO - Intermediate patch for pylint-dev__pylint-4970 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4970/patch.diff, now applying to container...
+2026-01-09 06:22:11,301 - INFO - >>>>> Applied Patch:
+Checking patch pylint/checkers/similar.py...
+Checking patch tests/checkers/unittest_similar.py...
+Applied patch pylint/checkers/similar.py cleanly.
+Applied patch tests/checkers/unittest_similar.py cleanly.
+
+2026-01-09 06:22:12,355 - INFO - Git diff before:
+diff --git a/pylint/checkers/similar.py b/pylint/checkers/similar.py
+index c65b1c89..7c12c23d 100644
+--- a/pylint/checkers/similar.py
++++ b/pylint/checkers/similar.py
+@@ -390,6 +390,8 @@ class Similar:
+ 
+     def run(self) -> None:
+         """start looking for similarities and display results on stdout"""
++        if self.min_lines == 0:
++            return
+         self._display_sims(self._compute_sims())
+ 
+     def _compute_sims(self) -> List[Tuple[int, Set[LinesChunkLimits_T]]]:
+@@ -833,6 +835,11 @@ class SimilarChecker(BaseChecker, Similar, MapReduceMixin):
+         total = sum(len(lineset) for lineset in self.linesets)
+         duplicated = 0
+         stats = self.stats
++        if self.min_lines == 0:
++            if stats is not None:
++                stats["nb_duplicated_lines"] = 0
++                stats["percent_duplicated_lines"] = 0
++            return
+         for num, couples in self._compute_sims():
+             msg = []
+             lineset = start_line = end_line = None
+diff --git a/tests/checkers/unittest_similar.py b/tests/checkers/unittest_similar.py
+index 4ddf2029..ac17ac6c 100644
+--- a/tests/checkers/unittest_similar.py
++++ b/tests/checkers/unittest_similar.py
+@@ -502,3 +502,42 @@ def test_get_map_data() -> None:
+         # There doesn't seem to be a faster way of doing this, yet.
+         lines = (linespec.text for linespec in lineset_obj.stripped_lines)
+         assert tuple(expected_lines) == tuple(lines)
++
++
++class TestMinSimilarityLinesZero:
++    """Tests that setting min-similarity-lines to 0 disables duplicate code checking."""
++
++    def test_min_similarity_lines_zero_disables_check_standalone(self) -> None:
++        """Test that setting min-similarity-lines to 0 disables check in standalone mode."""
++        output = StringIO()
++        with redirect_stdout(output), pytest.raises(SystemExit) as ex:
++            similar.Run(["--duplicates=0", SIMILAR1, SIMILAR2])
++        assert ex.value.code == 0
++        # When min-similarity-lines is 0, no output should be produced (except empty string)
++        assert output.getvalue() == ""
++
++    def test_min_similarity_lines_zero_disables_check_checker(self) -> None:
++        """Test that setting min-similarity-lines to 0 disables check in SimilarChecker."""
++        linter = PyLinter(reporter=Reporter())
++        checker = similar.SimilarChecker(linter)
++        linter.register_checker(checker)
++        linter.open()
++        # Explicitly call checker.open() to initialize stats
++        checker.open()
++        # Set min_lines to 0 after open() has initialized stats
++        checker.min_lines = 0
++
++        # Process files that would normally have duplicates
++        with open(SIMILAR1, encoding="utf-8") as stream:
++            checker.append_stream("similar1", stream)
++        with open(SIMILAR2, encoding="utf-8") as stream:
++            checker.append_stream("similar2", stream)
++
++        # Close should not report any messages when min_lines is 0
++        checker.close()
++
++        # Check that no duplicate-code messages were reported
++        assert len(linter.reporter.messages) == 0
++        # Check stats are correctly set to 0
++        assert checker.stats["nb_duplicated_lines"] == 0
++        assert checker.stats["percent_duplicated_lines"] == 0
+2026-01-09 06:22:12,356 - INFO - Eval script for pylint-dev__pylint-4970 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4970/eval.sh; copying to container...
+2026-01-09 06:22:15,825 - INFO - Test runtime: 3.43 seconds
+2026-01-09 06:22:15,826 - INFO - Test output for pylint-dev__pylint-4970 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4970/test_output.txt
+2026-01-09 06:22:15,864 - INFO - Git diff after:
+diff --git a/pylint/checkers/similar.py b/pylint/checkers/similar.py
+index c65b1c89..7c12c23d 100644
+--- a/pylint/checkers/similar.py
++++ b/pylint/checkers/similar.py
+@@ -390,6 +390,8 @@ class Similar:
+ 
+     def run(self) -> None:
+         """start looking for similarities and display results on stdout"""
++        if self.min_lines == 0:
++            return
+         self._display_sims(self._compute_sims())
+ 
+     def _compute_sims(self) -> List[Tuple[int, Set[LinesChunkLimits_T]]]:
+@@ -833,6 +835,11 @@ class SimilarChecker(BaseChecker, Similar, MapReduceMixin):
+         total = sum(len(lineset) for lineset in self.linesets)
+         duplicated = 0
+         stats = self.stats
++        if self.min_lines == 0:
++            if stats is not None:
++                stats["nb_duplicated_lines"] = 0
++                stats["percent_duplicated_lines"] = 0
++            return
+         for num, couples in self._compute_sims():
+             msg = []
+             lineset = start_line = end_line = None
+2026-01-09 06:22:15,864 - INFO - Git diff changed after running eval script
+2026-01-09 06:22:15,864 - INFO - Grading answer for pylint-dev__pylint-4970...
+2026-01-09 06:22:15,865 - INFO - report: {'pylint-dev__pylint-4970': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/checkers/unittest_similar.py::test_set_duplicate_lines_to_zero'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/checkers/unittest_similar.py::test_ignore_comments', 'tests/checkers/unittest_similar.py::test_ignore_docstrings', 'tests/checkers/unittest_similar.py::test_ignore_imports', 'tests/checkers/unittest_similar.py::test_multiline_imports', 'tests/checkers/unittest_similar.py::test_ignore_multiline_imports', 'tests/checkers/unittest_similar.py::test_ignore_signatures_fail', 'tests/checkers/unittest_similar.py::test_ignore_signatures_pass', 'tests/checkers/unittest_similar.py::test_ignore_signatures_class_methods_fail', 'tests/checkers/unittest_similar.py::test_ignore_signatures_class_methods_pass', 'tests/checkers/unittest_similar.py::test_ignore_signatures_empty_functions_fail', 'tests/checkers/unittest_similar.py::test_ignore_signatures_empty_functions_pass', 'tests/checkers/unittest_similar.py::test_no_hide_code_with_imports', 'tests/checkers/unittest_similar.py::test_ignore_nothing', 'tests/checkers/unittest_similar.py::test_lines_without_meaningful_content_do_not_trigger_similarity', 'tests/checkers/unittest_similar.py::test_help', 'tests/checkers/unittest_similar.py::test_no_args', 'tests/checkers/unittest_similar.py::test_get_map_data'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for pylint-dev__pylint-4970: resolved: True
+2026-01-09 06:22:15,865 - INFO - Attempting to stop container sweb.eval.pylint-dev__pylint-4970.moracode-run-007...
+2026-01-09 06:22:31,000 - INFO - Attempting to remove container sweb.eval.pylint-dev__pylint-4970.moracode-run-007...
+2026-01-09 06:22:31,019 - INFO - Container sweb.eval.pylint-dev__pylint-4970.moracode-run-007 removed.

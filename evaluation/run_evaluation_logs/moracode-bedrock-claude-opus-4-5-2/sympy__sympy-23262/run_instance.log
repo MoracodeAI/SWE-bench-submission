@@ -1,0 +1,133 @@
+2026-01-09 06:35:33,944 - INFO - Creating container for sympy__sympy-23262...
+2026-01-09 06:35:33,997 - INFO - Container for sympy__sympy-23262 created: d5f6b5592bfcd8d7cb36a7e67ca0271f00fd879bbb206dfa6aec45192904cf9e
+2026-01-09 06:35:34,110 - INFO - Container for sympy__sympy-23262 started: d5f6b5592bfcd8d7cb36a7e67ca0271f00fd879bbb206dfa6aec45192904cf9e
+2026-01-09 06:35:34,111 - INFO - Intermediate patch for sympy__sympy-23262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23262/patch.diff, now applying to container...
+2026-01-09 06:35:34,210 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:29: trailing whitespace.
+    
+/tmp/patch.diff:34: trailing whitespace.
+    
+/tmp/patch.diff:41: trailing whitespace.
+    
+/tmp/patch.diff:47: trailing whitespace.
+    
+/tmp/patch.diff:54: trailing whitespace.
+    
+Checking patch sympy/utilities/lambdify.py...
+Checking patch sympy/utilities/tests/test_lambdify.py...
+Applied patch sympy/utilities/lambdify.py cleanly.
+Applied patch sympy/utilities/tests/test_lambdify.py cleanly.
+warning: squelched 3 whitespace errors
+warning: 8 lines add whitespace errors.
+
+2026-01-09 06:35:36,114 - INFO - Git diff before:
+diff --git a/sympy/utilities/lambdify.py b/sympy/utilities/lambdify.py
+index da67263b19..159185dcf5 100644
+--- a/sympy/utilities/lambdify.py
++++ b/sympy/utilities/lambdify.py
+@@ -961,7 +961,10 @@ def _recursive_to_string(doprint, arg):
+             left, right = "()"
+         else:
+             raise NotImplementedError("unhandled type: %s, %s" % (type(arg), arg))
+-        return left +', '.join(_recursive_to_string(doprint, e) for e in arg) + right
++        contents = ', '.join(_recursive_to_string(doprint, e) for e in arg)
++        if isinstance(arg, tuple) and len(arg) == 1:
++            contents += ','
++        return left + contents + right
+     elif isinstance(arg, str):
+         return arg
+     else:
+diff --git a/sympy/utilities/tests/test_lambdify.py b/sympy/utilities/tests/test_lambdify.py
+index 023c2fb55a..c5ca20eaae 100644
+--- a/sympy/utilities/tests/test_lambdify.py
++++ b/sympy/utilities/tests/test_lambdify.py
+@@ -1570,3 +1570,62 @@ def assertAllClose(self, result, *, abstol=1e-15, reltol=1e-15):
+ def test_deprecated_set():
+     with warns_deprecated_sympy():
+         lambdify({x, y}, x + y)
++
++
++class TestSingleElementTuple:
++    """Test class for single-element tuple handling in lambdify.
++    
++    This addresses the issue where Python code printer was not respecting
++    single-element tuples, generating `(1)` instead of `(1,)` which would
++    return an integer instead of a tuple.
++    """
++    
++    def test_single_element_tuple_return(self):
++        """Test that lambdify returns a tuple for single-element tuple expressions."""
++        f = lambdify([], tuple([1]))
++        result = f()
++        assert isinstance(result, tuple), f"Expected tuple, got {type(result)}"
++        assert result == (1,)
++    
++    def test_single_element_tuple_source_code(self):
++        """Test that the generated source code contains trailing comma for single-element tuples."""
++        f = lambdify([], tuple([1]))
++        source = inspect.getsource(f)
++        assert '(1,)' in source, f"Source should contain '(1,)', got: {source}"
++    
++    def test_multi_element_tuple_unchanged(self):
++        """Test that multi-element tuples still work correctly."""
++        f = lambdify([], tuple([1, 2]))
++        result = f()
++        assert isinstance(result, tuple)
++        assert result == (1, 2)
++    
++    def test_nested_single_element_tuple(self):
++        """Test nested single-element tuples."""
++        f = lambdify([], (tuple([1]),))
++        result = f()
++        assert isinstance(result, tuple)
++        assert len(result) == 1
++        assert result[0] == (1,)
++    
++    def test_single_element_tuple_with_symbol(self):
++        """Test single-element tuple with symbolic argument."""
++        f = lambdify(x, tuple([x]))
++        result = f(5)
++        assert isinstance(result, tuple)
++        assert result == (5,)
++    
++    def test_empty_tuple(self):
++        """Test that empty tuples still work."""
++        f = lambdify([], ())
++        result = f()
++        assert isinstance(result, tuple)
++        assert result == ()
++    
++    def test_single_element_tuple_in_list(self):
++        """Test single-element tuple inside a list."""
++        f = lambdify([], [tuple([1])])
++        result = f()
++        assert isinstance(result, list)
++        assert len(result) == 1
++        assert result[0] == (1,)
+2026-01-09 06:35:36,115 - INFO - Eval script for sympy__sympy-23262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23262/eval.sh; copying to container...
+2026-01-09 06:35:40,770 - INFO - Test runtime: 4.62 seconds
+2026-01-09 06:35:40,771 - INFO - Test output for sympy__sympy-23262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23262/test_output.txt
+2026-01-09 06:35:40,817 - INFO - Git diff after:
+diff --git a/sympy/utilities/lambdify.py b/sympy/utilities/lambdify.py
+index da67263b19..159185dcf5 100644
+--- a/sympy/utilities/lambdify.py
++++ b/sympy/utilities/lambdify.py
+@@ -961,7 +961,10 @@ def _recursive_to_string(doprint, arg):
+             left, right = "()"
+         else:
+             raise NotImplementedError("unhandled type: %s, %s" % (type(arg), arg))
+-        return left +', '.join(_recursive_to_string(doprint, e) for e in arg) + right
++        contents = ', '.join(_recursive_to_string(doprint, e) for e in arg)
++        if isinstance(arg, tuple) and len(arg) == 1:
++            contents += ','
++        return left + contents + right
+     elif isinstance(arg, str):
+         return arg
+     else:
+2026-01-09 06:35:40,817 - INFO - Git diff changed after running eval script
+2026-01-09 06:35:40,817 - INFO - Grading answer for sympy__sympy-23262...
+2026-01-09 06:35:40,818 - INFO - report: {'sympy__sympy-23262': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_14941'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_no_args', 'test_single_arg', 'test_list_args', 'test_nested_args', 'test_str_args', 'test_own_namespace_1', 'test_own_namespace_2', 'test_own_module', 'test_bad_args', 'test_atoms', 'test_sympy_lambda', 'test_math_lambda', 'test_mpmath_lambda', 'test_number_precision', 'test_mpmath_precision', 'test_math_transl', 'test_mpmath_transl', 'test_empty_modules', 'test_exponentiation', 'test_sqrt', 'test_trig', 'test_integral', 'test_double_integral', 'test_vector_simple', 'test_vector_discontinuous', 'test_trig_symbolic', 'test_trig_float', 'test_docs', 'test_math', 'test_sin', 'test_matrix', 'test_issue9474', 'test_sym_single_arg', 'test_sym_list_args', 'test_sym_integral', 'test_namespace_order', 'test_imps', 'test_imps_errors', 'test_imps_wrong_args', 'test_lambdify_imps', 'test_dummification', 'test_curly_matrix_symbol', 'test_python_keywords', 'test_lambdify_docstring', 'test_special_printers', 'test_true_false', 'test_issue_2790', 'test_issue_12092', 'test_issue_14911', 'test_ITE', 'test_Min_Max', 'test_issue_12173', 'test_sinc_mpmath', 'test_lambdify_dummy_arg', 'test_lambdify_mixed_symbol_dummy_args', 'test_lambdify_inspect', 'test_lambdify_Derivative_arg_issue_16468', 'test_imag_real', 'test_single_e', 'test_beta_math', 'test_lambdify_cse'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-23262: resolved: True
+2026-01-09 06:35:40,818 - INFO - Attempting to stop container sweb.eval.sympy__sympy-23262.moracode-run-007...
+2026-01-09 06:35:55,943 - INFO - Attempting to remove container sweb.eval.sympy__sympy-23262.moracode-run-007...
+2026-01-09 06:35:55,972 - INFO - Container sweb.eval.sympy__sympy-23262.moracode-run-007 removed.

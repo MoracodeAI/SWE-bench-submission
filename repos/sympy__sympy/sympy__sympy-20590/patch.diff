@@ -1,0 +1,47 @@
+diff --git a/sympy/core/_print_helpers.py b/sympy/core/_print_helpers.py
+index 96d7e72676..f7875b9eec 100644
+--- a/sympy/core/_print_helpers.py
++++ b/sympy/core/_print_helpers.py
+@@ -17,6 +17,8 @@ class Printable:
+     This also adds support for LaTeX printing in jupyter notebooks.
+     """
+ 
++    __slots__ = ()
++
+     # Note, we always use the default ordering (lex) in __str__ and __repr__,
+     # regardless of the global setting. See issue 5487.
+     def __str__(self):
+diff --git a/sympy/core/tests/test_symbol.py b/sympy/core/tests/test_symbol.py
+index a07a1d2f36..0692caa27d 100644
+--- a/sympy/core/tests/test_symbol.py
++++ b/sympy/core/tests/test_symbol.py
+@@ -387,3 +387,29 @@ def test_disambiguate():
+     assert disambiguate(*t7) == (y*y_1, y_1)
+     assert disambiguate(Dummy('x_1'), Dummy('x_1')
+         ) == (x_1, Symbol('x_1_1'))
++
++
++class TestSymbolSlots:
++    """Test that Symbol and related classes use __slots__ properly.
++
++    This is a regression test for the issue where Symbol instances had
++    __dict__ due to a parent class (Printable) missing __slots__.
++    """
++
++    def test_symbol_no_dict(self):
++        """Test that Symbol instances do not have __dict__."""
++        s = Symbol('s')
++        assert not hasattr(s, '__dict__'), "Symbol instances should not have __dict__"
++        assert s.__slots__ == ('name',)
++
++    def test_dummy_no_dict(self):
++        """Test that Dummy instances do not have __dict__."""
++        d = Dummy('d')
++        assert not hasattr(d, '__dict__'), "Dummy instances should not have __dict__"
++        assert d.__slots__ == ('dummy_index',)
++
++    def test_wild_no_dict(self):
++        """Test that Wild instances do not have __dict__."""
++        w = Wild('w')
++        assert not hasattr(w, '__dict__'), "Wild instances should not have __dict__"
++        assert w.__slots__ == ('exclude', 'properties')

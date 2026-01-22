@@ -1,0 +1,133 @@
+2026-01-09 06:14:21,608 - INFO - Creating container for matplotlib__matplotlib-24870...
+2026-01-09 06:14:21,666 - INFO - Container for matplotlib__matplotlib-24870 created: d1d0e641b554fc28c1d2e1a90b1aacea3ea79040cb450e3480ca6913a97c9ed1
+2026-01-09 06:14:21,801 - INFO - Container for matplotlib__matplotlib-24870 started: d1d0e641b554fc28c1d2e1a90b1aacea3ea79040cb450e3480ca6913a97c9ed1
+2026-01-09 06:14:21,801 - INFO - Intermediate patch for matplotlib__matplotlib-24870 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-24870/patch.diff, now applying to container...
+2026-01-09 06:14:21,933 - INFO - >>>>> Applied Patch:
+Checking patch lib/matplotlib/contour.py...
+Checking patch lib/matplotlib/tests/test_contour_bool.py...
+Checking patch lib/matplotlib/tri/_tricontour.py...
+Applied patch lib/matplotlib/contour.py cleanly.
+Applied patch lib/matplotlib/tests/test_contour_bool.py cleanly.
+Applied patch lib/matplotlib/tri/_tricontour.py cleanly.
+
+2026-01-09 06:14:26,003 - INFO - Git diff before:
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 144eadeae2..2a6a0e0f19 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -1123,7 +1123,18 @@ class ContourSet(cm.ScalarMappable, ContourLabeler):
+         """
+         if self.levels is None:
+             if len(args) == 0:
+-                levels_arg = 7  # Default, hard-wired.
++                # Default levels: for boolean input use appropriate levels,
++                # otherwise use 7 levels.
++                if getattr(self, '_z_is_bool', False):
++                    if self.filled:
++                        # contourf needs at least 2 levels to define regions;
++                        # for bool arrays, use 3 levels spanning the 0-1 range.
++                        levels_arg = [0, 0.5, 1]
++                    else:
++                        # contour only needs 1 level for the boundary line
++                        levels_arg = [0.5]
++                else:
++                    levels_arg = 7  # Default, hard-wired.
+             else:
+                 levels_arg = args[0]
+         else:
+@@ -1447,10 +1458,15 @@ class QuadContourSet(ContourSet):
+             fn = 'contour'
+         nargs = len(args)
+         if nargs <= 2:
+-            z = ma.asarray(args[0], dtype=np.float64)
++            z, *args = args
++            z = np.asarray(z)
++            self._z_is_bool = z.dtype == bool
++            z = ma.asarray(z, dtype=np.float64)
+             x, y = self._initialize_x_y(z)
+-            args = args[1:]
+         elif nargs <= 4:
++            x, y, z_orig = args[:3]
++            z_orig = np.asarray(z_orig)
++            self._z_is_bool = z_orig.dtype == bool
+             x, y, z = self._check_xyz(args[:3], kwargs)
+             args = args[3:]
+         else:
+diff --git a/lib/matplotlib/tri/_tricontour.py b/lib/matplotlib/tri/_tricontour.py
+index c403ebae70..4ddae1e3cc 100644
+--- a/lib/matplotlib/tri/_tricontour.py
++++ b/lib/matplotlib/tri/_tricontour.py
+@@ -53,6 +53,8 @@ class TriContourSet(ContourSet):
+     def _contour_args(self, args, kwargs):
+         tri, args, kwargs = Triangulation.get_from_args_and_kwargs(*args,
+                                                                    **kwargs)
++        z_orig = np.asarray(args[0])
++        self._z_is_bool = z_orig.dtype == bool
+         z = np.ma.asarray(args[0])
+         if z.shape != tri.x.shape:
+             raise ValueError('z array must have same length as triangulation x'
+2026-01-09 06:14:26,003 - INFO - Eval script for matplotlib__matplotlib-24870 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-24870/eval.sh; copying to container...
+2026-01-09 06:15:21,855 - INFO - Test runtime: 55.81 seconds
+2026-01-09 06:15:21,855 - INFO - Test output for matplotlib__matplotlib-24870 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-24870/test_output.txt
+2026-01-09 06:15:21,910 - INFO - Git diff after:
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 144eadeae2..2a6a0e0f19 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -1123,7 +1123,18 @@ class ContourSet(cm.ScalarMappable, ContourLabeler):
+         """
+         if self.levels is None:
+             if len(args) == 0:
+-                levels_arg = 7  # Default, hard-wired.
++                # Default levels: for boolean input use appropriate levels,
++                # otherwise use 7 levels.
++                if getattr(self, '_z_is_bool', False):
++                    if self.filled:
++                        # contourf needs at least 2 levels to define regions;
++                        # for bool arrays, use 3 levels spanning the 0-1 range.
++                        levels_arg = [0, 0.5, 1]
++                    else:
++                        # contour only needs 1 level for the boundary line
++                        levels_arg = [0.5]
++                else:
++                    levels_arg = 7  # Default, hard-wired.
+             else:
+                 levels_arg = args[0]
+         else:
+@@ -1447,10 +1458,15 @@ class QuadContourSet(ContourSet):
+             fn = 'contour'
+         nargs = len(args)
+         if nargs <= 2:
+-            z = ma.asarray(args[0], dtype=np.float64)
++            z, *args = args
++            z = np.asarray(z)
++            self._z_is_bool = z.dtype == bool
++            z = ma.asarray(z, dtype=np.float64)
+             x, y = self._initialize_x_y(z)
+-            args = args[1:]
+         elif nargs <= 4:
++            x, y, z_orig = args[:3]
++            z_orig = np.asarray(z_orig)
++            self._z_is_bool = z_orig.dtype == bool
+             x, y, z = self._check_xyz(args[:3], kwargs)
+             args = args[3:]
+         else:
+diff --git a/lib/matplotlib/tri/_tricontour.py b/lib/matplotlib/tri/_tricontour.py
+index c403ebae70..4ddae1e3cc 100644
+--- a/lib/matplotlib/tri/_tricontour.py
++++ b/lib/matplotlib/tri/_tricontour.py
+@@ -53,6 +53,8 @@ class TriContourSet(ContourSet):
+     def _contour_args(self, args, kwargs):
+         tri, args, kwargs = Triangulation.get_from_args_and_kwargs(*args,
+                                                                    **kwargs)
++        z_orig = np.asarray(args[0])
++        self._z_is_bool = z_orig.dtype == bool
+         z = np.ma.asarray(args[0])
+         if z.shape != tri.x.shape:
+             raise ValueError('z array must have same length as triangulation x'
+2026-01-09 06:15:21,910 - INFO - Grading answer for matplotlib__matplotlib-24870...
+2026-01-09 06:15:21,910 - INFO - report: {'matplotlib__matplotlib-24870': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['lib/matplotlib/tests/test_contour.py::test_bool_autolevel'], 'failure': []}, 'PASS_TO_PASS': {'success': ['lib/matplotlib/tests/test_contour.py::test_contour_shape_1d_valid', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_2d_valid', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args0-Length', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args1-Length', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args2-Number', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args3-Number', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args4-Shapes', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args5-Shapes', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args6-Inputs', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args7-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args8-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args9-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_empty_levels', 'lib/matplotlib/tests/test_contour.py::test_contour_Nlevels', 'lib/matplotlib/tests/test_contour.py::test_contour_badlevel_fmt', 'lib/matplotlib/tests/test_contour.py::test_contour_uniform_z', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[pdf]', 'lib/matplotlib/tests/test_contour.py::test_given_colors_levels_and_extends[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_datetime_axis[png]', 'lib/matplotlib/tests/test_contour.py::test_labels[png]', 'lib/matplotlib/tests/test_contour.py::test_contourf_decreasing_levels', 'lib/matplotlib/tests/test_contour.py::test_contourf_symmetric_locator', 'lib/matplotlib/tests/test_contour.py::test_circular_contour_warning', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[True-123-1234]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[False-123-1234]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[True-123-None]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[False-123-None]', 'lib/matplotlib/tests/test_contour.py::test_contourf_log_extension[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_addlines[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_uneven[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-None-None-1.23]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-4.24-None-4.24]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-4.24-5.02-5.02]', 'lib/matplotlib/tests/test_contour.py::test_label_nonagg', 'lib/matplotlib/tests/test_contour.py::test_contour_closed_line_loop[png]', 'lib/matplotlib/tests/test_contour.py::test_quadcontourset_reuse', 'lib/matplotlib/tests/test_contour.py::test_contour_manual[png]', 'lib/matplotlib/tests/test_contour.py::test_contour_line_start_on_corner_edge[png]', 'lib/matplotlib/tests/test_contour.py::test_find_nearest_contour', 'lib/matplotlib/tests/test_contour.py::test_find_nearest_contour_no_filled', 'lib/matplotlib/tests/test_contour.py::test_contour_autolabel_beyond_powerlimits', 'lib/matplotlib/tests/test_contour.py::test_contourf_legend_elements', 'lib/matplotlib/tests/test_contour.py::test_contour_legend_elements', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[mpl2005-Mpl2005ContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[mpl2014-Mpl2014ContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[serial-SerialContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[threaded-ThreadedContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[invalid-None]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[mpl2005]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[mpl2014]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[serial]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[threaded]', 'lib/matplotlib/tests/test_contour.py::test_all_algorithms[png]', 'lib/matplotlib/tests/test_contour.py::test_subfigure_clabel', 'lib/matplotlib/tests/test_contour.py::test_linestyles[solid]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dashed]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dashdot]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dotted]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[solid]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dashed]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dashdot]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dotted]', 'lib/matplotlib/tests/test_contour.py::test_contour_remove'], 'failure': ['lib/matplotlib/tests/test_contour.py::test_corner_mask[png]']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for matplotlib__matplotlib-24870: resolved: False
+2026-01-09 06:15:21,910 - INFO - Attempting to stop container sweb.eval.matplotlib__matplotlib-24870.moracode-run-007...
+2026-01-09 06:15:37,063 - INFO - Attempting to remove container sweb.eval.matplotlib__matplotlib-24870.moracode-run-007...
+2026-01-09 06:15:37,087 - INFO - Container sweb.eval.matplotlib__matplotlib-24870.moracode-run-007 removed.

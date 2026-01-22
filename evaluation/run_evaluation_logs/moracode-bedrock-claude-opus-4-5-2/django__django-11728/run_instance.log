@@ -1,0 +1,132 @@
+2026-01-09 05:53:33,982 - INFO - Creating container for django__django-11728...
+2026-01-09 05:53:34,784 - INFO - Container for django__django-11728 created: 4720a4be39542ab2b8f8dd103a871cf8e424748c56e593485257ccde7f808642
+2026-01-09 05:53:34,968 - INFO - Container for django__django-11728 started: 4720a4be39542ab2b8f8dd103a871cf8e424748c56e593485257ccde7f808642
+2026-01-09 05:53:34,969 - INFO - Intermediate patch for django__django-11728 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11728/patch.diff, now applying to container...
+2026-01-09 05:53:35,097 - INFO - >>>>> Applied Patch:
+Checking patch django/contrib/admindocs/utils.py...
+Checking patch tests/admin_docs/test_views.py...
+Applied patch django/contrib/admindocs/utils.py cleanly.
+Applied patch tests/admin_docs/test_views.py cleanly.
+
+2026-01-09 05:53:35,830 - INFO - Git diff before:
+diff --git a/django/contrib/admindocs/utils.py b/django/contrib/admindocs/utils.py
+index 1ce4594501..06fd361644 100644
+--- a/django/contrib/admindocs/utils.py
++++ b/django/contrib/admindocs/utils.py
+@@ -180,6 +180,11 @@ def replace_named_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_pattern_and_name.append((pattern[start:], group_name))
+ 
+     # Replace the string for named capture groups with their group names.
+     for group_pattern, group_name in group_pattern_and_name:
+@@ -212,6 +217,11 @@ def replace_unnamed_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_indices.append((start, len(pattern)))
+ 
+     # Remove unnamed group matches inside other unnamed capture groups.
+     group_start_end_indices = []
+diff --git a/tests/admin_docs/test_views.py b/tests/admin_docs/test_views.py
+index 144517ab0a..d7ba58432b 100644
+--- a/tests/admin_docs/test_views.py
++++ b/tests/admin_docs/test_views.py
+@@ -358,3 +358,47 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
+         for pattern, output in tests:
+             with self.subTest(pattern=pattern):
+                 self.assertEqual(simplify_regex(pattern), output)
++
++
++class TestTrailingGroupsReplacement(SimpleTestCase):
++    """
++    Tests for simplify_regex() handling patterns with trailing groups
++    that don't have a trailing character after the closing parenthesis.
++    Regression tests for #30536.
++    """
++
++    def test_trailing_named_group(self):
++        """
++        Named groups at the end of the pattern (without trailing '/') should
++        be replaced.
++        """
++        tests = (
++            # Pattern from the reported issue
++            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
++            # Simple trailing named group
++            (r'^(?P<a>\w+)$', '/<a>'),
++            # Named group with nested parentheses at the end
++            (r'^(?P<a>(x|y))$', '/<a>'),
++            # Multiple named groups, last one at the end
++            (r'^(?P<a>\w+)/(?P<b>\w+)$', '/<a>/<b>'),
++        )
++        for pattern, expected in tests:
++            with self.subTest(pattern=pattern):
++                self.assertEqual(simplify_regex(pattern), expected)
++
++    def test_trailing_unnamed_group(self):
++        """
++        Unnamed groups at the end of the pattern (without trailing '/') should
++        be replaced.
++        """
++        tests = (
++            # Simple trailing unnamed group
++            (r'^(\w+)$', '/<var>'),
++            # Unnamed group with nested parentheses at the end
++            (r'^((x|y)\w+)$', '/<var>'),
++            # Named group followed by unnamed group at the end
++            (r'^(?P<a>\w+)/(\w+)$', '/<a>/<var>'),
++        )
++        for pattern, expected in tests:
++            with self.subTest(pattern=pattern):
++                self.assertEqual(simplify_regex(pattern), expected)
+2026-01-09 05:53:35,830 - INFO - Eval script for django__django-11728 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11728/eval.sh; copying to container...
+2026-01-09 05:53:52,658 - INFO - Test runtime: 16.79 seconds
+2026-01-09 05:53:52,658 - INFO - Test output for django__django-11728 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11728/test_output.txt
+2026-01-09 05:53:52,712 - INFO - Git diff after:
+diff --git a/django/contrib/admindocs/utils.py b/django/contrib/admindocs/utils.py
+index 1ce4594501..06fd361644 100644
+--- a/django/contrib/admindocs/utils.py
++++ b/django/contrib/admindocs/utils.py
+@@ -180,6 +180,11 @@ def replace_named_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_pattern_and_name.append((pattern[start:], group_name))
+ 
+     # Replace the string for named capture groups with their group names.
+     for group_pattern, group_name in group_pattern_and_name:
+@@ -212,6 +217,11 @@ def replace_unnamed_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_indices.append((start, len(pattern)))
+ 
+     # Remove unnamed group matches inside other unnamed capture groups.
+     group_start_end_indices = []
+2026-01-09 05:53:52,712 - INFO - Git diff changed after running eval script
+2026-01-09 05:53:52,712 - INFO - Grading answer for django__django-11728...
+2026-01-09 05:53:52,712 - INFO - report: {'django__django-11728': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_simplify_regex (admin_docs.test_views.AdminDocViewFunctionsTests)', 'test_app_not_found (admin_docs.test_views.TestModelDetailView)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_builtin_fields (admin_docs.test_views.TestFieldType)', 'test_custom_fields (admin_docs.test_views.TestFieldType)', 'test_field_name (admin_docs.test_views.TestFieldType)', 'test_descriptions_render_correctly (admin_docs.test_views.TestModelDetailView)', 'Model properties are displayed as fields.', 'test_method_data_types (admin_docs.test_views.TestModelDetailView)', 'test_method_excludes (admin_docs.test_views.TestModelDetailView)', 'test_methods_with_arguments (admin_docs.test_views.TestModelDetailView)', 'test_methods_with_arguments_display_arguments (admin_docs.test_views.TestModelDetailView)', 'test_methods_with_arguments_display_arguments_default_value (admin_docs.test_views.TestModelDetailView)', 'test_methods_with_multiple_arguments_display_arguments (admin_docs.test_views.TestModelDetailView)', 'test_model_detail_title (admin_docs.test_views.TestModelDetailView)', 'test_model_docstring_renders_correctly (admin_docs.test_views.TestModelDetailView)', 'test_model_not_found (admin_docs.test_views.TestModelDetailView)', 'test_model_with_many_to_one (admin_docs.test_views.TestModelDetailView)', 'test_model_with_no_backward_relations_render_only_relevant_fields (admin_docs.test_views.TestModelDetailView)', 'test_bookmarklets (admin_docs.test_views.AdminDocViewTests)', 'test_index (admin_docs.test_views.AdminDocViewTests)', 'test_missing_docutils (admin_docs.test_views.AdminDocViewTests)', 'test_model_index (admin_docs.test_views.AdminDocViewTests)', 'test_namespaced_view_detail (admin_docs.test_views.AdminDocViewTests)', 'test_no_sites_framework (admin_docs.test_views.AdminDocViewTests)', 'test_template_detail (admin_docs.test_views.AdminDocViewTests)', 'test_templatefilter_index (admin_docs.test_views.AdminDocViewTests)', 'test_templatetag_index (admin_docs.test_views.AdminDocViewTests)', 'test_view_detail (admin_docs.test_views.AdminDocViewTests)', 'test_view_detail_as_method (admin_docs.test_views.AdminDocViewTests)', 'test_view_detail_illegal_import (admin_docs.test_views.AdminDocViewTests)', 'test_view_index (admin_docs.test_views.AdminDocViewTests)', 'test_view_index_with_method (admin_docs.test_views.AdminDocViewTests)', 'test_bookmarklets (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_index (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_missing_docutils (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_model_index (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_namespaced_view_detail (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_no_sites_framework (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_template_detail (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_templatefilter_index (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_templatetag_index (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_view_detail (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_view_detail_as_method (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_view_detail_illegal_import (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_view_index (admin_docs.test_views.AdminDocViewWithMultipleEngines)', 'test_view_index_with_method (admin_docs.test_views.AdminDocViewWithMultipleEngines)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11728: resolved: True
+2026-01-09 05:53:52,713 - INFO - Attempting to stop container sweb.eval.django__django-11728.moracode-run-007...
+2026-01-09 05:54:07,873 - INFO - Attempting to remove container sweb.eval.django__django-11728.moracode-run-007...
+2026-01-09 05:54:07,903 - INFO - Container sweb.eval.django__django-11728.moracode-run-007 removed.
+2026-01-09 05:54:07,903 - INFO - Attempting to remove image swebench/sweb.eval.x86_64.django_1776_django-11728:latest...
+2026-01-09 05:54:08,141 - INFO - Image swebench/sweb.eval.x86_64.django_1776_django-11728:latest removed.

@@ -1,0 +1,100 @@
+diff --git a/pylint/config/utils.py b/pylint/config/utils.py
+index 8c790416f..c0b862b44 100644
+--- a/pylint/config/utils.py
++++ b/pylint/config/utils.py
+@@ -207,6 +207,7 @@ PREPROCESSABLE_OPTIONS: dict[
+     "--output": (True, _set_output),
+     "--load-plugins": (True, _add_plugins),
+     "--verbose": (False, _set_verbose_mode),
++    "-v": (False, _set_verbose_mode),
+     "--enable-all-extensions": (False, _enable_all_extensions),
+ }
+ 
+@@ -218,7 +219,7 @@ def _preprocess_options(run: Run, args: Sequence[str]) -> list[str]:
+     i = 0
+     while i < len(args):
+         argument = args[i]
+-        if not argument.startswith("--"):
++        if not argument.startswith("-"):
+             processed_args.append(argument)
+             i += 1
+             continue
+diff --git a/tests/config/test_verbose_option.py b/tests/config/test_verbose_option.py
+new file mode 100644
+index 000000000..d2e5d87f6
+--- /dev/null
++++ b/tests/config/test_verbose_option.py
+@@ -0,0 +1,73 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Test for the verbose option with both short and long forms."""
++
++from __future__ import annotations
++
++import subprocess
++import sys
++from os.path import abspath, dirname, join
++
++import pytest
++
++from pylint.lint import Run
++
++HERE = abspath(dirname(__file__))
++REGRTEST_DATA_DIR = join(HERE, "..", "regrtest_data")
++EMPTY_MODULE = join(REGRTEST_DATA_DIR, "empty.py")
++
++
++class TestShortVerboseOption:
++    """Test class for the short verbose option (-v) fix.
++    
++    This addresses the bug where the short option -v expected an argument
++    while the long option --verbose worked correctly without one.
++    """
++
++    @staticmethod
++    def test_short_verbose_option() -> None:
++        """Test that the -v flag works without expecting an argument."""
++        with pytest.raises(SystemExit):
++            run = Run(["-v", EMPTY_MODULE])
++            assert run.verbose
++
++    @staticmethod
++    def test_short_verbose_option_alone() -> None:
++        """Test that the -v flag works when passed alone (exits with no files)."""
++        with pytest.raises(SystemExit) as ex:
++            Run(["-v"])
++        # Should exit with code 32 (usage error) because no files provided
++        # but should NOT error about -v expecting an argument
++        assert ex.value.code == 32
++
++    @staticmethod
++    def test_long_verbose_option() -> None:
++        """Test that the --verbose flag still works correctly."""
++        with pytest.raises(SystemExit):
++            run = Run(["--verbose", EMPTY_MODULE])
++            assert run.verbose
++
++    @staticmethod
++    def test_short_verbose_does_not_consume_next_arg() -> None:
++        """Test that -v doesn't incorrectly consume the next argument as a value."""
++        # Run pylint with -v and a module - the module should be linted, not consumed by -v
++        process = subprocess.run(
++            [sys.executable, "-m", "pylint", "-v", EMPTY_MODULE],
++            capture_output=True,
++            encoding="utf-8",
++            check=False,
++        )
++        # Should not contain the error about expecting one argument
++        assert "expected one argument" not in process.stderr
++        # Should also not complain about unrecognized option
++        assert "unrecognized" not in process.stderr.lower()
++
++    @staticmethod
++    def test_verbose_flag_is_set() -> None:
++        """Test that the verbose flag is correctly set with -v."""
++        # We test that the Run object has verbose=True when -v is passed
++        # This is checked indirectly via the preprocessing
++        run = Run(["-v", EMPTY_MODULE], exit=False)
++        assert run.verbose is True

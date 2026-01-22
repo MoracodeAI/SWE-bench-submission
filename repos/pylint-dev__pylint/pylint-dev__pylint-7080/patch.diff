@@ -1,0 +1,241 @@
+diff --git a/pylint/lint/pylinter.py b/pylint/lint/pylinter.py
+index e2bbf061e..29694b4cd 100644
+--- a/pylint/lint/pylinter.py
++++ b/pylint/lint/pylinter.py
+@@ -614,6 +614,12 @@ class PyLinter(
+                             os.path.join(root, file)
+                             for file in files
+                             if file.endswith(".py")
++                            and not _is_ignored_file(
++                                os.path.join(root, file),
++                                self.config.ignore,
++                                self.config.ignore_patterns,
++                                self.config.ignore_paths,
++                            )
+                         )
+             else:
+                 yield something
+diff --git a/tests/lint/test_ignore_paths_recursive.py b/tests/lint/test_ignore_paths_recursive.py
+new file mode 100644
+index 000000000..c06ccae6e
+--- /dev/null
++++ b/tests/lint/test_ignore_paths_recursive.py
+@@ -0,0 +1,218 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Tests for ignore-paths with recursive directory scanning.
++
++This test module specifically tests the fix for the issue where
++ignore-paths was not respected when running pylint with --recursive=y
++on directories without __init__.py files.
++"""
++
++from __future__ import annotations
++
++import os
++from os.path import abspath, dirname, join
++from pathlib import Path
++
++import pytest
++
++from pylint.testutils import create_files
++from pylint.testutils._run import _Run as Run
++
++
++HERE = abspath(dirname(__file__))
++REGRTEST_DATA_DIR = join(HERE, "..", "regrtest_data")
++
++
++class TestIgnorePathsRecursive:
++    """Tests for ignore-paths option when running recursively.
++
++    These tests verify that ignore-paths correctly filters out files
++    during recursive directory discovery, specifically for directories
++    without __init__.py (non-package directories).
++    """
++
++    def test_ignore_paths_recursive_on_files(self, tmp_path: Path) -> None:
++        """Test that ignore-paths filters individual files during recursive discovery.
++
++        This test creates a directory structure without __init__.py files,
++        simulating a non-package directory. It verifies that files matching
++        the ignore-paths pattern are correctly excluded from linting.
++
++        Regression test for: https://github.com/PyCQA/pylint/issues/6528
++        """
++        # Create a directory structure with files that should be ignored
++        src_dir = tmp_path / "src"
++        gen_dir = src_dir / "gen"
++        gen_dir.mkdir(parents=True)
++
++        # Create a valid Python file that should be linted
++        good_file = src_dir / "good.py"
++        good_file.write_text('"""Good module."""\n')
++
++        # Create a Python file in gen/ that should be ignored
++        gen_file = gen_dir / "generated.py"
++        gen_file.write_text("invalid python syntax here !!!")  # Would cause errors if linted
++
++        # Run pylint with ignore-paths set to ignore src/gen/
++        run = Run(
++            [
++                "--recursive",
++                "y",
++                "--ignore-paths",
++                r"^.*[\\/]gen[\\/].*$",  # Match both / and \ for cross-platform
++                str(src_dir),
++            ],
++            exit=False,
++        )
++
++        # Get the list of files that were discovered
++        discovered_files = list(run.linter._discover_files([str(src_dir)]))
++
++        # The gen/generated.py file should not be in the discovered files
++        gen_file_path = str(gen_file)
++        assert gen_file_path not in discovered_files, (
++            f"File {gen_file_path} should have been ignored but was discovered"
++        )
++
++        # The good.py file should be in the discovered files
++        good_file_path = str(good_file)
++        assert good_file_path in discovered_files, (
++            f"File {good_file_path} should have been discovered"
++        )
++
++    def test_ignore_paths_recursive_respects_config(self, tmp_path: Path) -> None:
++        """Test that ignore-paths from config is respected during recursive discovery.
++
++        This test verifies that when ignore-paths is configured (e.g., via command line),
++        it correctly filters out matching files during recursive file discovery
++        in non-package directories.
++        """
++        # Create directory structure (no __init__.py files)
++        base_dir = tmp_path / "project"
++        auto_gen_dir = base_dir / "autogen"
++        auto_gen_dir.mkdir(parents=True)
++
++        # Create a normal Python file
++        normal_file = base_dir / "normal.py"
++        normal_file.write_text('"""Normal module."""\n\ndef hello():\n    pass\n')
++
++        # Create a Python file in autogen/ that would have lint errors if checked
++        autogen_file = auto_gen_dir / "code.py"
++        autogen_file.write_text(
++            '# This file has issues\n'
++            'x=1  # Missing spaces around operator\n'
++        )
++
++        # Run pylint recursively with ignore-paths
++        run = Run(
++            [
++                "--recursive",
++                "y",
++                "--ignore-paths",
++                r".*autogen.*",
++                str(base_dir),
++            ],
++            exit=False,
++        )
++
++        # Verify the autogen file was not linted
++        discovered = list(run.linter._discover_files([str(base_dir)]))
++
++        # autogen/code.py should be excluded
++        assert str(autogen_file) not in discovered
++
++        # normal.py should be included
++        assert str(normal_file) in discovered
++
++    def test_ignore_paths_recursive_multiple_patterns(self, tmp_path: Path) -> None:
++        """Test that multiple ignore-paths patterns work correctly.
++
++        Tests that when multiple patterns are provided to ignore-paths,
++        all matching files are correctly filtered out during recursive discovery.
++        """
++        # Create directory structure
++        src = tmp_path / "src"
++        gen1 = src / "gen1"
++        gen2 = src / "gen2"
++        regular = src / "regular"
++        
++        for d in [gen1, gen2, regular]:
++            d.mkdir(parents=True)
++
++        # Create files in each directory
++        (gen1 / "file1.py").write_text("syntax error!!!")
++        (gen2 / "file2.py").write_text("syntax error!!!")
++        (regular / "file3.py").write_text('"""Valid module."""\n')
++
++        # Run with pattern matching both gen1 and gen2
++        run = Run(
++            [
++                "--recursive",
++                "y",
++                "--ignore-paths",
++                r".*[\\/]gen[12][\\/].*",
++                str(src),
++            ],
++            exit=False,
++        )
++
++        discovered = list(run.linter._discover_files([str(src)]))
++
++        # gen1 and gen2 files should be excluded
++        assert str(gen1 / "file1.py") not in discovered
++        assert str(gen2 / "file2.py") not in discovered
++
++        # regular file should be included
++        assert str(regular / "file3.py") in discovered
++
++
++class TestIgnorePathsRecursiveIntegration:
++    """Integration tests for ignore-paths with recursive mode.
++    
++    Tests the full linting workflow with ignore-paths and recursive scanning.
++    """
++
++    def test_ignore_paths_recursive_no_errors_for_ignored_files(
++        self, tmp_path: Path
++    ) -> None:
++        """Verify ignored files don't produce any lint errors.
++
++        This integration test ensures that when files are correctly ignored,
++        they don't contribute any messages to the linting output.
++        """
++        # Create directory structure
++        project = tmp_path / "project"
++        generated = project / "generated"
++        generated.mkdir(parents=True)
++
++        # Create a valid file
++        valid = project / "valid.py"
++        valid.write_text('"""Valid module."""\n\n\ndef func():\n    """Docstring."""\n')
++
++        # Create an invalid file in the generated directory
++        # This file has multiple issues that would normally be reported
++        invalid = generated / "bad.py"
++        invalid.write_text(
++            '# No module docstring - would trigger C0114\n'
++            'def f(): pass  # No docstring, line too short, etc.\n'
++        )
++
++        # Run pylint with ignore-paths for the generated directory
++        run = Run(
++            [
++                "--recursive",
++                "y",
++                "--ignore-paths",
++                r".*[\\/]generated[\\/].*",
++                str(project),
++            ],
++            exit=False,
++        )
++
++        # Check that no messages came from the ignored file
++        for msg in run.linter.reporter.messages:
++            assert "generated" not in msg.path, (
++                f"Received message from ignored file: {msg.path}"
++            )

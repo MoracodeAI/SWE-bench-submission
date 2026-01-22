@@ -1,0 +1,48 @@
+diff --git a/django/utils/dateformat.py b/django/utils/dateformat.py
+index 38e89c47bb..7e0d602bf4 100644
+--- a/django/utils/dateformat.py
++++ b/django/utils/dateformat.py
+@@ -313,8 +313,8 @@ class DateFormat(TimeFormat):
+         return '%02d' % (self.data.year % 100)
+ 
+     def Y(self):
+-        "Year, 4 digits; e.g. '1999'"
+-        return self.data.year
++        "Year, 4 digits with leading zeros; e.g. '1999'"
++        return '%04d' % self.data.year
+ 
+     def z(self):
+         """Day of the year, i.e. 1 to 366."""
+diff --git a/tests/utils_tests/test_dateformat.py b/tests/utils_tests/test_dateformat.py
+index c6d3ded80f..971a25a670 100644
+--- a/tests/utils_tests/test_dateformat.py
++++ b/tests/utils_tests/test_dateformat.py
+@@ -194,3 +194,28 @@ class DateFormatTests(SimpleTestCase):
+                     dateformat.format(datetime(2000, 1, 1, hour), 'g'),
+                     expected,
+                 )
++
++
++class DateFormatYearZeroPaddingTests(SimpleTestCase):
++    """Tests for Y specifier zero-padding with years < 1000."""
++
++    def test_Y_year_before_1000(self):
++        """Y specifier should return a 4-digit year with leading zeros."""
++        tests = [
++            (1, '0001'),
++            (4, '0004'),
++            (42, '0042'),
++            (99, '0099'),
++            (100, '0100'),
++            (476, '0476'),
++            (999, '0999'),
++            (1000, '1000'),
++            (1979, '1979'),
++            (2000, '2000'),
++        ]
++        for year, expected_year in tests:
++            with self.subTest(year=year):
++                self.assertEqual(
++                    dateformat.format(datetime(year, 1, 1), 'Y'),
++                    expected_year,
++                )

@@ -1,0 +1,210 @@
+diff --git a/lib/matplotlib/backends/backend_agg.py b/lib/matplotlib/backends/backend_agg.py
+index 7d038a998f..22907b00d9 100644
+--- a/lib/matplotlib/backends/backend_agg.py
++++ b/lib/matplotlib/backends/backend_agg.py
+@@ -206,7 +206,7 @@ class RendererAgg(RendererBase):
+         # space) in the following call to draw_text_image).
+         font.set_text(s, 0, flags=get_hinting_flag())
+         font.draw_glyphs_to_bitmap(
+-            antialiased=mpl.rcParams['text.antialiased'])
++            antialiased=gc.get_antialiased())
+         d = font.get_descent() / 64.0
+         # The descent needs to be adjusted for the angle.
+         xo, yo = font.get_bitmap_offset()
+diff --git a/lib/matplotlib/backends/backend_cairo.py b/lib/matplotlib/backends/backend_cairo.py
+index 9ccadcdf1c..7f1888b4dd 100644
+--- a/lib/matplotlib/backends/backend_cairo.py
++++ b/lib/matplotlib/backends/backend_cairo.py
+@@ -205,7 +205,7 @@ class RendererCairo(RendererBase):
+             ctx.set_font_size(self.points_to_pixels(prop.get_size_in_points()))
+             opts = cairo.FontOptions()
+             opts.set_antialias(
+-                cairo.ANTIALIAS_DEFAULT if mpl.rcParams["text.antialiased"]
++                cairo.ANTIALIAS_DEFAULT if gc.get_antialiased()
+                 else cairo.ANTIALIAS_NONE)
+             ctx.set_font_options(opts)
+             if angle:
+diff --git a/lib/matplotlib/tests/test_text_antialiased.py b/lib/matplotlib/tests/test_text_antialiased.py
+new file mode 100644
+index 0000000000..a4ebb452a3
+--- /dev/null
++++ b/lib/matplotlib/tests/test_text_antialiased.py
+@@ -0,0 +1,108 @@
++"""
++Tests for Text antialiased getter/setter functionality.
++"""
++
++import matplotlib as mpl
++import matplotlib.pyplot as plt
++from matplotlib.text import Text
++import pytest
++
++
++class TestTextAntialiased:
++    """Test class for Text.get_antialiased() and set_antialiased()."""
++
++    def test_get_antialiased_default(self):
++        """Test that get_antialiased returns rcParams default when not set."""
++        text = Text()
++        assert text.get_antialiased() == mpl.rcParams['text.antialiased']
++
++    def test_set_antialiased_true(self):
++        """Test setting antialiased to True."""
++        text = Text()
++        text.set_antialiased(True)
++        assert text.get_antialiased() is True
++
++    def test_set_antialiased_false(self):
++        """Test setting antialiased to False."""
++        text = Text()
++        text.set_antialiased(False)
++        assert text.get_antialiased() is False
++
++    def test_set_antialiased_none_resets_to_rcparams(self):
++        """Test that setting antialiased to None uses rcParams default."""
++        # First set to non-default value
++        text = Text()
++        text.set_antialiased(not mpl.rcParams['text.antialiased'])
++        assert text.get_antialiased() != mpl.rcParams['text.antialiased']
++
++        # Reset to None should restore rcParams default
++        text.set_antialiased(None)
++        assert text.get_antialiased() == mpl.rcParams['text.antialiased']
++
++    def test_antialiased_kwarg_in_constructor(self):
++        """Test that antialiased can be passed as a kwarg to Text constructor."""
++        text = Text(0, 0, "test", antialiased=False)
++        assert text.get_antialiased() is False
++
++        text = Text(0, 0, "test", antialiased=True)
++        assert text.get_antialiased() is True
++
++    def test_antialiased_alias_aa(self):
++        """Test that the 'aa' alias works for antialiased."""
++        text = Text()
++        text.set_aa(False)
++        assert text.get_antialiased() is False
++
++        text.set_aa(True)
++        assert text.get_antialiased() is True
++
++    def test_update_from_copies_antialiased(self):
++        """Test that update_from copies the antialiased state."""
++        text1 = Text()
++        text1.set_antialiased(False)
++
++        text2 = Text()
++        text2.update_from(text1)
++
++        assert text2.get_antialiased() is False
++
++    def test_text_antialiased_in_axes(self):
++        """Test antialiased setting on text created via Axes.text()."""
++        fig, ax = plt.subplots()
++        text = ax.text(0.5, 0.5, "test", antialiased=False)
++        assert text.get_antialiased() is False
++        plt.close(fig)
++
++    def test_text_antialiased_in_figure(self):
++        """Test antialiased setting on text created via Figure.text()."""
++        fig = plt.figure()
++        text = fig.text(0.5, 0.5, "test", antialiased=False)
++        assert text.get_antialiased() is False
++        plt.close(fig)
++
++    def test_antialiased_with_rcparams_context(self):
++        """Test that rcParams context works with antialiased default."""
++        with mpl.rc_context({'text.antialiased': False}):
++            text = Text()
++            assert text.get_antialiased() is False
++
++        with mpl.rc_context({'text.antialiased': True}):
++            text = Text()
++            assert text.get_antialiased() is True
++
++    def test_annotation_antialiased(self):
++        """Test that Annotation also inherits antialiased functionality."""
++        fig, ax = plt.subplots()
++        ann = ax.annotate("test", xy=(0.5, 0.5), antialiased=False)
++        assert ann.get_antialiased() is False
++        plt.close(fig)
++
++    def test_stale_after_set_antialiased(self):
++        """Test that stale is set to True after calling set_antialiased."""
++        fig, ax = plt.subplots()
++        text = ax.text(0.5, 0.5, "test")
++        fig.canvas.draw()  # This sets stale to False
++
++        text.set_antialiased(not text.get_antialiased())
++        assert text.stale is True
++        plt.close(fig)
+diff --git a/lib/matplotlib/text.py b/lib/matplotlib/text.py
+index 4591316cf9..b3b1965f8c 100644
+--- a/lib/matplotlib/text.py
++++ b/lib/matplotlib/text.py
+@@ -79,6 +79,7 @@ def _get_text_metrics_with_cache_impl(
+ 
+ @_docstring.interpd
+ @_api.define_aliases({
++    "antialiased": ["aa"],
+     "color": ["c"],
+     "fontfamily": ["family"],
+     "fontproperties": ["font", "font_properties"],
+@@ -167,12 +168,14 @@ class Text(Artist):
+         transform_rotates_text=False,
+         linespacing=None,
+         rotation_mode=None,
++        antialiased=None,
+     ):
+         self.set_text(text)
+         self.set_color(
+             color if color is not None else mpl.rcParams["text.color"])
+         self.set_fontproperties(fontproperties)
+         self.set_usetex(usetex)
++        self.set_antialiased(antialiased)
+         self.set_parse_math(parse_math if parse_math is not None else
+                             mpl.rcParams['text.parse_math'])
+         self.set_wrap(wrap)
+@@ -322,6 +325,7 @@ class Text(Artist):
+         self._transform_rotates_text = other._transform_rotates_text
+         self._picker = other._picker
+         self._linespacing = other._linespacing
++        self._antialiased = other._antialiased
+         self.stale = True
+ 
+     def _get_layout(self, renderer):
+@@ -737,6 +741,7 @@ class Text(Artist):
+             gc.set_foreground(self.get_color())
+             gc.set_alpha(self.get_alpha())
+             gc.set_url(self._url)
++            gc.set_antialiased(self.get_antialiased())
+             self._set_gc_clip(gc)
+ 
+             angle = self.get_rotation()
+@@ -1301,6 +1306,26 @@ class Text(Artist):
+         """Return whether this `Text` object uses TeX for rendering."""
+         return self._usetex
+ 
++    def set_antialiased(self, antialiased):
++        """
++        Set whether to use antialiased rendering.
++
++        Parameters
++        ----------
++        antialiased : bool or None
++            If True, the text will be antialiased. If False, no antialiasing
++            will be applied. If None (default), use :rc:`text.antialiased`.
++        """
++        if antialiased is None:
++            self._antialiased = mpl.rcParams['text.antialiased']
++        else:
++            self._antialiased = bool(antialiased)
++        self.stale = True
++
++    def get_antialiased(self):
++        """Return whether the text will be antialiased."""
++        return self._antialiased
++
+     def set_parse_math(self, parse_math):
+         """
+         Override switch to disable any mathtext parsing for this `Text`.

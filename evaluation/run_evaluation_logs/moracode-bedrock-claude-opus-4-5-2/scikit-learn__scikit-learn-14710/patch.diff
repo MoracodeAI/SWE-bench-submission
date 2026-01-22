@@ -1,0 +1,172 @@
+diff --git a/sklearn/ensemble/_hist_gradient_boosting/gradient_boosting.py b/sklearn/ensemble/_hist_gradient_boosting/gradient_boosting.py
+index ad6a5a8ca3..3170e4000e 100644
+--- a/sklearn/ensemble/_hist_gradient_boosting/gradient_boosting.py
++++ b/sklearn/ensemble/_hist_gradient_boosting/gradient_boosting.py
+@@ -426,11 +426,15 @@ class BaseHistGradientBoosting(BaseEstimator, ABC):
+ 
+         Scores are computed on validation data or on training data.
+         """
++        if hasattr(self, 'classes_'):
++            y_small_train = self.classes_[y_small_train.astype(int)]
+         self.train_score_.append(
+             self.scorer_(self, X_binned_small_train, y_small_train)
+         )
+ 
+         if self._use_validation_data:
++            if hasattr(self, 'classes_'):
++                y_val = self.classes_[y_val.astype(int)]
+             self.validation_score_.append(
+                 self.scorer_(self, X_binned_val, y_val)
+             )
+diff --git a/sklearn/ensemble/_hist_gradient_boosting/tests/test_gradient_boosting_string_target.py b/sklearn/ensemble/_hist_gradient_boosting/tests/test_gradient_boosting_string_target.py
+new file mode 100644
+index 0000000000..747303e421
+--- /dev/null
++++ b/sklearn/ensemble/_hist_gradient_boosting/tests/test_gradient_boosting_string_target.py
+@@ -0,0 +1,146 @@
++"""
++Tests for HistGradientBoostingClassifier with string targets and early stopping.
++
++This module contains tests that verify the classifier works correctly when
++the target variable contains string labels and early stopping is enabled.
++"""
++import numpy as np
++import pytest
++
++# To use this experimental feature, we need to explicitly ask for it:
++from sklearn.experimental import enable_hist_gradient_boosting  # noqa
++from sklearn.ensemble import HistGradientBoostingClassifier
++
++
++class TestStringTargetWithEarlyStopping:
++    """Test class for HistGradientBoostingClassifier with string targets."""
++
++    def test_string_target_early_stopping_binary(self):
++        """Test that HistGradientBoostingClassifier works with binary string
++        targets when early stopping is enabled.
++
++        Non-regression test for:
++        https://github.com/scikit-learn/scikit-learn/issues/14019
++        """
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['x'] * 50 + ['y'] * 50, dtype=object)
++
++        # Test with n_iter_no_change set to trigger early stopping
++        gbrt = HistGradientBoostingClassifier(n_iter_no_change=10)
++        gbrt.fit(X, y)
++
++        # Verify predictions return correct labels
++        predictions = gbrt.predict(X)
++        assert predictions.dtype == y.dtype
++        assert set(predictions).issubset({'x', 'y'})
++
++    def test_string_target_early_stopping_multiclass(self):
++        """Test that HistGradientBoostingClassifier works with multiclass
++        string targets when early stopping is enabled.
++        """
++        rng = np.random.RandomState(42)
++        X = rng.randn(150, 10)
++        y = np.array(['cat'] * 50 + ['dog'] * 50 + ['fish'] * 50, dtype=object)
++
++        gbrt = HistGradientBoostingClassifier(n_iter_no_change=10)
++        gbrt.fit(X, y)
++
++        predictions = gbrt.predict(X)
++        assert predictions.dtype == y.dtype
++        assert set(predictions).issubset({'cat', 'dog', 'fish'})
++
++    def test_string_target_early_stopping_with_validation_fraction(self):
++        """Test string targets with early stopping using validation fraction."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['a'] * 50 + ['b'] * 50, dtype=object)
++
++        gbrt = HistGradientBoostingClassifier(
++            n_iter_no_change=5,
++            validation_fraction=0.2,
++            random_state=42
++        )
++        gbrt.fit(X, y)
++
++        predictions = gbrt.predict(X)
++        assert set(predictions).issubset({'a', 'b'})
++
++    def test_string_target_early_stopping_without_validation_fraction(self):
++        """Test string targets with early stopping without validation data."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['pos'] * 50 + ['neg'] * 50, dtype=object)
++
++        # When validation_fraction is None, early stopping uses training data
++        gbrt = HistGradientBoostingClassifier(
++            n_iter_no_change=5,
++            validation_fraction=None,
++            random_state=42
++        )
++        gbrt.fit(X, y)
++
++        predictions = gbrt.predict(X)
++        assert set(predictions).issubset({'pos', 'neg'})
++
++    def test_string_target_with_custom_scorer(self):
++        """Test string targets with early stopping and custom scorer."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['class_0'] * 50 + ['class_1'] * 50, dtype=object)
++
++        gbrt = HistGradientBoostingClassifier(
++            n_iter_no_change=5,
++            scoring='accuracy',
++            random_state=42
++        )
++        gbrt.fit(X, y)
++
++        predictions = gbrt.predict(X)
++        assert set(predictions).issubset({'class_0', 'class_1'})
++
++    def test_string_target_early_stopping_loss_based(self):
++        """Test string targets with loss-based early stopping."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['yes'] * 50 + ['no'] * 50, dtype=object)
++
++        # When scoring='loss', the loss value is used for early stopping
++        gbrt = HistGradientBoostingClassifier(
++            n_iter_no_change=5,
++            scoring='loss',
++            random_state=42
++        )
++        gbrt.fit(X, y)
++
++        predictions = gbrt.predict(X)
++        assert set(predictions).issubset({'yes', 'no'})
++
++
++class TestStringTargetPreservesDtype:
++    """Test that string target dtype is preserved correctly."""
++
++    def test_classes_attribute_string(self):
++        """Test that classes_ attribute contains string labels."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['x'] * 50 + ['y'] * 50, dtype=object)
++
++        gbrt = HistGradientBoostingClassifier(n_iter_no_change=10)
++        gbrt.fit(X, y)
++
++        assert 'x' in gbrt.classes_
++        assert 'y' in gbrt.classes_
++
++    def test_predict_returns_original_labels(self):
++        """Test that predict returns the original string labels."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(100, 10)
++        y = np.array(['apple'] * 50 + ['orange'] * 50, dtype=object)
++
++        gbrt = HistGradientBoostingClassifier(n_iter_no_change=10)
++        gbrt.fit(X, y)
++
++        # Verify that predictions are original labels, not encoded integers
++        predictions = gbrt.predict(X)
++        assert all(p in ['apple', 'orange'] for p in predictions)

@@ -1,0 +1,77 @@
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index d06901425d..0d8ba8c147 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -331,6 +331,11 @@ def _print_Float(self, e):
+         args = str(tuple(map(int, e._mpf_)))
+         return '{func}({args})'.format(func=self._module_format('mpmath.mpf'), args=args)
+ 
++    def _print_Rational(self, e):
++        return '{0}({1})/{0}({2})'.format(
++            self._module_format('mpmath.mpf'),
++            self._print(e.p),
++            self._print(e.q))
+ 
+     def _print_uppergamma(self, e):
+         return "{0}({1}, {2}, {3})".format(
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index 68994056ea..e312b3a43f 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -89,3 +89,56 @@ def test_issue_14283():
+ 
+     assert prntr.doprint(zoo) == "float('nan')"
+     assert prntr.doprint(-oo) == "float('-inf')"
++
++
++def test_MpmathPrinter_print_rational():
++    """Test MpmathPrinter wraps Rational with mpf for precision.
++
++    This addresses the issue where lambdify(modules='mpmath') doesn't wrap rationals,
++    resulting in reduced precision results because rationals like 232/3 aren't
++    evaluated at full precision.
++    """
++    from sympy import Rational, S
++    p = MpmathPrinter()
++    # Test basic rational
++    assert p.doprint(Rational(1, 3)) == 'mpmath.mpf(1)/mpmath.mpf(3)'
++    # Test negative rational
++    assert p.doprint(Rational(-2, 5)) == 'mpmath.mpf(-2)/mpmath.mpf(5)'
++    # Test S(1)/3 syntax
++    assert p.doprint(S(1)/3) == 'mpmath.mpf(1)/mpmath.mpf(3)'
++    # Test larger rational (the case from the original issue)
++    assert p.doprint(Rational(232, 3)) == 'mpmath.mpf(232)/mpmath.mpf(3)'
++
++
++def test_MpmathPrinter_rational_precision():
++    """Test that lambdify with mpmath maintains precision for rationals.
++
++    This addresses the issue where lambdify(modules='mpmath') doesn't wrap rationals,
++    resulting in reduced precision because rationals like 232/3 aren't evaluated
++    at full precision.
++    """
++    import mpmath
++    from sympy import lambdify, S, Symbol
++    from sympy.utilities.decorator import conserve_mpmath_dps
++
++    @conserve_mpmath_dps
++    def _test():
++        mpmath.mp.dps = 50  # Set high precision
++
++        # Lambdify a simple rational
++        f = lambdify((), S(1)/3, 'mpmath')
++        result = f()
++
++        # Check it's an mpf type
++        assert isinstance(result, mpmath.mpf)
++
++        # Check precision is maintained (50 decimal places)
++        # mpf(1)/mpf(3) should give full precision
++        expected = mpmath.mpf(1)/mpmath.mpf(3)
++        assert result == expected
++
++        # Verify it's NOT a low-precision float division
++        float_result = 1/3  # Python float division, only ~16 digits
++        assert len(str(result).split('.')[-1]) > len(str(float_result).split('.')[-1])
++
++    _test()

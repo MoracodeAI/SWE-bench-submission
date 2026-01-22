@@ -1,0 +1,185 @@
+2026-01-09 06:07:41,527 - INFO - Creating container for django__django-15814...
+2026-01-09 06:07:41,575 - INFO - Container for django__django-15814 created: 3867f1564e122ec413067b9a2602d965b4556b9ae311c565626946b5c202eb57
+2026-01-09 06:07:41,698 - INFO - Container for django__django-15814 started: 3867f1564e122ec413067b9a2602d965b4556b9ae311c565626946b5c202eb57
+2026-01-09 06:07:41,698 - INFO - Intermediate patch for django__django-15814 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15814/patch.diff, now applying to container...
+2026-01-09 06:07:41,808 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/sql/query.py...
+Checking patch tests/defer_regress/models.py...
+Checking patch tests/defer_regress/tests.py...
+Applied patch django/db/models/sql/query.py cleanly.
+Applied patch tests/defer_regress/models.py cleanly.
+Applied patch tests/defer_regress/tests.py cleanly.
+
+2026-01-09 06:07:48,174 - INFO - Git diff before:
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 33cc636b22..5036335bec 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -748,7 +748,7 @@ class Query(BaseExpression):
+                     cur_model = source.related_model
+                 else:
+                     cur_model = source.remote_field.model
+-                opts = cur_model._meta
++                opts = cur_model._meta.concrete_model._meta
+                 # Even if we're "just passing through" this model, we must add
+                 # both the current model's pk and the related reference field
+                 # (if it's not a reverse relation) to the things we select.
+diff --git a/tests/defer_regress/models.py b/tests/defer_regress/models.py
+index dd492993b7..7f39cc2368 100644
+--- a/tests/defer_regress/models.py
++++ b/tests/defer_regress/models.py
+@@ -93,3 +93,21 @@ class Base(models.Model):
+ 
+ class Derived(Base):
+     other_text = models.TextField()
++
++
++class ProxyTarget(models.Model):
++    name = models.CharField(max_length=16)
++
++
++class ProxyTargetProxy(ProxyTarget):
++    class Meta:
++        proxy = True
++
++
++class ProxyFKModel(models.Model):
++    proxy = models.ForeignKey(
++        ProxyTargetProxy,
++        on_delete=models.SET_NULL,
++        null=True,
++        blank=True,
++    )
+diff --git a/tests/defer_regress/tests.py b/tests/defer_regress/tests.py
+index c7a61f53a3..684daa0599 100644
+--- a/tests/defer_regress/tests.py
++++ b/tests/defer_regress/tests.py
+@@ -18,7 +18,9 @@ from .models import (
+     Location,
+     OneToOneItem,
+     Proxy,
++    ProxyFKModel,
+     ProxyRelated,
++    ProxyTargetProxy,
+     RelatedItem,
+     Request,
+     ResolveThis,
+@@ -311,3 +313,27 @@ class DeferDeletionSignalsTests(TestCase):
+         Proxy.objects.only("value").get(pk=self.item_pk).delete()
+         self.assertEqual(self.pre_delete_senders, [Proxy])
+         self.assertEqual(self.post_delete_senders, [Proxy])
++
++
++class SelectRelatedWithOnlyProxyTests(TestCase):
++    """
++    Regression test for QuerySet.only() after select_related() crash on
++    proxy models. See ticket #33249.
++    """
++
++    def test_only_after_select_related_with_proxy_fk(self):
++        """
++        Test that only() with select_related() works correctly when the
++        ForeignKey points to a proxy model.
++        """
++        target = ProxyTargetProxy.objects.create(name="target")
++        ProxyFKModel.objects.create(proxy=target)
++
++        # This previously crashed with:
++        # ValueError: 'id' is not in list
++        objs = list(
++            ProxyFKModel.objects.select_related("proxy").only("proxy__name")
++        )
++        self.assertEqual(len(objs), 1)
++        with self.assertNumQueries(0):
++            self.assertEqual(objs[0].proxy.name, "target")
+2026-01-09 06:07:48,174 - INFO - Eval script for django__django-15814 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15814/eval.sh; copying to container...
+2026-01-09 06:07:53,490 - INFO - Test runtime: 5.27 seconds
+2026-01-09 06:07:53,490 - INFO - Test output for django__django-15814 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15814/test_output.txt
+2026-01-09 06:07:53,549 - INFO - Git diff after:
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 33cc636b22..5036335bec 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -748,7 +748,7 @@ class Query(BaseExpression):
+                     cur_model = source.related_model
+                 else:
+                     cur_model = source.remote_field.model
+-                opts = cur_model._meta
++                opts = cur_model._meta.concrete_model._meta
+                 # Even if we're "just passing through" this model, we must add
+                 # both the current model's pk and the related reference field
+                 # (if it's not a reverse relation) to the things we select.
+diff --git a/tests/defer_regress/models.py b/tests/defer_regress/models.py
+index dd492993b7..7f39cc2368 100644
+--- a/tests/defer_regress/models.py
++++ b/tests/defer_regress/models.py
+@@ -93,3 +93,21 @@ class Base(models.Model):
+ 
+ class Derived(Base):
+     other_text = models.TextField()
++
++
++class ProxyTarget(models.Model):
++    name = models.CharField(max_length=16)
++
++
++class ProxyTargetProxy(ProxyTarget):
++    class Meta:
++        proxy = True
++
++
++class ProxyFKModel(models.Model):
++    proxy = models.ForeignKey(
++        ProxyTargetProxy,
++        on_delete=models.SET_NULL,
++        null=True,
++        blank=True,
++    )
+diff --git a/tests/defer_regress/tests.py b/tests/defer_regress/tests.py
+index c7a61f53a3..684daa0599 100644
+--- a/tests/defer_regress/tests.py
++++ b/tests/defer_regress/tests.py
+@@ -18,7 +18,9 @@ from .models import (
+     Location,
+     OneToOneItem,
+     Proxy,
++    ProxyFKModel,
+     ProxyRelated,
++    ProxyTargetProxy,
+     RelatedItem,
+     Request,
+     ResolveThis,
+@@ -311,3 +313,27 @@ class DeferDeletionSignalsTests(TestCase):
+         Proxy.objects.only("value").get(pk=self.item_pk).delete()
+         self.assertEqual(self.pre_delete_senders, [Proxy])
+         self.assertEqual(self.post_delete_senders, [Proxy])
++
++
++class SelectRelatedWithOnlyProxyTests(TestCase):
++    """
++    Regression test for QuerySet.only() after select_related() crash on
++    proxy models. See ticket #33249.
++    """
++
++    def test_only_after_select_related_with_proxy_fk(self):
++        """
++        Test that only() with select_related() works correctly when the
++        ForeignKey points to a proxy model.
++        """
++        target = ProxyTargetProxy.objects.create(name="target")
++        ProxyFKModel.objects.create(proxy=target)
++
++        # This previously crashed with:
++        # ValueError: 'id' is not in list
++        objs = list(
++            ProxyFKModel.objects.select_related("proxy").only("proxy__name")
++        )
++        self.assertEqual(len(objs), 1)
++        with self.assertNumQueries(0):
++            self.assertEqual(objs[0].proxy.name, "target")
+2026-01-09 06:07:53,549 - INFO - Grading answer for django__django-15814...
+2026-01-09 06:07:53,550 - INFO - report: {'django__django-15814': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_select_related_only (proxy_models.tests.ProxyModelTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_abstract_base_with_model_fields (proxy_models.tests.ProxyModelTests)', 'Creating a Person makes them accessible through the MyPerson proxy.', 'A new MyPerson also shows up as a standard Person.', 'test_concrete_model (proxy_models.tests.ProxyModelTests)', 'test_content_type (proxy_models.tests.ProxyModelTests)', 'Correct type when querying a proxy of proxy', 'test_eq (proxy_models.tests.ProxyModelTests)', 'test_filter_proxy_relation_reverse (proxy_models.tests.ProxyModelTests)', "The StatusPerson models should have its own table (it's using ORM-level", 'test_myperson_manager (proxy_models.tests.ProxyModelTests)', 'test_new_fields (proxy_models.tests.ProxyModelTests)', 'test_no_base_classes (proxy_models.tests.ProxyModelTests)', 'Person is not proxied by StatusPerson subclass.', 'test_otherperson_manager (proxy_models.tests.ProxyModelTests)', 'test_permissions_created (proxy_models.tests.ProxyModelTests)', 'test_proxy_bug (proxy_models.tests.ProxyModelTests)', 'Proxy objects can be deleted', 'test_proxy_for_model (proxy_models.tests.ProxyModelTests)', "Proxy models are included in the ancestors for a model's DoesNotExist", 'test_proxy_load_from_fixture (proxy_models.tests.ProxyModelTests)', 'Test save signals for proxy models', 'test_proxy_update (proxy_models.tests.ProxyModelTests)', 'The MyPerson model should be generating the same database queries as', 'We can still use `select_related()` to include related models in our', 'test_swappable (proxy_models.tests.ProxyModelTests)', 'test_too_many_concrete_classes (proxy_models.tests.ProxyModelTests)', 'test_user_proxy_models (proxy_models.tests.ProxyModelTests)', 'Test if admin gives warning about cascade deleting models referenced', 'Test if the admin delete page shows the correct string representation'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-15814: resolved: True
+2026-01-09 06:07:53,550 - INFO - Attempting to stop container sweb.eval.django__django-15814.moracode-run-007...
+2026-01-09 06:08:08,696 - INFO - Attempting to remove container sweb.eval.django__django-15814.moracode-run-007...
+2026-01-09 06:08:08,723 - INFO - Container sweb.eval.django__django-15814.moracode-run-007 removed.

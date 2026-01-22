@@ -1,0 +1,261 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 8642e1f151..9705863917 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -390,7 +390,7 @@ class BaseExpression:
+         return sql, params
+ 
+ 
+-@deconstructible
++@deconstructible(path='django.db.models.Expression')
+ class Expression(BaseExpression, Combinable):
+     """An expression that can be combined with other expressions."""
+ 
+@@ -639,6 +639,7 @@ class ResolvedOuterRef(F):
+         return []
+ 
+ 
++@deconstructible(path='django.db.models.OuterRef')
+ class OuterRef(F):
+     contains_aggregate = False
+ 
+@@ -651,6 +652,7 @@ class OuterRef(F):
+         return self
+ 
+ 
++@deconstructible(path='django.db.models.Func')
+ class Func(SQLiteNumericMixin, Expression):
+     """An SQL function call."""
+     function = None
+@@ -731,6 +733,7 @@ class Func(SQLiteNumericMixin, Expression):
+         return copy
+ 
+ 
++@deconstructible(path='django.db.models.Value')
+ class Value(SQLiteNumericMixin, Expression):
+     """Represent a wrapped value as a node within an expression."""
+     # Provide a default value for `for_save` in order to allow unresolved
+@@ -912,6 +915,7 @@ class Ref(Expression):
+         return [self]
+ 
+ 
++@deconstructible(path='django.db.models.ExpressionList')
+ class ExpressionList(Func):
+     """
+     An expression containing multiple expressions. Can be used to provide a
+@@ -953,6 +957,7 @@ class OrderByList(Func):
+         return super().as_sql(*args, **kwargs)
+ 
+ 
++@deconstructible(path='django.db.models.ExpressionWrapper')
+ class ExpressionWrapper(SQLiteNumericMixin, Expression):
+     """
+     An expression that can wrap another expression so that it can provide
+@@ -985,6 +990,7 @@ class ExpressionWrapper(SQLiteNumericMixin, Expression):
+         return "{}({})".format(self.__class__.__name__, self.expression)
+ 
+ 
++@deconstructible(path='django.db.models.When')
+ class When(Expression):
+     template = 'WHEN %(condition)s THEN %(result)s'
+     # This isn't a complete conditional expression, must be used in Case().
+@@ -1052,6 +1058,7 @@ class When(Expression):
+         return cols
+ 
+ 
++@deconstructible(path='django.db.models.Case')
+ class Case(SQLiteNumericMixin, Expression):
+     """
+     An SQL searched CASE expression:
+@@ -1133,6 +1140,7 @@ class Case(SQLiteNumericMixin, Expression):
+         return super().get_group_by_cols(alias)
+ 
+ 
++@deconstructible(path='django.db.models.Subquery')
+ class Subquery(BaseExpression, Combinable):
+     """
+     An explicit subquery. It may contain OuterRef() references to the outer
+@@ -1190,6 +1198,7 @@ class Subquery(BaseExpression, Combinable):
+         return self.query.get_group_by_cols()
+ 
+ 
++@deconstructible(path='django.db.models.Exists')
+ class Exists(Subquery):
+     template = 'EXISTS(%(subquery)s)'
+     output_field = fields.BooleanField()
+@@ -1225,6 +1234,7 @@ class Exists(Subquery):
+         return sql, params
+ 
+ 
++@deconstructible(path='django.db.models.OrderBy')
+ class OrderBy(Expression):
+     template = '%(expression)s %(ordering)s'
+     conditional = False
+@@ -1307,6 +1317,7 @@ class OrderBy(Expression):
+         self.descending = True
+ 
+ 
++@deconstructible(path='django.db.models.Window')
+ class Window(SQLiteNumericMixin, Expression):
+     template = '%(expression)s OVER (%(window)s)'
+     # Although the main expression may either be an aggregate or an
+@@ -1412,6 +1423,7 @@ class Window(SQLiteNumericMixin, Expression):
+         return []
+ 
+ 
++@deconstructible(path='django.db.models.WindowFrame')
+ class WindowFrame(Expression):
+     """
+     Model the frame clause in window expressions. There are two types of frame
+@@ -1471,6 +1483,7 @@ class WindowFrame(Expression):
+         raise NotImplementedError('Subclasses must implement window_frame_start_end().')
+ 
+ 
++@deconstructible(path='django.db.models.RowRange')
+ class RowRange(WindowFrame):
+     frame_type = 'ROWS'
+ 
+@@ -1478,6 +1491,7 @@ class RowRange(WindowFrame):
+         return connection.ops.window_frame_rows_start_end(start, end)
+ 
+ 
++@deconstructible(path='django.db.models.ValueRange')
+ class ValueRange(WindowFrame):
+     frame_type = 'RANGE'
+ 
+diff --git a/tests/expressions/test_expression_deconstruct.py b/tests/expressions/test_expression_deconstruct.py
+new file mode 100644
+index 0000000000..22daec8d43
+--- /dev/null
++++ b/tests/expressions/test_expression_deconstruct.py
+@@ -0,0 +1,109 @@
++"""
++Tests for simplified deconstruct paths of expression classes.
++
++These tests ensure that expression classes deconstruct to django.db.models.*
++paths rather than django.db.models.expressions.* paths, which simplifies
++generated migration code.
++"""
++from django.db.models import (
++    Case, Exists, Expression, ExpressionList, ExpressionWrapper, F, Func,
++    IntegerField, OrderBy, OuterRef, RowRange, Subquery, Value, ValueRange,
++    When, Window, WindowFrame,
++)
++from django.db.models.functions import Upper
++from django.test import SimpleTestCase
++
++
++class ExpressionDeconstructSimplifiedPathTests(SimpleTestCase):
++    """
++    Test that expression classes deconstruct to simplified paths that can be
++    imported from django.db.models instead of django.db.models.expressions.
++    """
++
++    def test_f_deconstruct_path(self):
++        """F() should deconstruct to 'django.db.models.F'."""
++        f = F('name')
++        path, args, kwargs = f.deconstruct()
++        self.assertEqual(path, 'django.db.models.F')
++        self.assertEqual(args, ('name',))
++        self.assertEqual(kwargs, {})
++
++    def test_value_deconstruct_path(self):
++        """Value() should deconstruct to 'django.db.models.Value'."""
++        value = Value('test')
++        path, args, kwargs = value.deconstruct()
++        self.assertEqual(path, 'django.db.models.Value')
++        self.assertEqual(args, ('test',))
++        self.assertEqual(kwargs, {})
++
++    def test_when_deconstruct_path(self):
++        """When() should deconstruct to 'django.db.models.When'."""
++        when = When(a=1, then=Value('yes'))
++        path, args, kwargs = when.deconstruct()
++        self.assertEqual(path, 'django.db.models.When')
++
++    def test_case_deconstruct_path(self):
++        """Case() should deconstruct to 'django.db.models.Case'."""
++        case = Case(When(a=1, then=Value('yes')), default=Value('no'))
++        path, args, kwargs = case.deconstruct()
++        self.assertEqual(path, 'django.db.models.Case')
++
++    def test_exists_deconstruct_path(self):
++        """Exists() should deconstruct to 'django.db.models.Exists'."""
++        from django.db.models.sql import Query
++        # Create a minimal subquery
++        from django.contrib.auth.models import User
++        exists = Exists(User.objects.all())
++        path, args, kwargs = exists.deconstruct()
++        self.assertEqual(path, 'django.db.models.Exists')
++
++    def test_subquery_deconstruct_path(self):
++        """Subquery() should deconstruct to 'django.db.models.Subquery'."""
++        from django.contrib.auth.models import User
++        subquery = Subquery(User.objects.values('pk'))
++        path, args, kwargs = subquery.deconstruct()
++        self.assertEqual(path, 'django.db.models.Subquery')
++
++    def test_orderby_deconstruct_path(self):
++        """OrderBy() should deconstruct to 'django.db.models.OrderBy'."""
++        orderby = OrderBy(F('name'))
++        path, args, kwargs = orderby.deconstruct()
++        self.assertEqual(path, 'django.db.models.OrderBy')
++
++    def test_outer_ref_deconstruct_path(self):
++        """OuterRef() should deconstruct to 'django.db.models.OuterRef'."""
++        outer_ref = OuterRef('pk')
++        path, args, kwargs = outer_ref.deconstruct()
++        self.assertEqual(path, 'django.db.models.OuterRef')
++
++    def test_func_deconstruct_path(self):
++        """Func subclasses should deconstruct to django.db.models.* if available."""
++        # Upper is a Func subclass from functions module
++        upper = Upper('name')
++        path, args, kwargs = upper.deconstruct()
++        # Upper should use its own module path since it's in functions
++        self.assertIn('Upper', path)
++
++    def test_expression_wrapper_deconstruct_path(self):
++        """ExpressionWrapper() should deconstruct to 'django.db.models.ExpressionWrapper'."""
++        wrapper = ExpressionWrapper(F('field'), output_field=IntegerField())
++        path, args, kwargs = wrapper.deconstruct()
++        self.assertEqual(path, 'django.db.models.ExpressionWrapper')
++
++    def test_expression_list_deconstruct_path(self):
++        """ExpressionList() should deconstruct to 'django.db.models.ExpressionList'."""
++        expr_list = ExpressionList(F('a'), F('b'))
++        path, args, kwargs = expr_list.deconstruct()
++        self.assertEqual(path, 'django.db.models.ExpressionList')
++
++    def test_row_range_deconstruct_path(self):
++        """RowRange() should deconstruct to 'django.db.models.RowRange'."""
++        row_range = RowRange(start=-1, end=1)
++        path, args, kwargs = row_range.deconstruct()
++        self.assertEqual(path, 'django.db.models.RowRange')
++
++    def test_value_range_deconstruct_path(self):
++        """ValueRange() should deconstruct to 'django.db.models.ValueRange'."""
++        value_range = ValueRange(start=-1, end=1)
++        path, args, kwargs = value_range.deconstruct()
++        self.assertEqual(path, 'django.db.models.ValueRange')
+diff --git a/tests/expressions/tests.py b/tests/expressions/tests.py
+index 9fd31d550c..06c9ad597a 100644
+--- a/tests/expressions/tests.py
++++ b/tests/expressions/tests.py
+@@ -1763,14 +1763,14 @@ class ValueTests(TestCase):
+     def test_deconstruct(self):
+         value = Value('name')
+         path, args, kwargs = value.deconstruct()
+-        self.assertEqual(path, 'django.db.models.expressions.Value')
++        self.assertEqual(path, 'django.db.models.Value')
+         self.assertEqual(args, (value.value,))
+         self.assertEqual(kwargs, {})
+ 
+     def test_deconstruct_output_field(self):
+         value = Value('name', output_field=CharField())
+         path, args, kwargs = value.deconstruct()
+-        self.assertEqual(path, 'django.db.models.expressions.Value')
++        self.assertEqual(path, 'django.db.models.Value')
+         self.assertEqual(args, (value.value,))
+         self.assertEqual(len(kwargs), 1)
+         self.assertEqual(kwargs['output_field'].deconstruct(), CharField().deconstruct())

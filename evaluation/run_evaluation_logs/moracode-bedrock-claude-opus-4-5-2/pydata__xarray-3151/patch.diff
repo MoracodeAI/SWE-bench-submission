@@ -1,0 +1,120 @@
+diff --git a/xarray/core/combine.py b/xarray/core/combine.py
+index 37ae903b..facb695e 100644
+--- a/xarray/core/combine.py
++++ b/xarray/core/combine.py
+@@ -501,7 +501,7 @@ def combine_by_coords(datasets, compat='no_conflicts', data_vars='all',
+                                    fill_value=fill_value)
+ 
+         # Check the overall coordinates are monotonically increasing
+-        for dim in concatenated.dims:
++        for dim in concat_dims:
+             if dim in concatenated:
+                 indexes = concatenated.indexes.get(dim)
+                 if not (indexes.is_monotonic_increasing
+diff --git a/xarray/tests/test_combine.py b/xarray/tests/test_combine.py
+index 77e2993b..8f18dd19 100644
+--- a/xarray/tests/test_combine.py
++++ b/xarray/tests/test_combine.py
+@@ -775,3 +775,102 @@ class TestAutoCombineDeprecation:
+                 Dataset({'foo': ('x', [1])})]
+         with pytest.warns(FutureWarning, match="supplied do not have global"):
+             auto_combine(objs)
++
++
++class TestCombineByCoordsNonMonotonicIdenticalCoords:
++    """
++    Test that combine_by_coords does not raise an error when identical
++    coordinates are non-monotonic. Regression test for issue reported
++    where non-varying coordinate dimensions should be ignored during
++    the monotonicity check.
++    """
++
++    def test_combine_by_coords_identical_non_monotonic_coords(self):
++        """Test that identical non-monotonic coords are handled correctly.
++
++        If the y coordinate is identical across datasets, it should not be
++        checked for monotonicity since it doesn't vary between datasets.
++        """
++        # Non-monotonic y coordinate that is identical in both datasets
++        yCoord = ['a', 'c', 'b']
++
++        ds1 = Dataset(
++            data_vars=dict(
++                data=(['x', 'y'], np.random.rand(3, 3))
++            ),
++            coords=dict(
++                x=[1, 2, 3],
++                y=yCoord
++            )
++        )
++
++        ds2 = Dataset(
++            data_vars=dict(
++                data=(['x', 'y'], np.random.rand(4, 3))
++            ),
++            coords=dict(
++                x=[4, 5, 6, 7],
++                y=yCoord
++            )
++        )
++
++        # This should not raise a ValueError
++        result = combine_by_coords([ds1, ds2])
++
++        # Verify the result has the expected structure
++        assert list(result.dims) == ['x', 'y'] or set(result.dims) == {'x', 'y'}
++        assert result.dims['x'] == 7
++        assert result.dims['y'] == 3
++        assert list(result.coords['y'].values) == yCoord
++
++    def test_combine_by_coords_monotonic_when_coords_differ(self):
++        """Test that monotonicity is still checked for varying coordinates.
++
++        When coordinates differ between datasets, they should still be
++        checked for monotonicity.
++        """
++        ds0 = Dataset({'x': [0, 1, 5]})
++        ds1 = Dataset({'x': [2, 3]})
++
++        # This should raise a ValueError because x varies between datasets
++        # and the combined result is not monotonic
++        with raises_regex(ValueError, "does not have monotonic global indexes"
++                                      " along dimension x"):
++            combine_by_coords([ds1, ds0])
++
++    def test_combine_by_coords_multiple_identical_non_monotonic(self):
++        """Test with multiple non-monotonic identical coordinates."""
++        yCoord = ['a', 'c', 'b']
++        zCoord = [3, 1, 2]
++
++        ds1 = Dataset(
++            data_vars=dict(
++                data=(['x', 'y', 'z'], np.random.rand(2, 3, 3))
++            ),
++            coords=dict(
++                x=[1, 2],
++                y=yCoord,
++                z=zCoord
++            )
++        )
++
++        ds2 = Dataset(
++            data_vars=dict(
++                data=(['x', 'y', 'z'], np.random.rand(2, 3, 3))
++            ),
++            coords=dict(
++                x=[3, 4],
++                y=yCoord,
++                z=zCoord
++            )
++        )
++
++        # This should not raise a ValueError
++        result = combine_by_coords([ds1, ds2])
++
++        # Verify the result has the expected structure
++        assert result.dims['x'] == 4
++        assert result.dims['y'] == 3
++        assert result.dims['z'] == 3
++        assert list(result.coords['y'].values) == yCoord
++        assert list(result.coords['z'].values) == zCoord

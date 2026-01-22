@@ -1,0 +1,144 @@
+diff --git a/sklearn/ensemble/_iforest.py b/sklearn/ensemble/_iforest.py
+index 4d6c1c3f0b..e616192f80 100644
+--- a/sklearn/ensemble/_iforest.py
++++ b/sklearn/ensemble/_iforest.py
+@@ -345,7 +345,13 @@ class IsolationForest(OutlierMixin, BaseBagging):
+             return self
+ 
+         # else, define offset_ wrt contamination parameter
+-        self.offset_ = np.percentile(self.score_samples(X), 100.0 * self.contamination)
++        # NOTE: _compute_chunked_score_samples is used instead of score_samples
++        # to avoid redundant data validation that would raise a warning about
++        # feature names when X has already been validated and converted to a
++        # numpy array in fit.
++        self.offset_ = np.percentile(
++            -self._compute_chunked_score_samples(X), 100.0 * self.contamination
++        )
+ 
+         return self
+ 
+diff --git a/sklearn/ensemble/tests/test_iforest_feature_names.py b/sklearn/ensemble/tests/test_iforest_feature_names.py
+new file mode 100644
+index 0000000000..3909e8b35a
+--- /dev/null
++++ b/sklearn/ensemble/tests/test_iforest_feature_names.py
+@@ -0,0 +1,119 @@
++"""
++Test for IsolationForest feature names handling.
++
++This test file contains regression tests for the feature names warning issue
++when fitting IsolationForest with pandas DataFrames.
++"""
++
++import warnings
++import pytest
++import numpy as np
++
++from sklearn.ensemble import IsolationForest
++
++
++class TestIsolationForestFeatureNames:
++    """Test class for IsolationForest feature names handling.
++
++    Non-regression tests for:
++    https://github.com/scikit-learn/scikit-learn/issues/25299
++    """
++
++    def test_no_feature_names_warning_with_contamination(self):
++        """Check that no warning is raised when fitting with DataFrame and contamination != 'auto'.
++
++        When fitting an IsolationForest with a pandas DataFrame and a non-default
++        contamination parameter, no warning about feature names should be raised
++        during fit.
++
++        Non-regression test for:
++        https://github.com/scikit-learn/scikit-learn/issues/25299
++        """
++        pd = pytest.importorskip("pandas")
++
++        X = pd.DataFrame({"a": [-1.1, 0.3, 0.5, 100]})
++
++        # This should not raise any UserWarning about feature names
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", UserWarning)
++            clf = IsolationForest(random_state=0, contamination=0.05)
++            clf.fit(X)
++
++        # Verify the model was fitted correctly
++        assert hasattr(clf, "offset_")
++        assert hasattr(clf, "feature_names_in_")
++        np.testing.assert_array_equal(clf.feature_names_in_, ["a"])
++
++    def test_no_feature_names_warning_with_various_contamination_values(self):
++        """Check no warning for various contamination values with DataFrame input."""
++        pd = pytest.importorskip("pandas")
++
++        X = pd.DataFrame({"a": [-1.1, 0.3, 0.5, 100], "b": [1, 2, 3, 4]})
++
++        for contamination in [0.1, 0.25, 0.5]:
++            with warnings.catch_warnings():
++                warnings.simplefilter("error", UserWarning)
++                clf = IsolationForest(random_state=0, contamination=contamination)
++                clf.fit(X)
++
++            assert hasattr(clf, "offset_")
++            np.testing.assert_array_equal(clf.feature_names_in_, ["a", "b"])
++
++    def test_feature_names_warning_still_raised_on_predict(self):
++        """Check that warning is still raised when predicting with ndarray after fit with DataFrame.
++
++        The warning about feature names mismatch should still be raised when calling
++        predict/score_samples with a numpy array after fitting with a DataFrame.
++        """
++        pd = pytest.importorskip("pandas")
++
++        X_df = pd.DataFrame({"a": [-1.1, 0.3, 0.5, 100]})
++        X_np = np.array([[-1.1], [0.3], [0.5], [100]])
++
++        clf = IsolationForest(random_state=0, contamination=0.05)
++        clf.fit(X_df)
++
++        # Warning should be raised when predicting with ndarray
++        warn_msg = (
++            "X does not have valid feature names, but IsolationForest was "
++            "fitted with feature names"
++        )
++        with pytest.warns(UserWarning, match=warn_msg):
++            clf.predict(X_np)
++
++    def test_no_warning_with_auto_contamination(self):
++        """Check that no warning is raised with default contamination='auto'."""
++        pd = pytest.importorskip("pandas")
++
++        X = pd.DataFrame({"a": [-1.1, 0.3, 0.5, 100]})
++
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", UserWarning)
++            clf = IsolationForest(random_state=0, contamination="auto")
++            clf.fit(X)
++
++        assert clf.offset_ == -0.5
++        np.testing.assert_array_equal(clf.feature_names_in_, ["a"])
++
++    def test_offset_computed_correctly_with_contamination(self):
++        """Check that offset_ is computed correctly when contamination != 'auto'."""
++        pd = pytest.importorskip("pandas")
++
++        X_df = pd.DataFrame({"a": [-1.1, 0.3, 0.5, 100]})
++        X_np = np.array([[-1.1], [0.3], [0.5], [100]])
++
++        # Fit with DataFrame
++        clf_df = IsolationForest(random_state=0, contamination=0.25)
++        clf_df.fit(X_df)
++
++        # Fit with numpy array
++        clf_np = IsolationForest(random_state=0, contamination=0.25)
++        clf_np.fit(X_np)
++
++        # The offset should be the same regardless of input type
++        np.testing.assert_allclose(clf_df.offset_, clf_np.offset_)
++
++        # Predictions should also be the same
++        pred_df = clf_df.predict(X_np)
++        pred_np = clf_np.predict(X_np)
++        np.testing.assert_array_equal(pred_df, pred_np)

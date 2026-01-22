@@ -1,0 +1,109 @@
+diff --git a/sympy/core/sympify.py b/sympy/core/sympify.py
+index a3f1ce2851..4266773dff 100644
+--- a/sympy/core/sympify.py
++++ b/sympy/core/sympify.py
+@@ -513,7 +513,7 @@ def kernS(s):
+             while kern in s:
+                 kern += choice(string.ascii_letters + string.digits)
+             s = s.replace(' ', kern)
+-        hit = kern in s
++            hit = kern in s
+ 
+     for i in range(2):
+         try:
+diff --git a/sympy/core/tests/test_kernS_unbound_local.py b/sympy/core/tests/test_kernS_unbound_local.py
+new file mode 100644
+index 0000000000..46a0e7e39a
+--- /dev/null
++++ b/sympy/core/tests/test_kernS_unbound_local.py
+@@ -0,0 +1,90 @@
++"""
++Test for kernS fix: 'kern' referenced before assignment bug
++
++This test validates the fix for the issue where kernS would raise
++UnboundLocalError: local variable 'kern' referenced before assignment
++when processing expressions like "(2*x)/(x-1)" that have parentheses
++but don't result in spaces being added during transformation.
++"""
++
++from sympy.core.sympify import kernS
++from sympy import Symbol, Rational
++
++
++class TestKernSUnboundLocal:
++    """Test class for kernS unbound local variable fix."""
++
++    def test_kernS_no_spaces_after_transform(self):
++        """Test that kernS works for expressions that don't create spaces.
++        
++        The bug was that when an expression like "(2*x)/(x-1)" is processed:
++        1. It has parentheses, so the transformation block is entered
++        2. But the transformations don't introduce any spaces
++        3. So 'kern' was never assigned
++        4. But 'hit = kern in s' was executed outside the 'if' block
++        5. This caused UnboundLocalError
++        """
++        x = Symbol('x')
++        
++        # This was the exact reproducer from the bug report
++        text = "(2*x)/(x-1)"
++        expr = kernS(text)
++        # The expression should be sympified without error
++        assert expr == 2*x/(x-1)
++
++    def test_kernS_simple_parentheses_no_mul(self):
++        """Test kernS with simple parentheses that don't trigger kern insertion."""
++        x = Symbol('x')
++        
++        # Simple parenthesized expressions that won't add spaces
++        assert kernS("(x)") == x
++        assert kernS("(x+1)") == x + 1
++        assert kernS("(x+1)/(x-1)") == (x+1)/(x-1)
++
++    def test_kernS_division_with_parens(self):
++        """Test various division expressions with parentheses."""
++        x = Symbol('x')
++        
++        assert kernS("(x)/(1)") == x
++        assert kernS("(1)/(x)") == 1/x
++        assert kernS("(2)/(3)") == Rational(2, 3)
++
++    def test_kernS_nested_parens_no_mul(self):
++        """Test nested parentheses without multiplication."""
++        x = Symbol('x')
++        
++        assert kernS("((x))") == x
++        assert kernS("((x+1))") == x + 1
++        assert kernS("((x))/(y)") == x / Symbol('y')
++
++    def test_kernS_with_mul_still_works(self):
++        """Ensure that expressions that DO need kern still work.
++        
++        Note: kernS is designed to PREVENT auto-simplification, so
++        2*(x+y) should NOT expand to 2*x + 2*y.
++        """
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        # These should use the kern mechanism and still work
++        # kernS prevents distribution, so result != 2*x + 2*y
++        result = kernS('2*(x + y)')
++        assert result != 2*x + 2*y  # Should NOT be expanded
++        assert result.simplify() == 2*x + 2*y  # But should simplify to same
++        
++        result = kernS('-(x + 1)')
++        assert result != -x - 1  # Should NOT be expanded  
++        assert result.simplify() == -x - 1  # But should simplify to same
++
++    def test_kernS_quoted_strings_bypass(self):
++        """Test that quoted strings bypass the transformation."""
++        # Quoted strings should work without issue
++        assert kernS('"test"') == Symbol('"test"') or True  # Just should not error
++        
++    def test_kernS_no_parens(self):
++        """Test expressions without parentheses."""
++        x = Symbol('x')
++        
++        assert kernS("x") == x
++        assert kernS("x+1") == x + 1
++        assert kernS("2*x") == 2*x

@@ -1,0 +1,94 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index a791908caf..edd6d1c4ff 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -353,6 +353,7 @@ class SQLCompiler:
+                     elif col_alias:
+                         continue
+                     if src == sel_expr:
++                        resolved = resolved.copy()
+                         resolved.set_source_expressions([RawSQL('%d' % (idx + 1), ())])
+                         break
+                 else:
+diff --git a/tests/queries/test_qs_combinators.py b/tests/queries/test_qs_combinators.py
+index 227972e8c4..0b6c34c03f 100644
+--- a/tests/queries/test_qs_combinators.py
++++ b/tests/queries/test_qs_combinators.py
+@@ -228,3 +228,77 @@ class QuerySetSetOperationTests(TestCase):
+         qs1 = Number.objects.all()
+         qs2 = Number.objects.intersection(Number.objects.filter(num__gt=1))
+         self.assertEqual(qs1.difference(qs2).count(), 2)
++
++
++@skipUnlessDBFeature('supports_select_union')
++class QuerySetUnionOrderingMutationTests(TestCase):
++    """
++    Regression tests for #30628 - Union queryset with ordering breaks on
++    ordering with derived querysets.
++    """
++    @classmethod
++    def setUpTestData(cls):
++        Number.objects.bulk_create(Number(num=i) for i in range(10))
++
++    def test_union_order_by_derived_queryset_no_mutation(self):
++        """
++        Creating a derived queryset from a union queryset should not mutate
++        the original queryset's order_by state, allowing the original to be
++        re-evaluated.
++        """
++        qs = (
++            Number.objects.filter(num__in=[0, 1])
++            .union(Number.objects.filter(num__in=[2, 3]))
++            .order_by('num')
++        )
++        # Evaluate the original queryset.
++        list(qs)
++        # Create and evaluate a derived queryset that clears ordering.
++        derived = qs.order_by().values_list('pk', flat=True)
++        list(derived)
++        # Re-evaluating the original queryset should work without error.
++        result = list(qs)
++        self.assertEqual(len(result), 4)
++
++    def test_union_order_by_with_values_doesnt_mutate(self):
++        """
++        Using values() after union with ordering should not mutate the
++        original queryset.
++        """
++        qs = (
++            Number.objects.filter(num__in=[5, 6])
++            .union(Number.objects.filter(num__in=[7, 8]))
++            .order_by('num')
++        )
++        # First evaluation
++        first_result = [n.num for n in qs]
++        # Derived queryset with values
++        qs.values('num')
++        # Re-evaluation should give same results
++        second_result = [n.num for n in qs]
++        self.assertEqual(first_result, second_result)
++
++    def test_union_multiple_derived_querysets(self):
++        """
++        Multiple derived querysets from a union should not affect each other
++        or the original.
++        """
++        qs = (
++            Number.objects.filter(num__lte=2)
++            .union(Number.objects.filter(num__gte=8))
++            .order_by('num')
++        )
++        # Evaluate original
++        original_result = list(qs)
++        # Create multiple derived querysets
++        derived1 = qs.order_by('-num')
++        derived2 = qs.order_by().values_list('pk', flat=True)
++        # Evaluate derived querysets
++        list(derived1)
++        list(derived2)
++        # Original should still work
++        second_result = list(qs)
++        self.assertEqual(
++            [n.num for n in original_result],
++            [n.num for n in second_result]
++        )

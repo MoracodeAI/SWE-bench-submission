@@ -1,0 +1,76 @@
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index b8b365ad3..5f2af31e2 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -286,7 +286,7 @@ class PyobjMixin(PyobjContext):
+             parts.append(name)
+         parts.reverse()
+         s = ".".join(parts)
+-        return s.replace(".[", "[")
++        return s
+ 
+     def reportinfo(self):
+         # XXX caching?
+diff --git a/testing/test_collection.py b/testing/test_collection.py
+index 8050e80f9..8410103c3 100644
+--- a/testing/test_collection.py
++++ b/testing/test_collection.py
+@@ -1278,3 +1278,58 @@ def test_does_not_put_src_on_path(testdir):
+     )
+     result = testdir.runpytest()
+     assert result.ret == ExitCode.OK
++
++
++class TestGetModPathSpecialCharacters:
++    """Tests for getmodpath with special characters in parametrize values.
++
++    Regression tests for issue where '.['  was incorrectly replaced with '['
++    in test report headlines, causing parameter values like '..['  to become '.['
++    """
++
++    def test_getmodpath_with_dot_bracket_in_param(self, testdir):
++        """Test that parametrize values containing '.['  are not corrupted."""
++        p = testdir.makepyfile(
++            '''
++            import pytest
++
++            @pytest.mark.parametrize("a", ["..["])
++            def test_boo(a):
++                assert 0
++            '''
++        )
++        result = testdir.runpytest(p)
++        result.stdout.fnmatch_lines(
++            [
++                "*FAILURES*",
++                # The headline should contain the full parameter value '..[
++                "*test_boo[..[]*",
++            ]
++        )
++        # Make sure '..[' is NOT incorrectly replaced with '.['
++        assert "test_boo[.[" not in result.stdout.str()
++
++    def test_getmodpath_preserves_special_params(self, testdir):
++        """Test getmodpath preserves various special characters in parametrize values."""
++        p = testdir.makepyfile(
++            '''
++            import pytest
++
++            @pytest.mark.parametrize("param", [
++                "..[" ,
++                ".[" ,
++                "[" ,
++                "a.b[c" ,
++                "x.[y" ,
++            ])
++            def test_special_chars(param):
++                pass
++            '''
++        )
++        items, _ = testdir.inline_genitems(p)
++        modpaths = [item.getmodpath() for item in items]
++        assert "test_special_chars[..[" in modpaths[0]
++        assert "test_special_chars[.[" in modpaths[1]
++        assert "test_special_chars[[]" in modpaths[2]
++        assert "test_special_chars[a.b[c]" in modpaths[3]
++        assert "test_special_chars[x.[y]" in modpaths[4]

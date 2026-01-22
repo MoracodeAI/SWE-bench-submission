@@ -1,0 +1,144 @@
+diff --git a/sympy/utilities/codegen.py b/sympy/utilities/codegen.py
+index f0befb2bd7..1f44306e41 100644
+--- a/sympy/utilities/codegen.py
++++ b/sympy/utilities/codegen.py
+@@ -739,7 +739,11 @@ def routine(self, name, expr, argument_sequence=None, global_vars=None):
+                 try:
+                     new_args.append(name_arg_dict[symbol])
+                 except KeyError:
+-                    new_args.append(InputArgument(symbol))
++                    if isinstance(symbol, MatrixSymbol):
++                        dims = [(S.Zero, dim - 1) for dim in symbol.shape]
++                        new_args.append(InputArgument(symbol, dimensions=dims))
++                    else:
++                        new_args.append(InputArgument(symbol))
+             arg_list = new_args
+ 
+         return Routine(name, arg_list, return_val, local_vars, global_vars)
+@@ -1402,7 +1406,11 @@ def routine(self, name, expr, argument_sequence, global_vars):
+                 try:
+                     new_args.append(name_arg_dict[symbol])
+                 except KeyError:
+-                    new_args.append(InputArgument(symbol))
++                    if isinstance(symbol, MatrixSymbol):
++                        dims = [(S.Zero, dim - 1) for dim in symbol.shape]
++                        new_args.append(InputArgument(symbol, dimensions=dims))
++                    else:
++                        new_args.append(InputArgument(symbol))
+             arg_list = new_args
+ 
+         return Routine(name, arg_list, return_vals, local_vars, global_vars)
+@@ -1610,7 +1618,11 @@ def routine(self, name, expr, argument_sequence, global_vars):
+                 try:
+                     new_args.append(name_arg_dict[symbol])
+                 except KeyError:
+-                    new_args.append(InputArgument(symbol))
++                    if isinstance(symbol, MatrixSymbol):
++                        dims = [(S.Zero, dim - 1) for dim in symbol.shape]
++                        new_args.append(InputArgument(symbol, dimensions=dims))
++                    else:
++                        new_args.append(InputArgument(symbol))
+             arg_list = new_args
+ 
+         return Routine(name, arg_list, return_vals, local_vars, global_vars)
+@@ -1841,7 +1853,11 @@ def routine(self, name, expr, argument_sequence, global_vars):
+                 try:
+                     new_args.append(name_arg_dict[symbol])
+                 except KeyError:
+-                    new_args.append(InputArgument(symbol))
++                    if isinstance(symbol, MatrixSymbol):
++                        dims = [(S.Zero, dim - 1) for dim in symbol.shape]
++                        new_args.append(InputArgument(symbol, dimensions=dims))
++                    else:
++                        new_args.append(InputArgument(symbol))
+             arg_list = new_args
+ 
+         return Routine(name, arg_list, return_vals, local_vars, global_vars)
+diff --git a/sympy/utilities/tests/test_codegen_array_arg_not_in_expr.py b/sympy/utilities/tests/test_codegen_array_arg_not_in_expr.py
+new file mode 100644
+index 0000000000..b4fef1292d
+--- /dev/null
++++ b/sympy/utilities/tests/test_codegen_array_arg_not_in_expr.py
+@@ -0,0 +1,82 @@
++"""
++Tests for the fix of autowrap with cython backend when array arguments
++do not appear in the wrapped expression.
++"""
++
++from sympy.core import symbols, S
++from sympy.matrices import MatrixSymbol
++from sympy.utilities.codegen import (
++    make_routine, CCodeGen, C99CodeGen, InputArgument
++)
++
++
++class TestArrayArgNotInExpr:
++    """Test that array arguments not appearing in expression are handled correctly."""
++
++    def test_matrix_symbol_not_in_expr_c99(self):
++        """Test that MatrixSymbol not in expression gets correct dimensions in C99."""
++        x = MatrixSymbol('x', 2, 1)
++        expr = 1.0
++        routine = make_routine("test", expr, argument_sequence=(x,))
++        
++        # Check that x has dimensions
++        arg = routine.arguments[0]
++        assert isinstance(arg, InputArgument)
++        assert arg.name == x
++        assert arg.dimensions is not None
++        assert len(arg.dimensions) == 2
++        # dimensions should be [(0, 1), (0, 0)] for a 2x1 matrix
++        assert arg.dimensions[0] == (S.Zero, S.One)
++        assert arg.dimensions[1] == (S.Zero, S.Zero)
++
++    def test_matrix_symbol_not_in_expr_generates_pointer(self):
++        """Test that C code generates pointer type for MatrixSymbol not in expr."""
++        x = MatrixSymbol('x', 2, 1)
++        expr = 1.0
++        routine = make_routine("test", expr, argument_sequence=(x,))
++        
++        code_gen = C99CodeGen()
++        # Get the C prototype
++        prototype = code_gen.get_prototype(routine)
++        
++        # The prototype should contain 'double *x' not 'double x'
++        assert 'double *x' in prototype
++
++    def test_multiple_matrix_symbols_not_in_expr(self):
++        """Test with multiple MatrixSymbols not in expression."""
++        x = MatrixSymbol('x', 2, 1)
++        y = MatrixSymbol('y', 3, 3)
++        expr = 1.0
++        routine = make_routine("test", expr, argument_sequence=(x, y))
++        
++        # Both arguments should have proper dimensions
++        assert routine.arguments[0].dimensions is not None
++        assert len(routine.arguments[0].dimensions) == 2
++        
++        assert routine.arguments[1].dimensions is not None
++        assert len(routine.arguments[1].dimensions) == 2
++
++    def test_mix_of_used_and_unused_matrix_symbols(self):
++        """Test with one MatrixSymbol used and one not used in expression."""
++        x = MatrixSymbol('x', 2, 1)
++        y = MatrixSymbol('y', 3, 1)
++        # Only x[0,0] is used in the expression
++        expr = x[0, 0]
++        routine = make_routine("test", expr, argument_sequence=(x, y))
++        
++        # Both arguments should have proper dimensions
++        assert routine.arguments[0].dimensions is not None
++        assert routine.arguments[1].dimensions is not None
++
++    def test_scalar_not_in_expr(self):
++        """Test that scalars not in expression don't get dimensions."""
++        a = symbols('a')
++        x = MatrixSymbol('x', 2, 1)
++        expr = 1.0
++        routine = make_routine("test", expr, argument_sequence=(a, x))
++        
++        # Scalar should not have dimensions
++        assert routine.arguments[0].dimensions is None
++        
++        # MatrixSymbol should have dimensions
++        assert routine.arguments[1].dimensions is not None

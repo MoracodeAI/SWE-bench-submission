@@ -1,0 +1,172 @@
+2026-01-09 06:28:18,746 - INFO - Creating container for sphinx-doc__sphinx-7985...
+2026-01-09 06:28:18,812 - INFO - Container for sphinx-doc__sphinx-7985 created: d552859a62eea2615312516554d056cd4b7741d71c7a7e4b095c80d316fe3ea9
+2026-01-09 06:28:18,933 - INFO - Container for sphinx-doc__sphinx-7985 started: d552859a62eea2615312516554d056cd4b7741d71c7a7e4b095c80d316fe3ea9
+2026-01-09 06:28:18,933 - INFO - Intermediate patch for sphinx-doc__sphinx-7985 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7985/patch.diff, now applying to container...
+2026-01-09 06:28:19,043 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/builders/linkcheck.py...
+Checking patch tests/roots/test-linkcheck-locallinks/conf.py...
+Checking patch tests/roots/test-linkcheck-locallinks/existing_file.txt...
+Checking patch tests/roots/test-linkcheck-locallinks/index.rst...
+Checking patch tests/test_build_linkcheck.py...
+Applied patch sphinx/builders/linkcheck.py cleanly.
+Applied patch tests/roots/test-linkcheck-locallinks/conf.py cleanly.
+Applied patch tests/roots/test-linkcheck-locallinks/existing_file.txt cleanly.
+Applied patch tests/roots/test-linkcheck-locallinks/index.rst cleanly.
+Applied patch tests/test_build_linkcheck.py cleanly.
+
+2026-01-09 06:28:20,188 - INFO - Git diff before:
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..3320caa41 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -131,6 +131,35 @@ class CheckExternalLinksBuilder(Builder):
+ 
+             return {}
+ 
++        def check_local_file() -> Tuple[str, str, int]:
++            # Strip anchor from local file path
++            if '#' in uri:
++                check_uri = uri.split('#')[0]
++            else:
++                check_uri = uri
++
++            # check if the file exists
++            if check_uri:
++                # Get the source directory and document's relative directory
++                srcdir = self.env.srcdir
++                docpath = self.env.doc2path(docname, None)
++                doc_dirpath = path.dirname(docpath)
++
++                if path.isabs(check_uri):
++                    # Absolute path from source dir root (e.g., /path/to/file)
++                    filepath = path.join(srcdir, check_uri[1:])
++                else:
++                    # Relative path from document's directory
++                    filepath = path.join(srcdir, doc_dirpath, check_uri)
++
++                filepath = path.normpath(filepath)
++
++                if path.exists(filepath):
++                    return 'local', '', 0
++                else:
++                    return 'broken', '', 0
++            return 'local', '', 0
++
+         def check_uri() -> Tuple[str, str, int]:
+             # split off anchor
+             if '#' in uri:
+@@ -213,7 +242,7 @@ class CheckExternalLinksBuilder(Builder):
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                return check_local_file()
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+diff --git a/tests/test_build_linkcheck.py b/tests/test_build_linkcheck.py
+index d1fec550f..e0cf9997f 100644
+--- a/tests/test_build_linkcheck.py
++++ b/tests/test_build_linkcheck.py
+@@ -157,3 +157,41 @@ def test_linkcheck_request_headers(app, status, warning):
+                 assert headers["X-Secret"] == "open sesami"
+             else:
+                 assert headers["Accept"] == "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"
++
++
++class TestLocalLinksCheck:
++    """Test class for local (internal) link checking."""
++
++    @pytest.mark.sphinx('linkcheck', testroot='linkcheck-locallinks', freshenv=True)
++    def test_local_links_check(self, app, status, warning):
++        """Test that local links are checked for file existence."""
++        app.builder.build_all()
++
++        assert (app.outdir / 'output.txt').exists()
++        content = (app.outdir / 'output.txt').read_text()
++        print(content)
++
++        # The broken local link should be reported
++        assert 'nonexistent_file.txt' in content
++        assert '[broken]' in content
++
++    @pytest.mark.sphinx('linkcheck', testroot='linkcheck-locallinks', freshenv=True)
++    def test_local_links_check_json(self, app, status, warning):
++        """Test that local links are reported correctly in JSON output."""
++        app.builder.build_all()
++
++        assert (app.outdir / 'output.json').exists()
++        content = (app.outdir / 'output.json').read_text()
++        print(content)
++
++        rows = [json.loads(x) for x in content.splitlines()]
++        rowsby = {row["uri"]: row for row in rows}
++
++        # existing_file.txt should be reported as 'local' (working)
++        assert rowsby['existing_file.txt']['status'] == 'local'
++
++        # existing_file.txt#section should be reported as 'local' (working)
++        assert rowsby['existing_file.txt#section']['status'] == 'local'
++
++        # nonexistent_file.txt should be reported as 'broken'
++        assert rowsby['nonexistent_file.txt']['status'] == 'broken'
+2026-01-09 06:28:20,188 - INFO - Eval script for sphinx-doc__sphinx-7985 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7985/eval.sh; copying to container...
+2026-01-09 06:28:24,869 - INFO - Test runtime: 4.64 seconds
+2026-01-09 06:28:24,869 - INFO - Test output for sphinx-doc__sphinx-7985 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7985/test_output.txt
+2026-01-09 06:28:24,911 - INFO - Git diff after:
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..3320caa41 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -131,6 +131,35 @@ class CheckExternalLinksBuilder(Builder):
+ 
+             return {}
+ 
++        def check_local_file() -> Tuple[str, str, int]:
++            # Strip anchor from local file path
++            if '#' in uri:
++                check_uri = uri.split('#')[0]
++            else:
++                check_uri = uri
++
++            # check if the file exists
++            if check_uri:
++                # Get the source directory and document's relative directory
++                srcdir = self.env.srcdir
++                docpath = self.env.doc2path(docname, None)
++                doc_dirpath = path.dirname(docpath)
++
++                if path.isabs(check_uri):
++                    # Absolute path from source dir root (e.g., /path/to/file)
++                    filepath = path.join(srcdir, check_uri[1:])
++                else:
++                    # Relative path from document's directory
++                    filepath = path.join(srcdir, doc_dirpath, check_uri)
++
++                filepath = path.normpath(filepath)
++
++                if path.exists(filepath):
++                    return 'local', '', 0
++                else:
++                    return 'broken', '', 0
++            return 'local', '', 0
++
+         def check_uri() -> Tuple[str, str, int]:
+             # split off anchor
+             if '#' in uri:
+@@ -213,7 +242,7 @@ class CheckExternalLinksBuilder(Builder):
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                return check_local_file()
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+2026-01-09 06:28:24,911 - INFO - Git diff changed after running eval script
+2026-01-09 06:28:24,911 - INFO - Grading answer for sphinx-doc__sphinx-7985...
+2026-01-09 06:28:24,915 - INFO - report: {'sphinx-doc__sphinx-7985': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_build_linkcheck.py::test_defaults', 'tests/test_build_linkcheck.py::test_anchors_ignored']}, 'PASS_TO_PASS': {'success': ['tests/test_build_linkcheck.py::test_defaults_json', 'tests/test_build_linkcheck.py::test_auth', 'tests/test_build_linkcheck.py::test_linkcheck_request_headers'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-7985: resolved: False
+2026-01-09 06:28:24,915 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-7985.moracode-run-007...
+2026-01-09 06:28:40,067 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-7985.moracode-run-007...
+2026-01-09 06:28:40,087 - INFO - Container sweb.eval.sphinx-doc__sphinx-7985.moracode-run-007 removed.

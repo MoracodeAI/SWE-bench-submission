@@ -1,0 +1,75 @@
+diff --git a/src/_pytest/unittest.py b/src/_pytest/unittest.py
+index 719eb4e88..3f88d7a9e 100644
+--- a/src/_pytest/unittest.py
++++ b/src/_pytest/unittest.py
+@@ -144,7 +144,7 @@ def _make_xunit_fixture(
+         scope=scope,
+         autouse=True,
+         # Use a unique name to speed up lookup.
+-        name=f"unittest_{setup_name}_fixture_{obj.__qualname__}",
++        name=f"_unittest_{setup_name}_fixture_{obj.__qualname__}",
+     )
+     def fixture(self, request: FixtureRequest) -> Generator[None, None, None]:
+         if _is_skipped(self):
+diff --git a/testing/test_unittest.py b/testing/test_unittest.py
+index 69bafc26d..55ac94a6f 100644
+--- a/testing/test_unittest.py
++++ b/testing/test_unittest.py
+@@ -1438,3 +1438,57 @@ def test_do_cleanups_on_teardown_failure(pytester: Pytester) -> None:
+     passed, skipped, failed = reprec.countoutcomes()
+     assert failed == 2
+     assert passed == 1
++
++
++class TestUnittestSetupClassFixtureVisibility:
++    """Test that unittest setUpClass fixtures are private (start with underscore).
++
++    This ensures that fixtures generated for unittest setUpClass/tearDownClass
++    are not shown in `pytest --fixtures` output unless `-v` is also passed.
++    See issue #7808.
++    """
++
++    def test_setUpClass_fixture_not_shown_in_fixtures_without_verbose(
++        self, pytester: Pytester
++    ) -> None:
++        """Verify that unittest setUpClass fixture is NOT shown in --fixtures output."""
++        pytester.makepyfile(
++            """
++            import unittest
++
++            class Tests(unittest.TestCase):
++                @classmethod
++                def setUpClass(cls):
++                    pass
++
++                def test_1(self):
++                    pass
++            """
++        )
++        result = pytester.runpytest("--fixtures")
++        assert result.ret == 0
++        # The fixture should NOT appear without -v flag since it starts with underscore
++        result.stdout.no_fnmatch_line("*unittest_setUpClass_fixture_Tests*")
++        result.stdout.no_fnmatch_line("*_unittest_setUpClass_fixture_Tests*")
++
++    def test_setUpClass_fixture_shown_in_fixtures_with_verbose(
++        self, pytester: Pytester
++    ) -> None:
++        """Verify that unittest setUpClass fixture IS shown in --fixtures -v output."""
++        pytester.makepyfile(
++            """
++            import unittest
++
++            class Tests(unittest.TestCase):
++                @classmethod
++                def setUpClass(cls):
++                    pass
++
++                def test_1(self):
++                    pass
++            """
++        )
++        result = pytester.runpytest("--fixtures", "-v")
++        assert result.ret == 0
++        # The fixture SHOULD appear with -v flag (private fixtures are shown with verbose)
++        result.stdout.fnmatch_lines(["*_unittest_setUpClass_fixture_Tests*"])

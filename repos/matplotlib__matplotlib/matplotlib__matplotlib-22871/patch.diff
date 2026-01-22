@@ -1,0 +1,121 @@
+diff --git a/lib/matplotlib/dates.py b/lib/matplotlib/dates.py
+index 4d8ddf3ee5..3d0ab3877c 100644
+--- a/lib/matplotlib/dates.py
++++ b/lib/matplotlib/dates.py
+@@ -797,8 +797,14 @@ class ConciseDateFormatter(ticker.Formatter):
+         # 3: hours, 4: minutes, 5: seconds, 6: microseconds
+         for level in range(5, -1, -1):
+             if len(np.unique(tickdate[:, level])) > 1:
+-                if level < 2:
++                if level == 0:
++                    # years vary: no offset needed (each tick shows year)
+                     show_offset = False
++                elif level == 1:
++                    # months vary: show offset only if January is not included
++                    # (January tick will show year via zero_formats)
++                    if 1 in tickdate[:, 1]:
++                        show_offset = False
+                 break
+             elif level == 0:
+                 # all tickdate are the same, so only micros might be different
+diff --git a/lib/matplotlib/tests/test_dates.py b/lib/matplotlib/tests/test_dates.py
+index a78c39c560..b4ffa04892 100644
+--- a/lib/matplotlib/tests/test_dates.py
++++ b/lib/matplotlib/tests/test_dates.py
+@@ -1323,3 +1323,96 @@ def test_usetex_newline():
+     fig, ax = plt.subplots()
+     ax.xaxis.set_major_formatter(mdates.DateFormatter('%d/%m\n%Y'))
+     fig.canvas.draw()
++
++
++class TestConciseDateFormatterYearOffset:
++    """Test cases for year shown in offset when plotting < 12 months without January."""
++
++    def test_offset_shown_when_january_not_in_range(self):
++        """
++        Test that year is shown in offset when date range doesn't include January.
++        This is the bug reported: when plotting < 1 year without January,
++        year wasn't shown anywhere.
++        """
++        # Date range from Feb 14 to ~200 days later (Aug) - no January
++        d1 = datetime.datetime(2021, 2, 14)
++        d2 = d1 + datetime.timedelta(days=200)
++
++        fig, ax = plt.subplots()
++        locator = mdates.AutoDateLocator()
++        formatter = mdates.ConciseDateFormatter(locator)
++        ax.xaxis.set_major_locator(locator)
++        ax.xaxis.set_major_formatter(formatter)
++
++        ax.plot([d1, d2], [0, 0])
++        fig.canvas.draw()
++
++        # Year should be shown in offset since January is not in the ticks
++        assert formatter.get_offset() == '2021'
++        plt.close(fig)
++
++    def test_no_offset_when_january_in_range(self):
++        """
++        Test that year is NOT shown in offset when January is included,
++        since January tick will show the year via zero_formats.
++        """
++        # Date range starting from Jan 1, 1997 for a full year - includes January
++        d1 = datetime.datetime(1997, 1, 1)
++        d2 = d1 + datetime.timedelta(weeks=52)
++
++        fig, ax = plt.subplots()
++        locator = mdates.AutoDateLocator()
++        formatter = mdates.ConciseDateFormatter(locator)
++        ax.xaxis.set_major_locator(locator)
++        ax.xaxis.set_major_formatter(formatter)
++
++        ax.plot([d1, d2], [0, 0])
++        fig.canvas.draw()
++
++        # No offset needed since January tick shows the year
++        assert formatter.get_offset() == ''
++        plt.close(fig)
++
++    def test_offset_with_months_crossing_year_boundary_no_january(self):
++        """
++        Test offset when date range crosses year boundary but doesn't include January.
++        """
++        # Date range from Oct 2021 to Dec 2021 - no January, single year
++        d1 = datetime.datetime(2021, 10, 1)
++        d2 = datetime.datetime(2021, 12, 31)
++
++        fig, ax = plt.subplots()
++        locator = mdates.AutoDateLocator()
++        formatter = mdates.ConciseDateFormatter(locator)
++        ax.xaxis.set_major_locator(locator)
++        ax.xaxis.set_major_formatter(formatter)
++
++        ax.plot([d1, d2], [0, 0])
++        fig.canvas.draw()
++
++        # Year should be shown in offset (days level shows as 2021-Dec)
++        assert '2021' in formatter.get_offset()
++        plt.close(fig)
++
++    def test_reproduction_case_from_issue(self):
++        """
++        Test the exact reproduction case from the bug report:
++        Date range starting Feb 14, 2021 for 200 days.
++        """
++        initial = datetime.datetime(2021, 2, 14, 0, 0, 0)
++        time_array = [initial + datetime.timedelta(days=x) for x in range(1, 200)]
++        data = [-x**2/20000 for x in range(1, 200)]
++
++        fig, ax = plt.subplots()
++        ax.plot(time_array, data)
++
++        locator = mdates.AutoDateLocator()
++        formatter = mdates.ConciseDateFormatter(locator)
++
++        ax.xaxis.set_major_locator(locator)
++        ax.xaxis.set_major_formatter(formatter)
++        fig.canvas.draw()
++
++        # The year 2021 should now appear in the offset
++        assert formatter.get_offset() == '2021'
++        plt.close(fig)

@@ -1,0 +1,66 @@
+diff --git a/sklearn/base.py b/sklearn/base.py
+index 56ffb18bf8..34998270ce 100644
+--- a/sklearn/base.py
++++ b/sklearn/base.py
+@@ -48,7 +48,7 @@ def clone(estimator, safe=True):
+     # XXX: not handling dictionaries
+     if estimator_type in (list, tuple, set, frozenset):
+         return estimator_type([clone(e, safe=safe) for e in estimator])
+-    elif not hasattr(estimator, 'get_params'):
++    elif not hasattr(estimator, 'get_params') or isinstance(estimator, type):
+         if not safe:
+             return copy.deepcopy(estimator)
+         else:
+diff --git a/sklearn/tests/test_base.py b/sklearn/tests/test_base.py
+index ebcb389255..bc4d030ef5 100644
+--- a/sklearn/tests/test_base.py
++++ b/sklearn/tests/test_base.py
+@@ -442,3 +442,48 @@ def test_pickling_works_when_getstate_is_overwritten_in_the_child_class():
+     estimator_restored = pickle.loads(serialized)
+     assert_equal(estimator_restored.attribute_pickled, 5)
+     assert_equal(estimator_restored._attribute_not_pickled, None)
++
++
++class EstimatorWithEstimatorTypeParam(BaseEstimator):
++    """Estimator that has an estimator type (class) as a parameter."""
++    def __init__(self, estimator_type=None):
++        self.estimator_type = estimator_type
++
++
++class TestCloneEstimatorTypes:
++    """Test class to validate that clone works with estimator types (classes)
++    as parameters. This is a regression test for the issue where clone fails
++    when one or more instance parameters are estimator types.
++    """
++
++    def test_clone_estimator_types(self):
++        # Test that clone works when a parameter is an estimator type (class)
++        from sklearn.preprocessing import StandardScaler
++
++        # Test case from the issue: clone with an estimator class as parameter
++        est = StandardScaler(with_mean=StandardScaler)
++        cloned_est = clone(est)
++        assert cloned_est is not est
++        assert cloned_est.with_mean is StandardScaler
++
++    def test_clone_class_rather_than_instance(self):
++        # Test that clone handles estimator classes correctly when passed
++        # as parameter values
++        from sklearn.tree import DecisionTreeClassifier
++
++        est = EstimatorWithEstimatorTypeParam(estimator_type=DecisionTreeClassifier)
++        cloned_est = clone(est)
++        assert cloned_est is not est
++        assert cloned_est.estimator_type is DecisionTreeClassifier
++
++    def test_clone_nested_estimator_with_type_param(self):
++        # Test that clone works with nested estimators containing type params
++        from sklearn.svm import SVC
++
++        inner_est = EstimatorWithEstimatorTypeParam(estimator_type=SVC)
++        outer_est = T(a=inner_est, b=None)
++        cloned_est = clone(outer_est)
++
++        assert cloned_est is not outer_est
++        assert cloned_est.a is not inner_est
++        assert cloned_est.a.estimator_type is SVC

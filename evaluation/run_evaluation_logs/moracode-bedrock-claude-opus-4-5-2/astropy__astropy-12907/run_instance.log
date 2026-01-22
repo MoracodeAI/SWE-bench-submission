@@ -1,0 +1,150 @@
+2026-01-09 05:46:41,400 - INFO - Creating container for astropy__astropy-12907...
+2026-01-09 05:46:41,542 - INFO - Container for astropy__astropy-12907 created: 77560be98ab7797094db1d1698a8a9b9033098b1374044f41b371d10ecf13e22
+2026-01-09 05:46:41,689 - INFO - Container for astropy__astropy-12907 started: 77560be98ab7797094db1d1698a8a9b9033098b1374044f41b371d10ecf13e22
+2026-01-09 05:46:41,689 - INFO - Intermediate patch for astropy__astropy-12907 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-12907/patch.diff, now applying to container...
+2026-01-09 05:46:41,821 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:27: trailing whitespace.
+    
+/tmp/patch.diff:30: trailing whitespace.
+    
+/tmp/patch.diff:38: trailing whitespace.
+        
+/tmp/patch.diff:39: trailing whitespace.
+        The bug was that `m.Pix2Sky_TAN() & cm` where 
+/tmp/patch.diff:47: trailing whitespace.
+        
+Checking patch astropy/modeling/separable.py...
+Checking patch astropy/modeling/tests/test_separable.py...
+Applied patch astropy/modeling/separable.py cleanly.
+Applied patch astropy/modeling/tests/test_separable.py cleanly.
+warning: squelched 9 whitespace errors
+warning: 14 lines add whitespace errors.
+
+2026-01-09 05:46:44,504 - INFO - Git diff before:
+diff --git a/astropy/modeling/separable.py b/astropy/modeling/separable.py
+index a308e2729..45bea3608 100644
+--- a/astropy/modeling/separable.py
++++ b/astropy/modeling/separable.py
+@@ -242,7 +242,7 @@ def _cstack(left, right):
+         cright = _coord_matrix(right, 'right', noutp)
+     else:
+         cright = np.zeros((noutp, right.shape[1]))
+-        cright[-right.shape[0]:, -right.shape[1]:] = 1
++        cright[-right.shape[0]:, -right.shape[1]:] = right
+ 
+     return np.hstack([cleft, cright])
+ 
+diff --git a/astropy/modeling/tests/test_separable.py b/astropy/modeling/tests/test_separable.py
+index 8dfe5c862..24a36ad00 100644
+--- a/astropy/modeling/tests/test_separable.py
++++ b/astropy/modeling/tests/test_separable.py
+@@ -148,3 +148,86 @@ def test_custom_model_separable():
+ 
+     assert not model_c().separable
+     assert np.all(separability_matrix(model_c()) == [True, True])
++
++
++class TestSeparabilityNestedCompoundModels:
++    """
++    Regression tests for nested CompoundModel separability.
++    
++    Fixes the bug where separability_matrix did not compute separability
++    correctly for nested CompoundModels.
++    
++    See https://github.com/astropy/astropy/issues/XXXX
++    """
++
++    def test_nested_compound_model_separability(self):
++        """
++        Test that separability_matrix returns correct result for nested
++        CompoundModels.
++        
++        The bug was that `m.Pix2Sky_TAN() & cm` where 
++        `cm = m.Linear1D(10) & m.Linear1D(5)` returned an incorrect
++        separability matrix where the Linear1D models appeared to be
++        non-separable (all True in their block), when they should be
++        separable (diagonal True).
++        """
++        # Create a nested compound model
++        cm = models.Linear1D(10) & models.Linear1D(5)
++        
++        # Verify the simple compound model has correct separability
++        expected_cm = np.array([[True, False], 
++                                [False, True]])
++        assert_allclose(separability_matrix(cm), expected_cm)
++        
++        # The non-nested version should give a diagonal block for Linear1D models
++        expected_non_nested = np.array([[ True,  True, False, False],
++                                        [ True,  True, False, False],
++                                        [False, False,  True, False],
++                                        [False, False, False,  True]])
++        non_nested = models.Pix2Sky_TAN() & models.Linear1D(10) & models.Linear1D(5)
++        assert_allclose(separability_matrix(non_nested), expected_non_nested)
++        
++        # The nested version should give the same result
++        nested = models.Pix2Sky_TAN() & cm
++        assert_allclose(separability_matrix(nested), expected_non_nested)
++    
++    def test_nested_compound_model_left_side(self):
++        """
++        Test nested compound model on the left side of '&' operator.
++        """
++        cm = models.Linear1D(10) & models.Linear1D(5)
++        nested = cm & models.Pix2Sky_TAN()
++        
++        expected = np.array([[ True, False, False, False],
++                             [False,  True, False, False],
++                             [False, False,  True,  True],
++                             [False, False,  True,  True]])
++        assert_allclose(separability_matrix(nested), expected)
++    
++    def test_deeply_nested_compound_model(self):
++        """
++        Test separability with multiple levels of nesting.
++        """
++        cm1 = models.Linear1D(10) & models.Linear1D(5)
++        cm2 = models.Shift(1) & models.Shift(2)
++        nested = cm1 & cm2
++        
++        expected = np.array([[ True, False, False, False],
++                             [False,  True, False, False],
++                             [False, False,  True, False],
++                             [False, False, False,  True]])
++        assert_allclose(separability_matrix(nested), expected)
++    
++    def test_nested_with_non_separable_model(self):
++        """
++        Test nested compound model containing non-separable model.
++        """
++        # Rotation2D is non-separable
++        cm = models.Rotation2D(45) & models.Linear1D(5)
++        nested = models.Shift(1) & cm
++        
++        expected = np.array([[ True, False, False, False],
++                             [False,  True,  True, False],
++                             [False,  True,  True, False],
++                             [False, False, False,  True]])
++        assert_allclose(separability_matrix(nested), expected)
+2026-01-09 05:46:44,504 - INFO - Eval script for astropy__astropy-12907 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-12907/eval.sh; copying to container...
+2026-01-09 05:47:37,909 - INFO - Test runtime: 53.36 seconds
+2026-01-09 05:47:37,909 - INFO - Test output for astropy__astropy-12907 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-12907/test_output.txt
+2026-01-09 05:47:37,953 - INFO - Git diff after:
+diff --git a/astropy/modeling/separable.py b/astropy/modeling/separable.py
+index a308e2729..45bea3608 100644
+--- a/astropy/modeling/separable.py
++++ b/astropy/modeling/separable.py
+@@ -242,7 +242,7 @@ def _cstack(left, right):
+         cright = _coord_matrix(right, 'right', noutp)
+     else:
+         cright = np.zeros((noutp, right.shape[1]))
+-        cright[-right.shape[0]:, -right.shape[1]:] = 1
++        cright[-right.shape[0]:, -right.shape[1]:] = right
+ 
+     return np.hstack([cleft, cright])
+2026-01-09 05:47:37,953 - INFO - Git diff changed after running eval script
+2026-01-09 05:47:37,953 - INFO - Grading answer for astropy__astropy-12907...
+2026-01-09 05:47:37,955 - INFO - report: {'astropy__astropy-12907': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['astropy/modeling/tests/test_separable.py::test_separable[compound_model6-result6]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model9-result9]'], 'failure': []}, 'PASS_TO_PASS': {'success': ['astropy/modeling/tests/test_separable.py::test_coord_matrix', 'astropy/modeling/tests/test_separable.py::test_cdot', 'astropy/modeling/tests/test_separable.py::test_cstack', 'astropy/modeling/tests/test_separable.py::test_arith_oper', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model0-result0]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model1-result1]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model2-result2]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model3-result3]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model4-result4]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model5-result5]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model7-result7]', 'astropy/modeling/tests/test_separable.py::test_separable[compound_model8-result8]', 'astropy/modeling/tests/test_separable.py::test_custom_model_separable'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for astropy__astropy-12907: resolved: True
+2026-01-09 05:47:37,955 - INFO - Attempting to stop container sweb.eval.astropy__astropy-12907.moracode-run-007...
+2026-01-09 05:47:53,091 - INFO - Attempting to remove container sweb.eval.astropy__astropy-12907.moracode-run-007...
+2026-01-09 05:47:53,143 - INFO - Container sweb.eval.astropy__astropy-12907.moracode-run-007 removed.

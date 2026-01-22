@@ -1,0 +1,5 @@
+{"ts": "2026-01-08T02:15:30.379351+00:00", "approval_id": "bba0802e-aa6c-44ec-a3e0-d2cc2ae0ba2b", "type": 1, "title": "Modify std.py", "description": "+1 -1 lines"}
+{"ts": "2026-01-08T02:16:12.425609+00:00", "approval_id": "d743e5f8-eec3-4a0a-bb89-41904fc55424", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:16:39.429211+00:00", "approval_id": "aa20e7cc-5041-4e6b-9472-8e993ede4c52", "type": 0, "title": "Create test_domain_std_glossary_case.py", "description": "Create: 77 lines"}
+{"ts": "2026-01-08T02:16:48.796991+00:00", "approval_id": "746635f4-d6b2-4bf1-be31-fc357878e9f0", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:16:56.179509+00:00", "approval_id": "c221bc05-2490-4446-b41b-28b99572fec4", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}

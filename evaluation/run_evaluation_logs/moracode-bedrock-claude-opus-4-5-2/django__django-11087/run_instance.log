@@ -1,0 +1,170 @@
+2026-01-09 05:50:26,670 - INFO - Creating container for django__django-11087...
+2026-01-09 05:50:26,736 - INFO - Container for django__django-11087 created: 68e9477f1f37454699921d5315d4209394e5e514dd396efe23f5782430aaba26
+2026-01-09 05:50:26,844 - INFO - Container for django__django-11087 started: 68e9477f1f37454699921d5315d4209394e5e514dd396efe23f5782430aaba26
+2026-01-09 05:50:26,844 - INFO - Intermediate patch for django__django-11087 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11087/patch.diff, now applying to container...
+2026-01-09 05:50:26,963 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/deletion.py...
+Checking patch tests/delete/models.py...
+Checking patch tests/delete/tests.py...
+Applied patch django/db/models/deletion.py cleanly.
+Applied patch tests/delete/models.py cleanly.
+Applied patch tests/delete/tests.py cleanly.
+
+2026-01-09 05:50:33,210 - INFO - Git diff before:
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index 3a462f1c4c..66573c0ab8 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -234,7 +234,23 @@ class Collector:
+         """
+         return related.related_model._base_manager.using(self.using).filter(
+             **{"%s__in" % related.field.name: objs}
+-        )
++        ).only(*self._get_pk_and_parent_fields(related.related_model, related.field))
++
++    def _get_pk_and_parent_fields(self, model, from_field=None):
++        """
++        Return a list of field names needed for deletion: the primary key,
++        any parent pointer fields for multi-table inheritance, and the
++        foreign key field that points to the parent being deleted.
++        """
++        fields = [model._meta.pk.name]
++        for parent in model._meta.concrete_model._meta.parents.values():
++            if parent and parent.name not in fields:
++                fields.append(parent.name)
++        # Include the foreign key field that points to the parent being deleted.
++        # This is needed for signals and other operations that may need to access it.
++        if from_field and from_field.name not in fields:
++            fields.append(from_field.name)
++        return fields
+ 
+     def instances_with_model(self):
+         for model, instances in self.data.items():
+diff --git a/tests/delete/models.py b/tests/delete/models.py
+index 2fc5ebe217..3d10e8e4a0 100644
+--- a/tests/delete/models.py
++++ b/tests/delete/models.py
+@@ -126,3 +126,14 @@ class Base(models.Model):
+ 
+ class RelToBase(models.Model):
+     base = models.ForeignKey(Base, models.DO_NOTHING)
++
++
++# Models for testing that delete() only fetches pk and parent pointer fields.
++class Origin(models.Model):
++    name = models.CharField(max_length=100)
++
++
++class Referrer(models.Model):
++    origin = models.ForeignKey(Origin, models.CASCADE)
++    # Extra fields that should not be fetched during delete.
++    large_field = models.TextField()
+diff --git a/tests/delete/tests.py b/tests/delete/tests.py
+index ed47d0667d..d80b7866fa 100644
+--- a/tests/delete/tests.py
++++ b/tests/delete/tests.py
+@@ -7,7 +7,8 @@ from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
+ 
+ from .models import (
+     MR, A, Avatar, Base, Child, HiddenUser, HiddenUserProfile, M, M2MFrom,
+-    M2MTo, MRNull, Parent, R, RChild, S, T, User, create_a, get_default_r,
++    M2MTo, MRNull, Origin, Parent, R, RChild, Referrer, S, T, User, create_a,
++    get_default_r,
+ )
+ 
+ 
+@@ -531,3 +532,54 @@ class FastDeleteTests(TestCase):
+                 User.objects.filter(avatar__desc='missing').delete(),
+                 (0, {'delete.User': 0})
+             )
++
++
++class DeleteOnlyPKFieldsTests(TestCase):
++    """
++    Tests for the optimization that delete() only fetches required fields
++    (primary key and parent pointer fields) instead of all fields.
++    This fixes issues with UnicodeDecodeError when deleting objects with
++    corrupted data in non-essential fields.
++    """
++
++    def test_delete_only_fetches_pk(self):
++        """
++        When deleting with CASCADE, related objects should only have their
++        pk field fetched, not all fields.
++        """
++        origin = Origin.objects.create(name='test')
++        Referrer.objects.create(origin=origin, large_field='x' * 1000)
++        # Add a signal to prevent fast delete so we can check the query.
++        calls = []
++
++        def log_delete(sender, **kwargs):
++            calls.append(kwargs['instance'])
++        models.signals.pre_delete.connect(log_delete, sender=Referrer)
++        try:
++            # 1. SELECT referrer.id, referrer.origin_id (only pk and fk)
++            # 2. DELETE FROM referrer
++            # 3. DELETE FROM origin
++            # The key is query 1 only fetches id and origin_id, not large_field
++            origin.delete()
++            self.assertEqual(len(calls), 1)
++            # The instance should be a deferred model instance that doesn't
++            # have the large_field loaded.
++            referrer = calls[0]
++            self.assertIn('large_field', referrer.get_deferred_fields())
++        finally:
++            models.signals.pre_delete.disconnect(log_delete, sender=Referrer)
++
++    def test_collector_get_pk_and_parent_fields(self):
++        """
++        _get_pk_and_parent_fields should return pk and parent pointer fields.
++        """
++        collector = Collector(using='default')
++        # For a simple model, only pk should be returned.
++        fields = collector._get_pk_and_parent_fields(Referrer)
++        self.assertEqual(fields, ['id'])
++        # For a child model with multi-table inheritance, the pk IS the
++        # parent pointer field (r_ptr), so it should only appear once.
++        fields = collector._get_pk_and_parent_fields(RChild)
++        self.assertIn('r_ptr', fields)
++        # r_ptr should only appear once (it's both the pk and parent ptr)
++        self.assertEqual(fields.count('r_ptr'), 1)
+2026-01-09 05:50:33,210 - INFO - Eval script for django__django-11087 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11087/eval.sh; copying to container...
+2026-01-09 05:50:46,261 - INFO - Test runtime: 13.01 seconds
+2026-01-09 05:50:46,261 - INFO - Test output for django__django-11087 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11087/test_output.txt
+2026-01-09 05:50:46,309 - INFO - Git diff after:
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index 3a462f1c4c..66573c0ab8 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -234,7 +234,23 @@ class Collector:
+         """
+         return related.related_model._base_manager.using(self.using).filter(
+             **{"%s__in" % related.field.name: objs}
+-        )
++        ).only(*self._get_pk_and_parent_fields(related.related_model, related.field))
++
++    def _get_pk_and_parent_fields(self, model, from_field=None):
++        """
++        Return a list of field names needed for deletion: the primary key,
++        any parent pointer fields for multi-table inheritance, and the
++        foreign key field that points to the parent being deleted.
++        """
++        fields = [model._meta.pk.name]
++        for parent in model._meta.concrete_model._meta.parents.values():
++            if parent and parent.name not in fields:
++                fields.append(parent.name)
++        # Include the foreign key field that points to the parent being deleted.
++        # This is needed for signals and other operations that may need to access it.
++        if from_field and from_field.name not in fields:
++            fields.append(from_field.name)
++        return fields
+ 
+     def instances_with_model(self):
+         for model, instances in self.data.items():
+2026-01-09 05:50:46,309 - INFO - Git diff changed after running eval script
+2026-01-09 05:50:46,309 - INFO - Grading answer for django__django-11087...
+2026-01-09 05:50:46,310 - INFO - report: {'django__django-11087': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_only_referenced_fields_selected (delete.tests.DeletionTests)']}, 'PASS_TO_PASS': {'success': ['test_fast_delete_empty_no_update_can_self_select (delete.tests.FastDeleteTests)', 'test_fast_delete_fk (delete.tests.FastDeleteTests)', 'test_fast_delete_inheritance (delete.tests.FastDeleteTests)', 'test_fast_delete_instance_set_pk_none (delete.tests.FastDeleteTests)', 'test_fast_delete_joined_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_large_batch (delete.tests.FastDeleteTests)', 'test_fast_delete_m2m (delete.tests.FastDeleteTests)', 'test_fast_delete_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_revm2m (delete.tests.FastDeleteTests)', 'test_auto (delete.tests.OnDeleteTests)', 'test_auto_nullable (delete.tests.OnDeleteTests)', 'test_cascade (delete.tests.OnDeleteTests)', 'test_cascade_from_child (delete.tests.OnDeleteTests)', 'test_cascade_from_parent (delete.tests.OnDeleteTests)', 'test_cascade_nullable (delete.tests.OnDeleteTests)', 'test_do_nothing (delete.tests.OnDeleteTests)', 'test_do_nothing_qscount (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_down (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_up (delete.tests.OnDeleteTests)', 'test_o2o_setnull (delete.tests.OnDeleteTests)', 'test_protect (delete.tests.OnDeleteTests)', 'test_setdefault (delete.tests.OnDeleteTests)', 'test_setdefault_none (delete.tests.OnDeleteTests)', 'test_setnull (delete.tests.OnDeleteTests)', 'test_setnull_from_child (delete.tests.OnDeleteTests)', 'test_setnull_from_parent (delete.tests.OnDeleteTests)', 'test_setvalue (delete.tests.OnDeleteTests)', 'test_bulk (delete.tests.DeletionTests)', 'test_can_defer_constraint_checks (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents_relationships (delete.tests.DeletionTests)', 'test_deletion_order (delete.tests.DeletionTests)', 'test_hidden_related (delete.tests.DeletionTests)', 'test_instance_update (delete.tests.DeletionTests)', 'test_large_delete (delete.tests.DeletionTests)', 'test_large_delete_related (delete.tests.DeletionTests)', 'test_m2m (delete.tests.DeletionTests)', 'test_model_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_proxied_model_duplicate_queries (delete.tests.DeletionTests)', 'test_queryset_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_relational_post_delete_signals_happen_before_parent_object (delete.tests.DeletionTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11087: resolved: False
+2026-01-09 05:50:46,310 - INFO - Attempting to stop container sweb.eval.django__django-11087.moracode-run-007...
+2026-01-09 05:51:01,455 - INFO - Attempting to remove container sweb.eval.django__django-11087.moracode-run-007...
+2026-01-09 05:51:01,515 - INFO - Container sweb.eval.django__django-11087.moracode-run-007 removed.

@@ -1,0 +1,76 @@
+diff --git a/django/db/models/functions/math.py b/django/db/models/functions/math.py
+index 304e112225..15915f4b7c 100644
+--- a/django/db/models/functions/math.py
++++ b/django/db/models/functions/math.py
+@@ -154,6 +154,9 @@ class Random(NumericOutputFieldMixin, Func):
+     def as_sqlite(self, compiler, connection, **extra_context):
+         return super().as_sql(compiler, connection, function='RAND', **extra_context)
+ 
++    def get_group_by_cols(self, alias=None):
++        return []
++
+ 
+ class Round(Transform):
+     function = 'ROUND'
+diff --git a/tests/ordering/tests.py b/tests/ordering/tests.py
+index fe319b3859..4b00b2ab3d 100644
+--- a/tests/ordering/tests.py
++++ b/tests/ordering/tests.py
+@@ -484,3 +484,57 @@ class OrderingTests(TestCase):
+         ca4 = ChildArticle.objects.create(headline='h1', pub_date=datetime(2005, 7, 28))
+         articles = ChildArticle.objects.order_by('article_ptr')
+         self.assertSequenceEqual(articles, [ca4, ca2, ca1, ca3])
++
++
++class OrderByRandomWithAggregationTests(TestCase):
++    """
++    Tests for order_by('?') with aggregation.
++    Regression test for the issue where random ordering unexpectedly breaks
++    queryset aggregation by adding RANDOM() to the GROUP BY clause.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.author = Author.objects.create(name='Author')
++        for i in range(3):
++            Article.objects.create(
++                headline='Article %s' % i,
++                pub_date=datetime(2005, 7, 26),
++                author=cls.author,
++            )
++
++    def test_order_by_random_with_count_aggregation(self):
++        """
++        order_by('?') should not break COUNT aggregation by adding RANDOM()
++        to the GROUP BY clause.
++        """
++        from django.db.models import Count
++        # Without the fix, this would return 3 results (one for each article)
++        # instead of 1 (the author with 3 articles) because RANDOM() would
++        # be added to GROUP BY, breaking the aggregation.
++        qs = Author.objects.annotate(
++            article_count=Count('article')
++        ).order_by('?').values('id', 'article_count')
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0]['article_count'], 3)
++
++    def test_order_by_random_with_aggregation_query_structure(self):
++        """
++        Verify that RANDOM() is not present in the GROUP BY clause.
++        """
++        from django.db.models import Count
++        qs = Author.objects.annotate(
++            article_count=Count('article')
++        ).order_by('?').values('id', 'article_count')
++        sql = str(qs.query).upper()
++        # Check that RANDOM/RAND is in ORDER BY but not in GROUP BY
++        group_by_pos = sql.find('GROUP BY')
++        order_by_pos = sql.find('ORDER BY')
++        if group_by_pos != -1 and order_by_pos != -1:
++            group_by_clause = sql[group_by_pos:order_by_pos]
++            # RANDOM() or RAND() should not be in the GROUP BY clause
++            self.assertNotIn('RANDOM', group_by_clause)
++            self.assertNotIn('RAND', group_by_clause)
++
++

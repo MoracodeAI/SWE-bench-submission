@@ -1,0 +1,30 @@
+Please solve this issue:
+
+Use Python stdlib html.escape() to in django.utils.html.escape()
+Description
+	
+The function django.utils.html.escape() partially duplicates the Python stdlib function html.escape(). We can replace this duplication with wider community developed version.
+html.escape() has been available since Python 3.2:
+​https://docs.python.org/3/library/html.html#html.escape
+This function is also faster than Django's. As Python bug ​https://bugs.python.org/issue18020 concludes, using .replace() can be faster than .translate(). This function gets called numerous times when rendering templates. After making the change locally, I saw the following improvement:
+master:
+$$ python -m timeit -s 'from django.utils.html import escape' 'escape(copyright)'
+50000 loops, best of 5: 4.03 usec per loop
+branch:
+$$ python -m timeit -s 'from django.utils.html import escape' 'escape(copyright)'
+100000 loops, best of 5: 2.45 usec per loop
+One small concern, html.escape() converts ' to &#x27 rather than &#39. These values are functionally equivalent HTML, but I'll mention it as a backwards incompatible change as the literal text has changed
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

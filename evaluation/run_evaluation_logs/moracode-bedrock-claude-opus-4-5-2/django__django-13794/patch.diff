@@ -1,0 +1,76 @@
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 1c844580c6..bc0190d4f6 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -11,6 +11,7 @@ from urllib.parse import quote
+ from django.utils import formats
+ from django.utils.dateformat import format, time_format
+ from django.utils.encoding import iri_to_uri
++from django.utils.functional import Promise
+ from django.utils.html import (
+     avoid_wrapping, conditional_escape, escape, escapejs,
+     json_script as _json_script, linebreaks, strip_tags, urlize as _urlize,
+@@ -680,6 +681,14 @@ def add(value, arg):
+         try:
+             return value + arg
+         except Exception:
++            # Concatenation with lazy strings fails because the proxy
++            # doesn't implement __radd__ for str. Force evaluation and
++            # retry if either argument is a lazy string (Promise).
++            if isinstance(value, Promise) or isinstance(arg, Promise):
++                try:
++                    return str(value) + str(arg)
++                except Exception:
++                    pass
+             return ''
+ 
+ 
+diff --git a/tests/template_tests/filter_tests/test_add.py b/tests/template_tests/filter_tests/test_add.py
+index 0fcc661f4a..c2bcda8f57 100644
+--- a/tests/template_tests/filter_tests/test_add.py
++++ b/tests/template_tests/filter_tests/test_add.py
+@@ -2,6 +2,8 @@ from datetime import date, timedelta
+ 
+ from django.template.defaultfilters import add
+ from django.test import SimpleTestCase
++from django.utils.functional import lazystr
++from django.utils.translation import gettext_lazy
+ 
+ from ..utils import setup
+ 
+@@ -51,3 +53,35 @@ class FunctionTests(SimpleTestCase):
+ 
+     def test_add(self):
+         self.assertEqual(add('1', '2'), 3)
++
++class LazyStringTests(SimpleTestCase):
++    """
++    Tests for concatenating strings with lazy strings (#33397).
++    """
++
++    def test_add_lazy_string_with_string(self):
++        """Test adding a lazy string to a regular string."""
++        result = add('hello ', lazystr('world'))
++        self.assertEqual(result, 'hello world')
++
++    def test_add_string_with_lazy_string(self):
++        """Test adding a regular string to a lazy string."""
++        result = add(lazystr('hello '), 'world')
++        self.assertEqual(result, 'hello world')
++
++    def test_add_lazy_strings(self):
++        """Test adding two lazy strings."""
++        result = add(lazystr('hello '), lazystr('world'))
++        self.assertEqual(result, 'hello world')
++
++    def test_add_gettext_lazy_with_string(self):
++        """Test adding a gettext_lazy string to a regular string."""
++        lazy_str = gettext_lazy('hello')
++        result = add(lazy_str, ' world')
++        self.assertEqual(result, 'hello world')
++
++    def test_add_string_with_gettext_lazy(self):
++        """Test adding a regular string to a gettext_lazy string."""
++        lazy_str = gettext_lazy('world')
++        result = add('hello ', lazy_str)
++        self.assertEqual(result, 'hello world')

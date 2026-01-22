@@ -1,0 +1,58 @@
+diff --git a/django/contrib/auth/forms.py b/django/contrib/auth/forms.py
+index b3cfc6723c..523830e8ee 100644
+--- a/django/contrib/auth/forms.py
++++ b/django/contrib/auth/forms.py
+@@ -163,7 +163,9 @@ class UserChangeForm(forms.ModelForm):
+         super().__init__(*args, **kwargs)
+         password = self.fields.get("password")
+         if password:
+-            password.help_text = password.help_text.format("../password/")
++            password.help_text = password.help_text.format(
++                f"../../{self.instance.pk}/password/"
++            )
+         user_permissions = self.fields.get("user_permissions")
+         if user_permissions:
+             user_permissions.queryset = user_permissions.queryset.select_related(
+diff --git a/tests/auth_tests/test_forms.py b/tests/auth_tests/test_forms.py
+index 3bacd7a9fb..884734138a 100644
+--- a/tests/auth_tests/test_forms.py
++++ b/tests/auth_tests/test_forms.py
+@@ -1212,6 +1212,38 @@ class ReadOnlyPasswordHashTest(SimpleTestCase):
+         self.assertEqual(bound_field.label_tag(), "<label>Hash field:</label>")
+ 
+ 
++class UserChangeFormPasswordHelpTextTest(TestDataMixin, TestCase):
++    """
++    Tests for the password help_text URL in UserChangeForm.
++
++    Regression test for the issue where accessing UserAdmin via to_field
++    (e.g., UUID) leads to a broken password reset link (404).
++    """
++
++    def test_password_help_text_uses_instance_pk(self):
++        """
++        The password help_text URL should use the instance's pk to construct
++        an absolute path that works regardless of how the user is accessed
++        (e.g., via pk or via to_field like UUID).
++        """
++        user = User.objects.get(username="testclient")
++        form = UserChangeForm(instance=user)
++        expected_url = f"../../{user.pk}/password/"
++        self.assertIn(expected_url, form.fields["password"].help_text)
++
++    def test_password_help_text_link_format(self):
++        """
++        The password help_text should contain a properly formatted link.
++        """
++        user = User.objects.get(username="testclient")
++        form = UserChangeForm(instance=user)
++        # Check the full anchor tag format
++        self.assertIn(
++            f'<a href="../../{user.pk}/password/">this form</a>',
++            form.fields["password"].help_text,
++        )
++
++
+ class AdminPasswordChangeFormTest(TestDataMixin, TestCase):
+     @mock.patch("django.contrib.auth.password_validation.password_changed")
+     def test_success(self, password_changed):

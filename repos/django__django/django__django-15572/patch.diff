@@ -1,0 +1,69 @@
+diff --git a/django/template/autoreload.py b/django/template/autoreload.py
+index 84c8554165..f3fd704031 100644
+--- a/django/template/autoreload.py
++++ b/django/template/autoreload.py
+@@ -17,7 +17,7 @@ def get_template_directories():
+         if not isinstance(backend, DjangoTemplates):
+             continue
+ 
+-        items.update(cwd / to_path(dir) for dir in backend.engine.dirs)
++        items.update(cwd / to_path(dir) for dir in backend.engine.dirs if dir)
+ 
+         for loader in backend.engine.template_loaders:
+             if not hasattr(loader, "get_dirs"):
+@@ -25,7 +25,7 @@ def get_template_directories():
+             items.update(
+                 cwd / to_path(directory)
+                 for directory in loader.get_dirs()
+-                if not is_django_path(directory)
++                if directory and not is_django_path(directory)
+             )
+     return items
+ 
+diff --git a/tests/template_tests/test_autoreloader.py b/tests/template_tests/test_autoreloader.py
+index cc2c3f58a5..5cb019167a 100644
+--- a/tests/template_tests/test_autoreloader.py
++++ b/tests/template_tests/test_autoreloader.py
+@@ -129,3 +129,42 @@ class Jinja2TemplateReloadTests(SimpleTestCase):
+     def test_reset_all_loaders(self, mock_reset):
+         autoreload.reset_loaders()
+         self.assertEqual(mock_reset.call_count, 0)
++
++
++class EmptyStringDirsTests(SimpleTestCase):
++    """Tests for handling empty strings in TEMPLATES DIRS."""
++
++    @override_settings(
++        INSTALLED_APPS=[],
++        TEMPLATES=[
++            {
++                "BACKEND": "django.template.backends.django.DjangoTemplates",
++                "DIRS": [""],
++            }
++        ],
++    )
++    def test_empty_string_in_dirs_is_ignored(self):
++        """
++        Empty strings in TEMPLATES DIRS should be ignored to prevent the
++        current working directory from being watched, which would break
++        autoreload.
++        """
++        self.assertSetEqual(autoreload.get_template_directories(), set())
++
++    @override_settings(
++        INSTALLED_APPS=[],
++        TEMPLATES=[
++            {
++                "BACKEND": "django.template.backends.django.DjangoTemplates",
++                "DIRS": ["", ROOT / "templates"],
++            }
++        ],
++    )
++    def test_empty_string_with_valid_dir_is_filtered(self):
++        """
++        Empty strings should be filtered out while valid directories are kept.
++        """
++        self.assertSetEqual(
++            autoreload.get_template_directories(),
++            {ROOT / "templates"},
++        )

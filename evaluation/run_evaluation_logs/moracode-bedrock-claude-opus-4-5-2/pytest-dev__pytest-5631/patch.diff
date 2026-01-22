@@ -1,0 +1,91 @@
+diff --git a/src/_pytest/compat.py b/src/_pytest/compat.py
+index d238061b4..1440cdebc 100644
+--- a/src/_pytest/compat.py
++++ b/src/_pytest/compat.py
+@@ -68,7 +68,11 @@ def num_mock_patch_args(function):
+     if any(mock_modules):
+         sentinels = [m.DEFAULT for m in mock_modules if m is not None]
+         return len(
+-            [p for p in patchings if not p.attribute_name and p.new in sentinels]
++            [
++                p
++                for p in patchings
++                if not p.attribute_name and any(p.new is s for s in sentinels)
++            ]
+         )
+     return len(patchings)
+ 
+diff --git a/testing/test_compat.py b/testing/test_compat.py
+index 9e7d05c5d..94446f966 100644
+--- a/testing/test_compat.py
++++ b/testing/test_compat.py
+@@ -147,3 +147,69 @@ def test_safe_isclass():
+             assert False, "Should be ignored"
+ 
+     assert safe_isclass(CrappyClass()) is False
++
++
++class TestNumMockPatchArgs:
++    """Test for num_mock_patch_args with objects that have ambiguous truthiness.
++
++    This tests the fix for issue where using @patch with new=np.array(...)
++    caused a ValueError during collection because 'p.new in sentinels' would
++    return an array of booleans instead of a single boolean.
++    """
++
++    def test_patch_with_array_like_new_value(self, testdir):
++        """Test that @patch with new=array-like value doesn't cause collection error.
++
++        This is a regression test for the issue where using @patch with a
++        numpy array (or any object with ambiguous truth value) as the 'new'
++        parameter would cause a ValueError during test collection.
++        """
++        testdir.makepyfile(
++            """
++            from unittest.mock import patch
++
++            class ArrayLike:
++                '''Object with ambiguous truth value like numpy arrays.'''
++                def __init__(self, values):
++                    self.values = values
++
++                def __eq__(self, other):
++                    '''Return list of booleans, simulating numpy array behavior.'''
++                    if isinstance(other, ArrayLike):
++                        return [a == b for a, b in zip(self.values, other.values)]
++                    return [v == other for v in self.values]
++
++                def __bool__(self):
++                    raise ValueError(
++                        "The truth value of an array with more than one element "
++                        "is ambiguous. Use a.any() or a.all()"
++                    )
++
++            MY_ARRAY = ArrayLike([-5.5, 3.0])
++            target_value = 'original'
++
++            @patch(__name__ + '.target_value', new=MY_ARRAY)
++            def test_array_patch():
++                assert target_value.values == [-5.5, 3.0]
++            """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_patch_with_numpy_array(self, testdir):
++        """Test that @patch with new=np.array(...) works correctly."""
++        pytest.importorskip("numpy")
++        testdir.makepyfile(
++            """
++            from unittest.mock import patch
++            import numpy as np
++
++            target_value = 'original'
++
++            @patch(__name__ + '.target_value', new=np.array([-5.5, 3.0]))
++            def test_numpy_array_patch():
++                assert list(target_value) == [-5.5, 3.0]
++            """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*1 passed*"])

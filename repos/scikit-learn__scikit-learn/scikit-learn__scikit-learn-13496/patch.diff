@@ -1,0 +1,152 @@
+diff --git a/sklearn/ensemble/iforest.py b/sklearn/ensemble/iforest.py
+index 8a1bd36259..9309ab82db 100644
+--- a/sklearn/ensemble/iforest.py
++++ b/sklearn/ensemble/iforest.py
+@@ -120,6 +120,11 @@ class IsolationForest(BaseBagging, OutlierMixin):
+     verbose : int, optional (default=0)
+         Controls the verbosity of the tree building process.
+ 
++    warm_start : bool, optional (default=False)
++        When set to ``True``, reuse the solution of the previous call to fit
++        and add more estimators to the ensemble, otherwise, just fit a whole
++        new forest. See :term:`the Glossary <warm_start>`.
++
+ 
+     Attributes
+     ----------
+@@ -173,7 +178,8 @@ class IsolationForest(BaseBagging, OutlierMixin):
+                  n_jobs=None,
+                  behaviour='old',
+                  random_state=None,
+-                 verbose=0):
++                 verbose=0,
++                 warm_start=False):
+         super().__init__(
+             base_estimator=ExtraTreeRegressor(
+                 max_features=1,
+@@ -185,6 +191,7 @@ class IsolationForest(BaseBagging, OutlierMixin):
+             n_estimators=n_estimators,
+             max_samples=max_samples,
+             max_features=max_features,
++            warm_start=warm_start,
+             n_jobs=n_jobs,
+             random_state=random_state,
+             verbose=verbose)
+diff --git a/sklearn/ensemble/tests/test_iforest.py b/sklearn/ensemble/tests/test_iforest.py
+index 67ba2d7f93..0dfa31d393 100644
+--- a/sklearn/ensemble/tests/test_iforest.py
++++ b/sklearn/ensemble/tests/test_iforest.py
+@@ -359,3 +359,113 @@ def test_iforest_chunks_works2(
+ ):
+     test_iforest_works(contamination)
+     assert mocked_get_chunk.call_count == n_predict_calls
++
++
++class TestIsolationForestWarmStart:
++    """Test class for IsolationForest warm_start functionality."""
++
++    @pytest.mark.filterwarnings('ignore:default contamination')
++    @pytest.mark.filterwarnings('ignore:behaviour="old"')
++    def test_warm_start(self):
++        """Test that warm_start incrementally adds estimators."""
++        X = iris.data
++        random_state = 42
++
++        # Train with warm_start=True and incrementally add estimators
++        clf_warm = IsolationForest(
++            n_estimators=5,
++            random_state=random_state,
++            warm_start=True
++        )
++        clf_warm.fit(X)
++        assert_equal(len(clf_warm.estimators_), 5)
++
++        # Increase n_estimators and fit again
++        clf_warm.set_params(n_estimators=10)
++        clf_warm.fit(X)
++        assert_equal(len(clf_warm.estimators_), 10)
++
++        # Train without warm_start to compare
++        clf_no_warm = IsolationForest(
++            n_estimators=10,
++            random_state=random_state,
++            warm_start=False
++        )
++        clf_no_warm.fit(X)
++
++        # Random state seeds should be the same, so results should match
++        assert_equal(
++            set([tree.random_state for tree in clf_warm.estimators_]),
++            set([tree.random_state for tree in clf_no_warm.estimators_])
++        )
++
++    @pytest.mark.filterwarnings('ignore:default contamination')
++    @pytest.mark.filterwarnings('ignore:behaviour="old"')
++    def test_warm_start_smaller_n_estimators(self):
++        """Test that warm_start with smaller n_estimators raises error."""
++        X = iris.data
++
++        clf = IsolationForest(
++            n_estimators=5,
++            warm_start=True
++        )
++        clf.fit(X)
++        clf.set_params(n_estimators=4)
++        assert_raises(ValueError, clf.fit, X)
++
++    @pytest.mark.filterwarnings('ignore:default contamination')
++    @pytest.mark.filterwarnings('ignore:behaviour="old"')
++    def test_warm_start_equal_n_estimators(self):
++        """Test that warm_start with equal n_estimators warns and does nothing."""
++        X = iris.data
++
++        clf = IsolationForest(
++            n_estimators=5,
++            warm_start=True,
++            random_state=42
++        )
++        clf.fit(X)
++
++        # Store original estimators
++        original_estimators = clf.estimators_[:]
++
++        # Fit again with same n_estimators should warn and do nothing
++        assert_warns_message(
++            UserWarning,
++            "Warm-start fitting without increasing n_estimators does not",
++            clf.fit,
++            X
++        )
++
++        # Estimators should be the same
++        assert_equal(clf.estimators_, original_estimators)
++
++    @pytest.mark.filterwarnings('ignore:default contamination')
++    @pytest.mark.filterwarnings('ignore:behaviour="old"')
++    def test_warm_start_clear(self):
++        """Test that warm_start=False clears state properly."""
++        X = iris.data
++
++        # Train with warm_start and then disable it
++        clf = IsolationForest(
++            n_estimators=5,
++            warm_start=True,
++            random_state=1
++        )
++        clf.fit(X)
++        clf.set_params(warm_start=False, random_state=2)
++        clf.fit(X)
++
++        # Compare with fresh fit using random_state=2
++        clf_fresh = IsolationForest(
++            n_estimators=5,
++            warm_start=False,
++            random_state=2
++        )
++        clf_fresh.fit(X)
++
++        # Results should be the same after clearing
++        assert_array_almost_equal(
++            clf.decision_function(X),
++            clf_fresh.decision_function(X)
++        )

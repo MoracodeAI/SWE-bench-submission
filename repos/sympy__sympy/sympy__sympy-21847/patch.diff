@@ -1,0 +1,90 @@
+diff --git a/sympy/polys/monomials.py b/sympy/polys/monomials.py
+index 0e84403307..d2cd3451e5 100644
+--- a/sympy/polys/monomials.py
++++ b/sympy/polys/monomials.py
+@@ -127,7 +127,7 @@ def itermonomials(variables, max_degrees, min_degrees=None):
+                 for variable in item:
+                     if variable != 1:
+                         powers[variable] += 1
+-                if max(powers.values()) >= min_degree:
++                if sum(powers.values()) >= min_degree:
+                     monomials_list_comm.append(Mul(*item))
+             yield from set(monomials_list_comm)
+         else:
+@@ -139,7 +139,7 @@ def itermonomials(variables, max_degrees, min_degrees=None):
+                 for variable in item:
+                     if variable != 1:
+                         powers[variable] += 1
+-                if max(powers.values()) >= min_degree:
++                if sum(powers.values()) >= min_degree:
+                     monomials_list_non_comm.append(Mul(*item))
+             yield from set(monomials_list_non_comm)
+     else:
+diff --git a/sympy/polys/tests/test_monomials.py b/sympy/polys/tests/test_monomials.py
+index 482cbee30d..179ca634ea 100644
+--- a/sympy/polys/tests/test_monomials.py
++++ b/sympy/polys/tests/test_monomials.py
+@@ -252,3 +252,63 @@ def test_Monomial():
+     raises(ValueError, lambda: m**-1)
+     raises(TypeError, lambda: m.gcd(3))
+     raises(TypeError, lambda: m.lcm(3))
++
++
++def test_itermonomials_min_degrees():
++    """
++    Test itermonomials with min_degrees argument.
++
++    This tests the fix for the issue where itermonomials was returning
++    incorrect monomials when using the min_degrees argument with total degree.
++    The bug was using max(powers.values()) instead of sum(powers.values())
++    to check total degree.
++    """
++    # Test case from the issue: 3 variables, min_degrees=3, max_degrees=3
++    # Should return all monomials with total degree exactly 3
++    x1, x2, x3 = symbols('x1, x2, x3')
++    states = [x1, x2, x3]
++    max_degrees = 3
++    min_degrees = 3
++
++    monomials = set(itermonomials(states, max_degrees, min_degrees=min_degrees))
++
++    # All monomials should have total degree = 3
++    # Expected: x1^3, x2^3, x3^3, x1^2*x2, x1^2*x3, x2^2*x1, x2^2*x3,
++    #           x3^2*x1, x3^2*x2, x1*x2*x3
++    expected = {x1**3, x2**3, x3**3, x1**2*x2, x1**2*x3, x2**2*x1,
++                x2**2*x3, x3**2*x1, x3**2*x2, x1*x2*x3}
++    assert monomials == expected
++
++    # Test with max_degrees > min_degrees
++    # Should return monomials with total degree in range [min_degrees, max_degrees]
++    monomials = set(itermonomials([x, y], 3, min_degrees=2))
++
++    # Monomials with total degree 2: x^2, y^2, x*y
++    # Monomials with total degree 3: x^3, y^3, x^2*y, x*y^2
++    expected = {x**2, y**2, x*y, x**3, y**3, x**2*y, x*y**2}
++    assert monomials == expected
++
++    # Single variable case
++    monomials = set(itermonomials([x], 3, min_degrees=2))
++    expected = {x**2, x**3}
++    assert monomials == expected
++
++    # Two variables, exact degree
++    monomials = set(itermonomials([x, y], 2, min_degrees=2))
++    expected = {x**2, y**2, x*y}
++    assert monomials == expected
++
++    # Test with non-commutative variables
++    i, j = symbols('i j', commutative=False)
++    monomials = set(itermonomials([i, j], 2, min_degrees=2))
++
++    # Non-commutative: i*j and j*i are different
++    expected = {i**2, j**2, i*j, j*i}
++    assert monomials == expected
++
++    # Test with 3 non-commutative variables, total degree = 2
++    i, j, k = symbols('i j k', commutative=False)
++    monomials = set(itermonomials([i, j, k], 2, min_degrees=2))
++
++    expected = {i**2, j**2, k**2, i*j, j*i, i*k, k*i, j*k, k*j}
++    assert monomials == expected

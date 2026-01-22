@@ -1,0 +1,119 @@
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index b669a2c783..e9428a946a 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -234,7 +234,7 @@ def _print_ComplexInfinity(self, expr):
+ 
+     def _print_Mod(self, expr):
+         PREC = precedence(expr)
+-        return ('{} % {}'.format(*map(lambda x: self.parenthesize(x, PREC), expr.args)))
++        return '({} % {})'.format(*map(lambda x: self.parenthesize(x, PREC), expr.args))
+ 
+     def _print_Piecewise(self, expr):
+         result = []
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index cf18825eb1..ae07de0d80 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -29,7 +29,7 @@ def test_PythonCodePrinter():
+     assert not prntr.module_imports
+ 
+     assert prntr.doprint(x**y) == 'x**y'
+-    assert prntr.doprint(Mod(x, 2)) == 'x % 2'
++    assert prntr.doprint(Mod(x, 2)) == '(x % 2)'
+     assert prntr.doprint(And(x, y)) == 'x and y'
+     assert prntr.doprint(Or(x, y)) == 'x or y'
+     assert not prntr.module_imports
+@@ -221,7 +221,7 @@ def test_frac():
+     assert prntr.doprint(expr) == 'numpy.mod(x, 1)'
+ 
+     prntr = PythonCodePrinter()
+-    assert prntr.doprint(expr) == 'x % 1'
++    assert prntr.doprint(expr) == '(x % 1)'
+ 
+     prntr = MpmathPrinter()
+     assert prntr.doprint(expr) == 'mpmath.frac(x)'
+diff --git a/sympy/utilities/tests/test_lambdify.py b/sympy/utilities/tests/test_lambdify.py
+index e25986b4a0..e89ca6e968 100644
+--- a/sympy/utilities/tests/test_lambdify.py
++++ b/sympy/utilities/tests/test_lambdify.py
+@@ -1496,3 +1496,79 @@ def assertAllClose(self, result, *, abstol=1e-15, reltol=1e-15):
+             f = case.lambdify(cse=cse)
+             result = f(*case.num_args)
+             case.assertAllClose(result)
++
++
++class TestModLambdify:
++    """
++    Test class for Mod function lambdify bug fix.
++
++    This tests the issue where lambdifying expressions like `expr * Mod(a, b)`
++    would incorrectly move the multiplier into the first argument of Mod when
++    using `modules=[]`. For example, `-Mod(x, y)` was being converted to
++    `-x % y` instead of `-(x % y)`, which gives wrong results due to Python's
++    operator precedence.
++    """
++
++    def test_mod_negative(self):
++        """Test that -Mod(x, y) returns -(x % y), not (-x) % y"""
++        from sympy import Mod, lambdify, symbols
++
++        x, y = symbols('x y')
++        expr = -Mod(x, y)
++
++        # Test with modules=[] (the reported bug case)
++        f = lambdify([x, y], expr, modules=[])
++        # -Mod(3, 7) should be -(3 % 7) = -3, not (-3) % 7 = 4
++        assert f(3, 7) == -3
++
++        # Test with default modules
++        g = lambdify([x, y], expr)
++        assert g(3, 7) == -3
++
++    def test_mod_with_coefficient(self):
++        """Test that coefficient * Mod(x, y) works correctly"""
++        from sympy import Mod, lambdify, symbols
++
++        x, y = symbols('x y')
++
++        # Test with positive coefficient
++        expr = 2 * Mod(x, y)
++        f = lambdify([x, y], expr, modules=[])
++        # 2 * Mod(5, 3) = 2 * 2 = 4
++        assert f(5, 3) == 4
++
++        # Test with negative coefficient
++        expr = -2 * Mod(x, y)
++        f = lambdify([x, y], expr, modules=[])
++        # -2 * Mod(5, 3) = -2 * 2 = -4
++        assert f(5, 3) == -4
++
++    def test_mod_in_expression(self):
++        """Test Mod in more complex expressions"""
++        from sympy import Mod, lambdify, symbols
++
++        x, y, z = symbols('x y z')
++
++        # Test Mod in addition
++        expr = z + Mod(x, y)
++        f = lambdify([x, y, z], expr, modules=[])
++        # 10 + Mod(5, 3) = 10 + 2 = 12
++        assert f(5, 3, 10) == 12
++
++        # Test Mod in subtraction
++        expr = z - Mod(x, y)
++        f = lambdify([x, y, z], expr, modules=[])
++        # 10 - Mod(5, 3) = 10 - 2 = 8
++        assert f(5, 3, 10) == 8
++
++    def test_mod_simple(self):
++        """Test that simple Mod still works correctly"""
++        from sympy import Mod, lambdify, symbols
++
++        x, y = symbols('x y')
++        expr = Mod(x, y)
++
++        f = lambdify([x, y], expr, modules=[])
++        assert f(5, 3) == 2
++        assert f(7, 4) == 3
++        assert f(-5, 3) == 1  # Python convention: result has same sign as divisor

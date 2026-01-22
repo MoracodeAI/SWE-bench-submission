@@ -1,0 +1,138 @@
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 593048464b..2e7b3f0a0a 100644
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -11,7 +11,7 @@
+ from __future__ import division, print_function
+ 
+ from sympy.core import S, sympify
+-from sympy.core.compatibility import iterable
++from sympy.core.compatibility import iterable, zip_longest
+ from sympy.core.containers import Tuple
+ from sympy.simplify import nsimplify, simplify
+ from sympy.geometry.exceptions import GeometryError
+@@ -234,6 +234,48 @@ def ambient_dimension(self):
+         will be n"""
+         return len(self)
+ 
++    @staticmethod
++    def _normalize_dimension(*points, **kwargs):
++        """Pad shorter points with zeros to ensure all points have
++        the same dimension.
++
++        Parameters
++        ==========
++
++        points : sequence of Points
++
++        Returns
++        =======
++
++        tuple of Points with normalized dimensions
++
++        Examples
++        ========
++
++        >>> from sympy.geometry import Point
++        >>> a = Point(1, 2)
++        >>> b = Point(1, 2, 0)
++        >>> Point._normalize_dimension(a, b)
++        (Point3D(1, 2, 0), Point3D(1, 2, 0))
++
++        """
++        # find the largest dimension
++        maxdim = max(len(p) for p in points)
++        if kwargs.get('on_morph', 'ignore') == 'error':
++            for p in points:
++                if len(p) != maxdim:
++                    raise ValueError(
++                        'Dimension of %s is different from the others.' % p)
++        # pad with zeros
++        result = []
++        for p in points:
++            if len(p) < maxdim:
++                coords = tuple(p.args) + (S.Zero,) * (maxdim - len(p))
++                result.append(Point(coords))
++            else:
++                result.append(p)
++        return tuple(result)
++
+     def distance(self, p):
+         """The Euclidean distance from self to point p.
+ 
+@@ -266,8 +308,8 @@ def distance(self, p):
+         sqrt(x**2 + y**2)
+ 
+         """
+-        return sqrt(sum([(a - b)**2 for a, b in zip(
+-            self.args, p.args if isinstance(p, Point) else p)]))
++        s, p = Point._normalize_dimension(self, Point(p))
++        return sqrt(sum([(a - b)**2 for a, b in zip(s.args, p.args)]))
+ 
+     def taxicab_distance(self, p):
+         """The Taxicab Distance from self to point p.
+@@ -299,8 +341,8 @@ def taxicab_distance(self, p):
+         7
+ 
+         """
+-        p = Point(p)
+-        return sum(abs(a - b) for a, b in zip(self.args, p.args))
++        s, p = Point._normalize_dimension(self, Point(p))
++        return sum(abs(a - b) for a, b in zip(s.args, p.args))
+ 
+     def midpoint(self, p):
+         """The midpoint between self and point p.
+diff --git a/sympy/geometry/tests/test_point.py b/sympy/geometry/tests/test_point.py
+index c7b2d30f16..ae53ec876e 100644
+--- a/sympy/geometry/tests/test_point.py
++++ b/sympy/geometry/tests/test_point.py
+@@ -260,3 +260,49 @@ def test_concyclic_doctest_bug():
+     p3, p4 = Point(0, 1), Point(-1, 2)
+     assert Point.is_concyclic(p1, p2, p3)
+     assert not Point.is_concyclic(p1, p2, p3, p4)
++
++
++def test_distance_different_dimensions():
++    """Test distance calculation between points of different dimensions.
++
++    This tests the fix for the issue where the 3rd dimension was being
++    ignored when calculating distance between a 2D and 3D point.
++
++    >>> Point(2,0).distance(Point(1,0,2))
++    sqrt(5)
++
++    The issue was that sqrt((2-1)**2 + (0-0)**2) = 1 was being
++    computed instead of sqrt((2-1)**2 + (0-0)**2 + (0-2)**2) = sqrt(5).
++    """
++    # Test distance from 2D point to 3D point
++    p2d = Point(2, 0)
++    p3d = Point(1, 0, 2)
++    # (2-1)^2 + (0-0)^2 + (0-2)^2 = 1 + 0 + 4 = 5
++    assert p2d.distance(p3d) == sqrt(5)
++    # Distance should be symmetric
++    assert p3d.distance(p2d) == sqrt(5)
++
++    # Test distance from 3D point to 2D point
++    p3d = Point3D(1, 2, 3)
++    p2d = Point2D(1, 2)
++    # (1-1)^2 + (2-2)^2 + (3-0)^2 = 0 + 0 + 9 = 9
++    assert p3d.distance(p2d) == 3
++    assert p2d.distance(p3d) == 3
++
++    # Test taxicab distance from 2D point to 3D point
++    p2d = Point(2, 0)
++    p3d = Point(1, 0, 2)
++    # |2-1| + |0-0| + |0-2| = 1 + 0 + 2 = 3
++    assert p2d.taxicab_distance(p3d) == 3
++    # Should be symmetric
++    assert p3d.taxicab_distance(p2d) == 3
++
++    # Test the _normalize_dimension helper method
++    p2d = Point(1, 2)
++    p3d = Point(1, 2, 3)
++    # Normalizing should pad the 2D point with a zero
++    n2d, n3d = Point._normalize_dimension(p2d, p3d)
++    assert len(n2d) == 3
++    assert len(n3d) == 3
++    assert n2d == Point(1, 2, 0)
++    assert n3d == p3d

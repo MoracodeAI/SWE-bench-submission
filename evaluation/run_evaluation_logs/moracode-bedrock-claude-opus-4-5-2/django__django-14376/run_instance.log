@@ -1,0 +1,201 @@
+2026-01-09 06:03:34,198 - INFO - Creating container for django__django-14376...
+2026-01-09 06:03:34,252 - INFO - Container for django__django-14376 created: c47c43399b87c60d323474d874d42f3a8763b57eb171f7e1ee2aaba1d8c9d28b
+2026-01-09 06:03:34,381 - INFO - Container for django__django-14376 started: c47c43399b87c60d323474d874d42f3a8763b57eb171f7e1ee2aaba1d8c9d28b
+2026-01-09 06:03:34,382 - INFO - Intermediate patch for django__django-14376 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14376/patch.diff, now applying to container...
+2026-01-09 06:03:34,517 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:101: trailing whitespace.
+        get_connection_params() doesn't include 'database' or 'password' 
+Checking patch django/db/backends/mysql/base.py...
+Checking patch django/db/backends/mysql/client.py...
+Checking patch tests/backends/mysql/test_base.py...
+Checking patch tests/dbshell/test_mysql.py...
+Applied patch django/db/backends/mysql/base.py cleanly.
+Applied patch django/db/backends/mysql/client.py cleanly.
+Applied patch tests/backends/mysql/test_base.py cleanly.
+Applied patch tests/dbshell/test_mysql.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 06:03:42,593 - INFO - Git diff before:
+diff --git a/django/db/backends/mysql/base.py b/django/db/backends/mysql/base.py
+index 2c62182d31..8b28a60485 100644
+--- a/django/db/backends/mysql/base.py
++++ b/django/db/backends/mysql/base.py
+@@ -200,9 +200,9 @@ class DatabaseWrapper(BaseDatabaseWrapper):
+         if settings_dict['USER']:
+             kwargs['user'] = settings_dict['USER']
+         if settings_dict['NAME']:
+-            kwargs['db'] = settings_dict['NAME']
++            kwargs['database'] = settings_dict['NAME']
+         if settings_dict['PASSWORD']:
+-            kwargs['passwd'] = settings_dict['PASSWORD']
++            kwargs['password'] = settings_dict['PASSWORD']
+         if settings_dict['HOST'].startswith('/'):
+             kwargs['unix_socket'] = settings_dict['HOST']
+         elif settings_dict['HOST']:
+diff --git a/django/db/backends/mysql/client.py b/django/db/backends/mysql/client.py
+index 95442a32b0..eb8b8c7cd5 100644
+--- a/django/db/backends/mysql/client.py
++++ b/django/db/backends/mysql/client.py
+@@ -8,11 +8,14 @@ class DatabaseClient(BaseDatabaseClient):
+     def settings_to_cmd_args_env(cls, settings_dict, parameters):
+         args = [cls.executable_name]
+         env = None
+-        db = settings_dict['OPTIONS'].get('db', settings_dict['NAME'])
++        db = settings_dict['OPTIONS'].get(
++            'database',
++            settings_dict['OPTIONS'].get('db', settings_dict['NAME']),
++        )
+         user = settings_dict['OPTIONS'].get('user', settings_dict['USER'])
+         password = settings_dict['OPTIONS'].get(
+             'password',
+-            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD'])
++            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD']),
+         )
+         host = settings_dict['OPTIONS'].get('host', settings_dict['HOST'])
+         port = settings_dict['OPTIONS'].get('port', settings_dict['PORT'])
+diff --git a/tests/dbshell/test_mysql.py b/tests/dbshell/test_mysql.py
+index c3ecc6503b..bd4916180b 100644
+--- a/tests/dbshell/test_mysql.py
++++ b/tests/dbshell/test_mysql.py
+@@ -198,3 +198,93 @@ class MySqlDbshellCommandTestCase(SimpleTestCase):
+         with self.assertRaises(subprocess.CalledProcessError) as ctx:
+             subprocess.run(args, check=True, env=env)
+         self.assertNotIn('somepassword', str(ctx.exception))
++
++
++class MySqlDbshellCommandDatabaseOptionTestCase(SimpleTestCase):
++    """Tests for the new 'database' and 'password' OPTIONS."""
++
++    def settings_to_cmd_args_env(self, settings_dict, parameters=None):
++        if parameters is None:
++            parameters = []
++        return DatabaseClient.settings_to_cmd_args_env(settings_dict, parameters)
++
++    def test_options_database(self):
++        """
++        OPTIONS['database'] should override NAME.
++        """
++        expected_args = [
++            'mysql',
++            '--user=someuser',
++            '--host=somehost',
++            '--port=444',
++            'optiondbname',
++        ]
++        expected_env = {'MYSQL_PWD': 'somepassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'someuser',
++                'PASSWORD': 'somepassword',
++                'HOST': 'somehost',
++                'PORT': 444,
++                'OPTIONS': {'database': 'optiondbname'},
++            }),
++            (expected_args, expected_env),
++        )
++
++    def test_options_database_over_db(self):
++        """
++        OPTIONS['database'] should take precedence over OPTIONS['db'].
++        """
++        expected_args = [
++            'mysql',
++            '--user=someuser',
++            '--host=somehost',
++            '--port=444',
++            'databasename',
++        ]
++        expected_env = {'MYSQL_PWD': 'somepassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'someuser',
++                'PASSWORD': 'somepassword',
++                'HOST': 'somehost',
++                'PORT': 444,
++                'OPTIONS': {
++                    'database': 'databasename',
++                    'db': 'dbname',
++                },
++            }),
++            (expected_args, expected_env),
++        )
++
++    def test_options_override_settings_new_names(self):
++        """
++        OPTIONS with new 'database' and 'password' names override settings.
++        """
++        expected_args = [
++            'mysql',
++            '--user=optionuser',
++            '--host=optionhost',
++            '--port=555',
++            'optiondbname',
++        ]
++        expected_env = {'MYSQL_PWD': 'optionpassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'settinguser',
++                'PASSWORD': 'settingpassword',
++                'HOST': 'settinghost',
++                'PORT': 444,
++                'OPTIONS': {
++                    'database': 'optiondbname',
++                    'user': 'optionuser',
++                    'password': 'optionpassword',
++                    'host': 'optionhost',
++                    'port': 555,
++                },
++            }),
++            (expected_args, expected_env),
++        )
+2026-01-09 06:03:42,593 - INFO - Eval script for django__django-14376 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14376/eval.sh; copying to container...
+2026-01-09 06:03:47,531 - INFO - Test runtime: 4.90 seconds
+2026-01-09 06:03:47,531 - INFO - Test output for django__django-14376 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14376/test_output.txt
+2026-01-09 06:03:47,592 - INFO - Git diff after:
+diff --git a/django/db/backends/mysql/base.py b/django/db/backends/mysql/base.py
+index 2c62182d31..8b28a60485 100644
+--- a/django/db/backends/mysql/base.py
++++ b/django/db/backends/mysql/base.py
+@@ -200,9 +200,9 @@ class DatabaseWrapper(BaseDatabaseWrapper):
+         if settings_dict['USER']:
+             kwargs['user'] = settings_dict['USER']
+         if settings_dict['NAME']:
+-            kwargs['db'] = settings_dict['NAME']
++            kwargs['database'] = settings_dict['NAME']
+         if settings_dict['PASSWORD']:
+-            kwargs['passwd'] = settings_dict['PASSWORD']
++            kwargs['password'] = settings_dict['PASSWORD']
+         if settings_dict['HOST'].startswith('/'):
+             kwargs['unix_socket'] = settings_dict['HOST']
+         elif settings_dict['HOST']:
+diff --git a/django/db/backends/mysql/client.py b/django/db/backends/mysql/client.py
+index 95442a32b0..eb8b8c7cd5 100644
+--- a/django/db/backends/mysql/client.py
++++ b/django/db/backends/mysql/client.py
+@@ -8,11 +8,14 @@ class DatabaseClient(BaseDatabaseClient):
+     def settings_to_cmd_args_env(cls, settings_dict, parameters):
+         args = [cls.executable_name]
+         env = None
+-        db = settings_dict['OPTIONS'].get('db', settings_dict['NAME'])
++        db = settings_dict['OPTIONS'].get(
++            'database',
++            settings_dict['OPTIONS'].get('db', settings_dict['NAME']),
++        )
+         user = settings_dict['OPTIONS'].get('user', settings_dict['USER'])
+         password = settings_dict['OPTIONS'].get(
+             'password',
+-            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD'])
++            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD']),
+         )
+         host = settings_dict['OPTIONS'].get('host', settings_dict['HOST'])
+         port = settings_dict['OPTIONS'].get('port', settings_dict['PORT'])
+2026-01-09 06:03:47,592 - INFO - Git diff changed after running eval script
+2026-01-09 06:03:47,592 - INFO - Grading answer for django__django-14376...
+2026-01-09 06:03:47,592 - INFO - report: {'django__django-14376': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_options_non_deprecated_keys_preferred (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_options_override_settings_proper_values (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_parameters (dbshell.test_mysql.MySqlDbshellCommandTestCase)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_basic_params_specified_in_settings (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_can_connect_using_sockets (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_crash_password_does_not_leak (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_fails_with_keyerror_on_incomplete_config (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_options_charset (dbshell.test_mysql.MySqlDbshellCommandTestCase)', 'test_ssl_certificate_is_added (dbshell.test_mysql.MySqlDbshellCommandTestCase)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14376: resolved: True
+2026-01-09 06:03:47,592 - INFO - Attempting to stop container sweb.eval.django__django-14376.moracode-run-007...
+2026-01-09 06:04:02,787 - INFO - Attempting to remove container sweb.eval.django__django-14376.moracode-run-007...
+2026-01-09 06:04:02,811 - INFO - Container sweb.eval.django__django-14376.moracode-run-007 removed.

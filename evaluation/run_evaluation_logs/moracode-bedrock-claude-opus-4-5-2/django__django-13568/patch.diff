@@ -1,0 +1,142 @@
+diff --git a/django/contrib/auth/checks.py b/django/contrib/auth/checks.py
+index 65fc266f7e..b611004d08 100644
+--- a/django/contrib/auth/checks.py
++++ b/django/contrib/auth/checks.py
+@@ -53,28 +53,33 @@ def check_user_model(app_configs=None, **kwargs):
+ 
+     # Check that the username field is unique
+     if not cls._meta.get_field(cls.USERNAME_FIELD).unique:
+-        if (settings.AUTHENTICATION_BACKENDS ==
+-                ['django.contrib.auth.backends.ModelBackend']):
+-            errors.append(
+-                checks.Error(
+-                    "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    obj=cls,
+-                    id='auth.E003',
++        # Also check for a UniqueConstraint without a condition on the USERNAME_FIELD.
++        if not any(
++            constraint.fields == (cls.USERNAME_FIELD,)
++            for constraint in cls._meta.total_unique_constraints
++        ):
++            if (settings.AUTHENTICATION_BACKENDS ==
++                    ['django.contrib.auth.backends.ModelBackend']):
++                errors.append(
++                    checks.Error(
++                        "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        obj=cls,
++                        id='auth.E003',
++                    )
+                 )
+-            )
+-        else:
+-            errors.append(
+-                checks.Warning(
+-                    "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
+-                    obj=cls,
+-                    id='auth.W004',
++            else:
++                errors.append(
++                    checks.Warning(
++                        "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
++                        obj=cls,
++                        id='auth.W004',
++                    )
+                 )
+-            )
+ 
+     if isinstance(cls().is_anonymous, MethodType):
+         errors.append(
+diff --git a/tests/auth_tests/test_checks.py b/tests/auth_tests/test_checks.py
+index cfaa4063f8..8afef0bf1b 100644
+--- a/tests/auth_tests/test_checks.py
++++ b/tests/auth_tests/test_checks.py
+@@ -237,3 +237,79 @@ class ModelsPermissionsChecksTests(SimpleTestCase):
+                 default_permissions = ()
+ 
+         self.assertEqual(checks.run_checks(self.apps.get_app_configs()), [])
++
++
++@isolate_apps('auth_tests', attr_name='apps')
++@override_system_checks([check_user_model])
++class UserModelUniqueConstraintTests(SimpleTestCase):
++    """
++    Test that auth.E003/auth.W004 checks are skipped when USERNAME_FIELD
++    has a UniqueConstraint instead of unique=True.
++    """
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithUniqueConstraint')
++    def test_username_unique_with_unique_constraint(self):
++        """
++        A USERNAME_FIELD with a UniqueConstraint (without condition) should
++        not raise auth.E003.
++        """
++        class CustomUserWithUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(fields=['username'], name='user_username_unq'),
++                ]
++
++        errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++        self.assertEqual(errors, [])
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithUniqueConstraint')
++    def test_username_unique_with_unique_constraint_non_default_backend(self):
++        """
++        A USERNAME_FIELD with a UniqueConstraint (without condition) should
++        not raise auth.W004 when using a custom authentication backend.
++        """
++        class CustomUserWithUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(fields=['username'], name='user_username_unq'),
++                ]
++
++        with self.settings(AUTHENTICATION_BACKENDS=['my.custom.backend']):
++            errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++            self.assertEqual(errors, [])
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithConditionalUniqueConstraint')
++    def test_username_unique_with_conditional_unique_constraint(self):
++        """
++        A USERNAME_FIELD with a conditional UniqueConstraint should still
++        raise auth.E003 because the uniqueness is not total.
++        """
++        class CustomUserWithConditionalUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            is_active = models.BooleanField(default=True)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(
++                        fields=['username'],
++                        name='user_username_unq',
++                        condition=models.Q(is_active=True),
++                    ),
++                ]
++
++        errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++        self.assertEqual(errors, [
++            checks.Error(
++                "'CustomUserWithConditionalUniqueConstraint.username' must be "
++                "unique because it is named as the 'USERNAME_FIELD'.",
++                obj=CustomUserWithConditionalUniqueConstraint,
++                id='auth.E003',
++            ),
++        ])

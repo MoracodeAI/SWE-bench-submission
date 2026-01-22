@@ -1,0 +1,114 @@
+diff --git a/requests/auth.py b/requests/auth.py
+index a3de123d..48416e5f 100644
+--- a/requests/auth.py
++++ b/requests/auth.py
+@@ -144,7 +144,7 @@ class HTTPDigestAuth(AuthBase):
+         if entdig:
+             base += ', digest="%s"' % entdig
+         if qop:
+-            base += ', qop=auth, nc=%s, cnonce="%s"' % (ncvalue, cnonce)
++            base += ', qop="auth", nc=%s, cnonce="%s"' % (ncvalue, cnonce)
+ 
+         return 'Digest %s' % (base)
+ 
+diff --git a/test_digest_auth_qop.py b/test_digest_auth_qop.py
+new file mode 100644
+index 00000000..33b93d45
+--- /dev/null
++++ b/test_digest_auth_qop.py
+@@ -0,0 +1,95 @@
++#!/usr/bin/env python
++# -*- coding: utf-8 -*-
++
++"""Tests for Digest Auth qop quoting fix (RFC2617 compliance)."""
++
++import unittest
++from requests.auth import HTTPDigestAuth
++
++
++class TestDigestAuthQopQuoting(unittest.TestCase):
++    """Test that qop value is properly quoted in Digest Auth header per RFC2617."""
++
++    def test_digest_auth_qop_is_quoted(self):
++        """
++        Test that the qop value in the Digest Auth header is quoted with double quotes.
++        
++        According to RFC2617, the 'qop-options' directive should be a quoted string:
++        http://tools.ietf.org/html/rfc2617
++        
++        The value should be qop="auth" (with quotes) not qop=auth (without quotes).
++        """
++        auth = HTTPDigestAuth('user', 'pass')
++        
++        # Set up the challenge (mimicking server response)
++        auth.chal = {
++            'realm': 'testrealm@host.com',
++            'nonce': 'dcd98b7102dd2f0e8b11d0f600bfb0c093',
++            'qop': 'auth',
++            'opaque': '5ccc069c403ebaf9f0171e9517f40e41'
++        }
++        
++        # Build the digest header
++        header = auth.build_digest_header('GET', 'http://example.com/dir/index.html')
++        
++        # Verify the header is not None
++        self.assertIsNotNone(header)
++        
++        # Verify that qop value is quoted (qop="auth")
++        self.assertIn('qop="auth"', header)
++        
++        # Verify that unquoted qop=auth is NOT present (except within qop="auth")
++        # We need to check that 'qop=auth' without quotes doesn't appear
++        # The easiest way is to check that after replacing qop="auth", there's no qop=auth left
++        header_without_quoted_qop = header.replace('qop="auth"', '')
++        self.assertNotIn('qop=auth', header_without_quoted_qop)
++
++    def test_digest_auth_qop_quoted_with_multiple_qop_options(self):
++        """
++        Test qop quoting when server offers multiple qop options (e.g., 'auth,auth-int').
++        """
++        auth = HTTPDigestAuth('user', 'pass')
++        
++        # Set up the challenge with multiple qop options
++        auth.chal = {
++            'realm': 'testrealm@host.com',
++            'nonce': 'dcd98b7102dd2f0e8b11d0f600bfb0c093',
++            'qop': 'auth,auth-int',
++            'opaque': '5ccc069c403ebaf9f0171e9517f40e41'
++        }
++        
++        # Build the digest header
++        header = auth.build_digest_header('GET', 'http://example.com/dir/index.html')
++        
++        # Verify the header is not None
++        self.assertIsNotNone(header)
++        
++        # Verify that qop value is quoted (qop="auth")
++        # Even when multiple options are available, the client should send qop="auth"
++        self.assertIn('qop="auth"', header)
++
++    def test_digest_auth_no_qop(self):
++        """
++        Test that when qop is not provided (RFC 2069 backward compatibility),
++        the header doesn't include qop at all.
++        """
++        auth = HTTPDigestAuth('user', 'pass')
++        
++        # Set up the challenge without qop
++        auth.chal = {
++            'realm': 'testrealm@host.com',
++            'nonce': 'dcd98b7102dd2f0e8b11d0f600bfb0c093',
++        }
++        
++        # Build the digest header
++        header = auth.build_digest_header('GET', 'http://example.com/dir/index.html')
++        
++        # Verify the header is not None
++        self.assertIsNotNone(header)
++        
++        # Verify that qop is not present at all
++        self.assertNotIn('qop=', header)
++
++
++if __name__ == '__main__':
++    unittest.main()

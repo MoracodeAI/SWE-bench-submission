@@ -1,0 +1,297 @@
+2026-01-09 05:55:33,446 - INFO - Creating container for django__django-12209...
+2026-01-09 05:55:33,495 - INFO - Container for django__django-12209 created: 2b86eb73c5721ca2eb519988cc29576d248e7ecef5fb418328d69a412e8a005f
+2026-01-09 05:55:33,631 - INFO - Container for django__django-12209 started: 2b86eb73c5721ca2eb519988cc29576d248e7ecef5fb418328d69a412e8a005f
+2026-01-09 05:55:33,632 - INFO - Intermediate patch for django__django-12209 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12209/patch.diff, now applying to container...
+2026-01-09 05:55:33,739 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/base.py...
+Checking patch tests/basic/tests.py...
+Applied patch django/db/models/base.py cleanly.
+Applied patch tests/basic/tests.py cleanly.
+
+2026-01-09 05:55:44,026 - INFO - Git diff before:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index e3b14a41a0..ccae7327d3 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -399,6 +399,10 @@ class ModelState:
+     # on the actual save.
+     adding = True
+     fields_cache = ModelStateFieldsCacheDescriptor()
++    # If true, indicates that the primary key value was explicitly set by the
++    # user (not auto-generated from the field default). This is used to
++    # determine whether to skip the UPDATE attempt when saving.
++    _pk_set_explicitly = False
+ 
+ 
+ class Model(metaclass=ModelBase):
+@@ -433,6 +437,8 @@ class Model(metaclass=ModelBase):
+                 if val is _DEFERRED:
+                     continue
+                 _setattr(self, field.attname, val)
++                if field.primary_key:
++                    self._state._pk_set_explicitly = True
+         else:
+             # Slower, kwargs-ready version.
+             fields_iter = iter(opts.fields)
+@@ -440,6 +446,8 @@ class Model(metaclass=ModelBase):
+                 if val is _DEFERRED:
+                     continue
+                 _setattr(self, field.attname, val)
++                if field.primary_key:
++                    self._state._pk_set_explicitly = True
+                 kwargs.pop(field.name, None)
+ 
+         # Now we're left with the unprocessed fields that *must* come from
+@@ -465,6 +473,8 @@ class Model(metaclass=ModelBase):
+                 else:
+                     try:
+                         val = kwargs.pop(field.attname)
++                        if field.primary_key:
++                            self._state._pk_set_explicitly = True
+                     except KeyError:
+                         # This is done with an exception rather than the
+                         # default argument on pop because we don't want
+@@ -494,6 +504,9 @@ class Model(metaclass=ModelBase):
+                     if prop in property_names or opts.get_field(prop):
+                         if kwargs[prop] is not _DEFERRED:
+                             _setattr(self, prop, kwargs[prop])
++                            # Track if pk was explicitly set via 'pk' kwarg.
++                            if prop == 'pk':
++                                self._state._pk_set_explicitly = True
+                         del kwargs[prop]
+                 except (AttributeError, FieldDoesNotExist):
+                     pass
+@@ -840,21 +853,25 @@ class Model(metaclass=ModelBase):
+                        if f.name in update_fields or f.attname in update_fields]
+ 
+         pk_val = self._get_pk_val(meta)
++        pk_set = pk_val is not None
+         if pk_val is None:
+             pk_val = meta.pk.get_pk_value_on_save(self)
+             setattr(self, meta.pk.attname, pk_val)
+-        pk_set = pk_val is not None
+-        if not pk_set and (force_update or update_fields):
++        if pk_val is None and (force_update or update_fields):
+             raise ValueError("Cannot force an update in save() with no primary key.")
+         updated = False
+         # Skip an UPDATE when adding an instance and primary key has a default.
++        # If the pk was explicitly set, we should still try to UPDATE first.
+         if (
++            not self._state._pk_set_explicitly and
+             not force_insert and
+             self._state.adding and
+-            self._meta.pk.default and
+-            self._meta.pk.default is not NOT_PROVIDED
++            meta.pk.default and
++            meta.pk.default is not NOT_PROVIDED
+         ):
+             force_insert = True
++        # Set pk_set to True if we now have a pk value (after potential default)
++        pk_set = pk_val is not None
+         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
+         if pk_set and not force_insert:
+             base_qs = cls._base_manager.using(using)
+diff --git a/tests/basic/tests.py b/tests/basic/tests.py
+index 5eada343e1..31903fc18e 100644
+--- a/tests/basic/tests.py
++++ b/tests/basic/tests.py
+@@ -17,6 +17,51 @@ from .models import (
+ )
+ 
+ 
++class PrimaryKeyWithDefaultTests(TestCase):
++    """
++    Tests for saving model instances with an explicit pk value when the pk
++    field has a default. Regression test for ticket #31660.
++    """
++
++    def test_save_with_explicit_pk_of_existing_object_updates(self):
++        """
++        Saving a new instance with an explicit pk that matches an existing
++        object should result in an UPDATE rather than an INSERT, avoiding
++        IntegrityError.
++        """
++        # Create the first object via the default
++        s0 = PrimaryKeyWithDefault.objects.create()
++        # Create a new instance with the same pk as the existing object
++        s1 = PrimaryKeyWithDefault(pk=s0.pk)
++        # This should perform an UPDATE, not an INSERT
++        s1.save()
++        # Verify there is still only one object in the database
++        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
++
++    def test_save_without_explicit_pk_inserts(self):
++        """
++        Saving a new instance without an explicit pk should skip the UPDATE
++        attempt and do an INSERT directly (when pk field has a default).
++        """
++        # An UPDATE attempt is skipped when primary key has default
++        # and pk was not explicitly set.
++        with self.assertNumQueries(1):
++            PrimaryKeyWithDefault().save()
++
++    def test_save_with_new_explicit_pk_inserts(self):
++        """
++        Saving a new instance with an explicit pk value that doesn't exist
++        should work correctly (may do UPDATE first that affects 0 rows,
++        then INSERT).
++        """
++        import uuid
++        new_pk = uuid.uuid4()
++        obj = PrimaryKeyWithDefault(pk=new_pk)
++        obj.save()
++        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
++        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, new_pk)
++
++
+ class ModelInstanceCreationTests(TestCase):
+ 
+     def test_object_is_not_written_to_database_until_save_was_called(self):
+2026-01-09 05:55:44,026 - INFO - Eval script for django__django-12209 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12209/eval.sh; copying to container...
+2026-01-09 05:55:58,217 - INFO - Test runtime: 14.15 seconds
+2026-01-09 05:55:58,218 - INFO - Test output for django__django-12209 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12209/test_output.txt
+2026-01-09 05:55:58,270 - INFO - Git diff after:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index e3b14a41a0..ccae7327d3 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -399,6 +399,10 @@ class ModelState:
+     # on the actual save.
+     adding = True
+     fields_cache = ModelStateFieldsCacheDescriptor()
++    # If true, indicates that the primary key value was explicitly set by the
++    # user (not auto-generated from the field default). This is used to
++    # determine whether to skip the UPDATE attempt when saving.
++    _pk_set_explicitly = False
+ 
+ 
+ class Model(metaclass=ModelBase):
+@@ -433,6 +437,8 @@ class Model(metaclass=ModelBase):
+                 if val is _DEFERRED:
+                     continue
+                 _setattr(self, field.attname, val)
++                if field.primary_key:
++                    self._state._pk_set_explicitly = True
+         else:
+             # Slower, kwargs-ready version.
+             fields_iter = iter(opts.fields)
+@@ -440,6 +446,8 @@ class Model(metaclass=ModelBase):
+                 if val is _DEFERRED:
+                     continue
+                 _setattr(self, field.attname, val)
++                if field.primary_key:
++                    self._state._pk_set_explicitly = True
+                 kwargs.pop(field.name, None)
+ 
+         # Now we're left with the unprocessed fields that *must* come from
+@@ -465,6 +473,8 @@ class Model(metaclass=ModelBase):
+                 else:
+                     try:
+                         val = kwargs.pop(field.attname)
++                        if field.primary_key:
++                            self._state._pk_set_explicitly = True
+                     except KeyError:
+                         # This is done with an exception rather than the
+                         # default argument on pop because we don't want
+@@ -494,6 +504,9 @@ class Model(metaclass=ModelBase):
+                     if prop in property_names or opts.get_field(prop):
+                         if kwargs[prop] is not _DEFERRED:
+                             _setattr(self, prop, kwargs[prop])
++                            # Track if pk was explicitly set via 'pk' kwarg.
++                            if prop == 'pk':
++                                self._state._pk_set_explicitly = True
+                         del kwargs[prop]
+                 except (AttributeError, FieldDoesNotExist):
+                     pass
+@@ -840,21 +853,25 @@ class Model(metaclass=ModelBase):
+                        if f.name in update_fields or f.attname in update_fields]
+ 
+         pk_val = self._get_pk_val(meta)
++        pk_set = pk_val is not None
+         if pk_val is None:
+             pk_val = meta.pk.get_pk_value_on_save(self)
+             setattr(self, meta.pk.attname, pk_val)
+-        pk_set = pk_val is not None
+-        if not pk_set and (force_update or update_fields):
++        if pk_val is None and (force_update or update_fields):
+             raise ValueError("Cannot force an update in save() with no primary key.")
+         updated = False
+         # Skip an UPDATE when adding an instance and primary key has a default.
++        # If the pk was explicitly set, we should still try to UPDATE first.
+         if (
++            not self._state._pk_set_explicitly and
+             not force_insert and
+             self._state.adding and
+-            self._meta.pk.default and
+-            self._meta.pk.default is not NOT_PROVIDED
++            meta.pk.default and
++            meta.pk.default is not NOT_PROVIDED
+         ):
+             force_insert = True
++        # Set pk_set to True if we now have a pk value (after potential default)
++        pk_set = pk_val is not None
+         # If possible, try an UPDATE. If that doesn't update anything, do an INSERT.
+         if pk_set and not force_insert:
+             base_qs = cls._base_manager.using(using)
+diff --git a/tests/basic/tests.py b/tests/basic/tests.py
+index 5eada343e1..31903fc18e 100644
+--- a/tests/basic/tests.py
++++ b/tests/basic/tests.py
+@@ -17,6 +17,51 @@ from .models import (
+ )
+ 
+ 
++class PrimaryKeyWithDefaultTests(TestCase):
++    """
++    Tests for saving model instances with an explicit pk value when the pk
++    field has a default. Regression test for ticket #31660.
++    """
++
++    def test_save_with_explicit_pk_of_existing_object_updates(self):
++        """
++        Saving a new instance with an explicit pk that matches an existing
++        object should result in an UPDATE rather than an INSERT, avoiding
++        IntegrityError.
++        """
++        # Create the first object via the default
++        s0 = PrimaryKeyWithDefault.objects.create()
++        # Create a new instance with the same pk as the existing object
++        s1 = PrimaryKeyWithDefault(pk=s0.pk)
++        # This should perform an UPDATE, not an INSERT
++        s1.save()
++        # Verify there is still only one object in the database
++        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
++
++    def test_save_without_explicit_pk_inserts(self):
++        """
++        Saving a new instance without an explicit pk should skip the UPDATE
++        attempt and do an INSERT directly (when pk field has a default).
++        """
++        # An UPDATE attempt is skipped when primary key has default
++        # and pk was not explicitly set.
++        with self.assertNumQueries(1):
++            PrimaryKeyWithDefault().save()
++
++    def test_save_with_new_explicit_pk_inserts(self):
++        """
++        Saving a new instance with an explicit pk value that doesn't exist
++        should work correctly (may do UPDATE first that affects 0 rows,
++        then INSERT).
++        """
++        import uuid
++        new_pk = uuid.uuid4()
++        obj = PrimaryKeyWithDefault(pk=new_pk)
++        obj.save()
++        self.assertEqual(PrimaryKeyWithDefault.objects.count(), 1)
++        self.assertEqual(PrimaryKeyWithDefault.objects.get().pk, new_pk)
++
++
+ class ModelInstanceCreationTests(TestCase):
+ 
+     def test_object_is_not_written_to_database_until_save_was_called(self):
+2026-01-09 05:55:58,272 - INFO - Grading answer for django__django-12209...
+2026-01-09 05:55:58,273 - INFO - report: {'django__django-12209': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['partial(func, *args, **keywords) - new function with partial application'], 'failure': []}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12209: resolved: True
+2026-01-09 05:55:58,275 - INFO - Attempting to stop container sweb.eval.django__django-12209.moracode-run-007...
+2026-01-09 05:56:13,423 - INFO - Attempting to remove container sweb.eval.django__django-12209.moracode-run-007...
+2026-01-09 05:56:13,459 - INFO - Container sweb.eval.django__django-12209.moracode-run-007 removed.

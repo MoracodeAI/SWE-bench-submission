@@ -1,0 +1,79 @@
+2026-01-09 06:30:59,211 - INFO - Creating container for sympy__sympy-13551...
+2026-01-09 06:30:59,263 - INFO - Container for sympy__sympy-13551 created: 3ad43a7fc9cf8b03f47ad922b1c88d9f527bbece52693210890ae5339f48399d
+2026-01-09 06:30:59,378 - INFO - Container for sympy__sympy-13551 started: 3ad43a7fc9cf8b03f47ad922b1c88d9f527bbece52693210890ae5339f48399d
+2026-01-09 06:30:59,379 - INFO - Intermediate patch for sympy__sympy-13551 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-13551/patch.diff, now applying to container...
+2026-01-09 06:30:59,476 - INFO - >>>>> Applied Patch:
+Checking patch sympy/concrete/products.py...
+Checking patch sympy/concrete/tests/test_product_bug.py...
+Applied patch sympy/concrete/products.py cleanly.
+Applied patch sympy/concrete/tests/test_product_bug.py cleanly.
+
+2026-01-09 06:31:00,780 - INFO - Git diff before:
+diff --git a/sympy/concrete/products.py b/sympy/concrete/products.py
+index 66aafde2d..ee063d7b6 100644
+--- a/sympy/concrete/products.py
++++ b/sympy/concrete/products.py
+@@ -275,15 +275,21 @@ def _eval_product(self, term, limits):
+             return poly.LC()**(n - a + 1) * A * B
+ 
+         elif term.is_Add:
++            # Factor the term to try to convert Add to Mul
++            factored = term.factor()
++            if factored.is_Mul:
++                return self._eval_product(factored, (k, a, n))
++
+             p, q = term.as_numer_denom()
+             q = self._eval_product(q, (k, a, n))
+             if q.is_Number:
+-
+                 # There is expression, which couldn't change by
+                 # as_numer_denom(). E.g. n**(2/3) + 1 --> (n**(2/3) + 1, 1).
+                 # We have to catch this case.
+-
+-                p = sum([self._eval_product(i, (k, a, n)) for i in p.as_coeff_Add()])
++                #
++                # We cannot evaluate products of general sums.
++                # Product(a + b, ...) is NOT equal to Product(a, ...) + Product(b, ...)
++                return None
+             else:
+                 p = self._eval_product(p, (k, a, n))
+             return p / q
+2026-01-09 06:31:00,780 - INFO - Eval script for sympy__sympy-13551 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-13551/eval.sh; copying to container...
+2026-01-09 06:31:10,894 - INFO - Test runtime: 10.06 seconds
+2026-01-09 06:31:10,895 - INFO - Test output for sympy__sympy-13551 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-13551/test_output.txt
+2026-01-09 06:31:10,937 - INFO - Git diff after:
+diff --git a/sympy/concrete/products.py b/sympy/concrete/products.py
+index 66aafde2d..ee063d7b6 100644
+--- a/sympy/concrete/products.py
++++ b/sympy/concrete/products.py
+@@ -275,15 +275,21 @@ def _eval_product(self, term, limits):
+             return poly.LC()**(n - a + 1) * A * B
+ 
+         elif term.is_Add:
++            # Factor the term to try to convert Add to Mul
++            factored = term.factor()
++            if factored.is_Mul:
++                return self._eval_product(factored, (k, a, n))
++
+             p, q = term.as_numer_denom()
+             q = self._eval_product(q, (k, a, n))
+             if q.is_Number:
+-
+                 # There is expression, which couldn't change by
+                 # as_numer_denom(). E.g. n**(2/3) + 1 --> (n**(2/3) + 1, 1).
+                 # We have to catch this case.
+-
+-                p = sum([self._eval_product(i, (k, a, n)) for i in p.as_coeff_Add()])
++                #
++                # We cannot evaluate products of general sums.
++                # Product(a + b, ...) is NOT equal to Product(a, ...) + Product(b, ...)
++                return None
+             else:
+                 p = self._eval_product(p, (k, a, n))
+             return p / q
+2026-01-09 06:31:10,937 - INFO - Grading answer for sympy__sympy-13551...
+2026-01-09 06:31:10,937 - INFO - report: {'sympy__sympy-13551': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_13546'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_karr_convention', 'test_karr_proposition_2a', 'test_karr_proposition_2b', 'test_simple_products', 'test_multiple_products', 'test_rational_products', 'test_special_products', 'test__eval_product', 'test_product_pow', 'test_infinite_product', 'test_conjugate_transpose', 'test_simplify', 'test_change_index', 'test_reorder', 'test_Product_is_convergent', 'test_reverse_order', 'test_issue_9983'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-13551: resolved: True
+2026-01-09 06:31:10,937 - INFO - Attempting to stop container sweb.eval.sympy__sympy-13551.moracode-run-007...
+2026-01-09 06:31:26,073 - INFO - Attempting to remove container sweb.eval.sympy__sympy-13551.moracode-run-007...
+2026-01-09 06:31:26,098 - INFO - Container sweb.eval.sympy__sympy-13551.moracode-run-007 removed.

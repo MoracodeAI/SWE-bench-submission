@@ -1,0 +1,89 @@
+diff --git a/django/db/backends/postgresql/client.py b/django/db/backends/postgresql/client.py
+index 4c9bd63546..3b5ddafaca 100644
+--- a/django/db/backends/postgresql/client.py
++++ b/django/db/backends/postgresql/client.py
+@@ -32,9 +32,9 @@ class DatabaseClient(BaseDatabaseClient):
+             args += ["-h", host]
+         if port:
+             args += ["-p", str(port)]
++        args.extend(parameters)
+         if dbname:
+             args += [dbname]
+-        args.extend(parameters)
+ 
+         env = {}
+         if passwd:
+diff --git a/tests/dbshell/test_postgresql.py b/tests/dbshell/test_postgresql.py
+index 02924d0bcc..4679f1377c 100644
+--- a/tests/dbshell/test_postgresql.py
++++ b/tests/dbshell/test_postgresql.py
+@@ -154,7 +154,7 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
+     def test_parameters(self):
+         self.assertEqual(
+             self.settings_to_cmd_args_env({"NAME": "dbname"}, ["--help"]),
+-            (["psql", "dbname", "--help"], None),
++            (["psql", "--help", "dbname"], None),
+         )
+ 
+     @skipUnless(connection.vendor == "postgresql", "Requires a PostgreSQL connection")
+@@ -184,3 +184,60 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
+         with self.assertRaises(subprocess.CalledProcessError) as ctx:
+             subprocess.run(args, check=True, env=env)
+         self.assertNotIn("somepassword", str(ctx.exception))
++
++
++class PostgreSqlDbshellCommandParametersOrderTestCase(SimpleTestCase):
++    """
++    Test that additional parameters are passed before the database name.
++    psql expects all options to precede the database name.
++    See https://www.postgresql.org/docs/current/app-psql.html
++    """
++
++    def settings_to_cmd_args_env(self, settings_dict, parameters=None):
++        if parameters is None:
++            parameters = []
++        return DatabaseClient.settings_to_cmd_args_env(settings_dict, parameters)
++
++    def test_parameters_before_dbname(self):
++        """
++        Test that parameters are placed before the database name in the
++        command line arguments. This is required for psql to properly
++        recognize options like -c "select ...".
++        """
++        self.assertEqual(
++            self.settings_to_cmd_args_env({"NAME": "dbname"}, ["--help"]),
++            (["psql", "--help", "dbname"], None),
++        )
++
++    def test_parameters_with_full_settings(self):
++        """
++        Test parameters ordering with full connection settings.
++        """
++        self.assertEqual(
++            self.settings_to_cmd_args_env(
++                {
++                    "NAME": "dbname",
++                    "USER": "someuser",
++                    "PASSWORD": "somepassword",
++                    "HOST": "somehost",
++                    "PORT": "444",
++                },
++                ["-c", "SELECT 1;"],
++            ),
++            (
++                ["psql", "-U", "someuser", "-h", "somehost", "-p", "444", "-c", "SELECT 1;", "dbname"],
++                {"PGPASSWORD": "somepassword"},
++            ),
++        )
++
++    def test_parameters_with_service_no_dbname(self):
++        """
++        Test that parameters work correctly when using service (no explicit dbname).
++        """
++        self.assertEqual(
++            self.settings_to_cmd_args_env(
++                {"OPTIONS": {"service": "django_test"}},
++                ["--version"],
++            ),
++            (["psql", "--version"], {"PGSERVICE": "django_test"}),
++        )

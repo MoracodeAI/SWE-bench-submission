@@ -1,0 +1,86 @@
+diff --git a/django/core/management/commands/runserver.py b/django/core/management/commands/runserver.py
+index 3c39f57e4d..a844e88482 100644
+--- a/django/core/management/commands/runserver.py
++++ b/django/core/management/commands/runserver.py
+@@ -108,6 +108,8 @@ class Command(BaseCommand):
+         if not self.addr:
+             self.addr = self.default_addr_ipv6 if self.use_ipv6 else self.default_addr
+             self._raw_ipv6 = self.use_ipv6
++        elif self.addr == "0":
++            self.addr = "0.0.0.0"
+         self.run(**options)
+ 
+     def run(self, **options):
+diff --git a/tests/admin_scripts/tests.py b/tests/admin_scripts/tests.py
+index 9d2ca839d5..b68853213a 100644
+--- a/tests/admin_scripts/tests.py
++++ b/tests/admin_scripts/tests.py
+@@ -1705,6 +1705,68 @@ class ManageRunserverMigrationWarning(TestCase):
+         )
+ 
+ 
++class ManageRunserverZeroAddress(SimpleTestCase):
++    """
++    Tests for runserver command's handling of '0' as shorthand for '0.0.0.0'.
++    """
++
++    def setUp(self):
++        def monkey_run(*args, **options):
++            return
++
++        self.output = StringIO()
++        self.cmd = RunserverCommand(stdout=self.output)
++        self.cmd.run = monkey_run
++
++    def test_addr_zero_short_form(self):
++        """
++        runserver '0:8000' should expand '0' to '0.0.0.0' for the
++        "Starting development server" message to be consistent with docs.
++        """
++        call_command(self.cmd, addrport="0:8000")
++        self.assertEqual(self.cmd.addr, "0.0.0.0")
++        self.assertEqual(self.cmd.port, "8000")
++
++    def test_addr_zero_with_custom_port(self):
++        """
++        runserver '0:7000' should expand '0' to '0.0.0.0'.
++        """
++        call_command(self.cmd, addrport="0:7000")
++        self.assertEqual(self.cmd.addr, "0.0.0.0")
++        self.assertEqual(self.cmd.port, "7000")
++
++
++class ManageRunserverZeroAddress(SimpleTestCase):
++    """
++    Tests for runserver command's handling of '0' as shorthand for '0.0.0.0'.
++    """
++
++    def setUp(self):
++        def monkey_run(*args, **options):
++            return
++
++        self.output = StringIO()
++        self.cmd = RunserverCommand(stdout=self.output)
++        self.cmd.run = monkey_run
++
++    def test_addr_zero_short_form(self):
++        """
++        runserver '0:8000' should expand '0' to '0.0.0.0' for the
++        "Starting development server" message to be consistent with docs.
++        """
++        call_command(self.cmd, addrport="0:8000")
++        self.assertEqual(self.cmd.addr, "0.0.0.0")
++        self.assertEqual(self.cmd.port, "8000")
++
++    def test_addr_zero_with_custom_port(self):
++        """
++        runserver '0:7000' should expand '0' to '0.0.0.0'.
++        """
++        call_command(self.cmd, addrport="0:7000")
++        self.assertEqual(self.cmd.addr, "0.0.0.0")
++        self.assertEqual(self.cmd.port, "7000")
++
++
+ class ManageRunserverEmptyAllowedHosts(AdminScriptTestCase):
+     def setUp(self):
+         super().setUp()

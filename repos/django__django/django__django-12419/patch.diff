@@ -1,0 +1,63 @@
+diff --git a/django/conf/global_settings.py b/django/conf/global_settings.py
+index 09c9b95d26..8bb59a4037 100644
+--- a/django/conf/global_settings.py
++++ b/django/conf/global_settings.py
+@@ -637,6 +637,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+ SECURE_HSTS_PRELOAD = False
+ SECURE_HSTS_SECONDS = 0
+ SECURE_REDIRECT_EXEMPT = []
+-SECURE_REFERRER_POLICY = None
++SECURE_REFERRER_POLICY = 'same-origin'
+ SECURE_SSL_HOST = None
+ SECURE_SSL_REDIRECT = False
+diff --git a/tests/middleware/test_security.py b/tests/middleware/test_security.py
+index 07b72fc73a..a803cb42a1 100644
+--- a/tests/middleware/test_security.py
++++ b/tests/middleware/test_security.py
+@@ -255,3 +255,34 @@ class SecurityMiddlewareTest(SimpleTestCase):
+         """
+         response = self.process_response(headers={'Referrer-Policy': 'unsafe-url'})
+         self.assertEqual(response['Referrer-Policy'], 'unsafe-url')
++
++
++class ReferrerPolicyDefaultTest(SimpleTestCase):
++    """
++    Tests for the secure default value of SECURE_REFERRER_POLICY.
++    """
++
++    @property
++    def middleware(self):
++        from django.middleware.security import SecurityMiddleware
++        return SecurityMiddleware()
++
++    def test_default_referrer_policy_is_same_origin(self):
++        """
++        The default value of SECURE_REFERRER_POLICY should be 'same-origin'
++        to protect user privacy by not leaking information to third party sites.
++        """
++        from django.conf import settings
++        self.assertEqual(settings.SECURE_REFERRER_POLICY, 'same-origin')
++
++    def test_default_referrer_policy_header_added(self):
++        """
++        With the default SECURE_REFERRER_POLICY='same-origin', the middleware
++        adds the "Referrer-Policy: same-origin" header to the response.
++        """
++        from django.http import HttpResponse
++        request = RequestFactory().get('/some/url')
++        response = HttpResponse()
++        self.middleware.process_request(request)
++        response = self.middleware.process_response(request, response)
++        self.assertEqual(response['Referrer-Policy'], 'same-origin')
+diff --git a/tests/project_template/test_settings.py b/tests/project_template/test_settings.py
+index 5617f4a943..e8d466938d 100644
+--- a/tests/project_template/test_settings.py
++++ b/tests/project_template/test_settings.py
+@@ -38,6 +38,7 @@ class TestStartProjectSettings(SimpleTestCase):
+             self.assertEqual(headers, [
+                 b'Content-Length: 0',
+                 b'Content-Type: text/html; charset=utf-8',
++                b'Referrer-Policy: same-origin',
+                 b'X-Content-Type-Options: nosniff',
+                 b'X-Frame-Options: DENY',
+             ])

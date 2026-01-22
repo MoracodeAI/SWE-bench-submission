@@ -1,0 +1,56 @@
+diff --git a/sklearn/pipeline.py b/sklearn/pipeline.py
+index 7eaf9a46f0..fe79cfa0a1 100644
+--- a/sklearn/pipeline.py
++++ b/sklearn/pipeline.py
+@@ -219,6 +219,12 @@ class Pipeline(_BaseComposition):
+             return self.named_steps[ind]
+         return est
+ 
++    def __len__(self):
++        """
++        Returns the length of the Pipeline
++        """
++        return len(self.steps)
++
+     @property
+     def _estimator_type(self):
+         return self.steps[-1][1]._estimator_type
+diff --git a/sklearn/tests/test_pipeline.py b/sklearn/tests/test_pipeline.py
+index 8d6fe8f703..29e62a8232 100644
+--- a/sklearn/tests/test_pipeline.py
++++ b/sklearn/tests/test_pipeline.py
+@@ -1071,3 +1071,34 @@ def test_make_pipeline_memory():
+     assert pipeline.memory is None
+ 
+     shutil.rmtree(cachedir)
++
++
++class TestPipelineLen:
++    """Test class for Pipeline __len__ functionality."""
++
++    def test_pipeline_len(self):
++        # Test that len(pipe) returns the number of steps
++        pipe = Pipeline([('transf', Transf()), ('clf', FitParamT())])
++        assert_equal(len(pipe), 2)
++
++    def test_pipeline_len_single_step(self):
++        # Test len with a single step pipeline
++        pipe = Pipeline([('clf', FitParamT())])
++        assert_equal(len(pipe), 1)
++
++    def test_pipeline_len_with_passthrough(self):
++        # Test that len works with passthrough steps
++        pipe = Pipeline([('transf1', Transf()),
++                         ('transf2', 'passthrough'),
++                         ('clf', FitParamT())])
++        assert_equal(len(pipe), 3)
++
++    def test_pipeline_len_with_slicing(self):
++        # Test that len works with slicing (the original issue)
++        pipe = Pipeline([('transf1', Transf()),
++                         ('transf2', Transf()),
++                         ('clf', FitParamT())])
++        # This should work without raising an error
++        sliced_pipe = pipe[:len(pipe)]
++        assert_equal(len(sliced_pipe), 3)
++        assert isinstance(sliced_pipe, Pipeline)

@@ -1,0 +1,124 @@
+diff --git a/django/db/models/fields/related_descriptors.py b/django/db/models/fields/related_descriptors.py
+index d5aa968400..9ae9084de0 100644
+--- a/django/db/models/fields/related_descriptors.py
++++ b/django/db/models/fields/related_descriptors.py
+@@ -377,7 +377,11 @@ class ReverseOneToOneDescriptor:
+         # we must manage the reverse relation cache manually.
+         for rel_obj in queryset:
+             instance = instances_dict[rel_obj_attr(rel_obj)]
+-            self.related.field.set_cached_value(rel_obj, instance)
++            # Avoid overwriting the cache if the related object was already
++            # loaded (e.g., via a nested prefetch_related with a custom
++            # queryset that selected different fields).
++            if not self.related.field.is_cached(rel_obj):
++                self.related.field.set_cached_value(rel_obj, instance)
+         return queryset, rel_obj_attr, instance_attr, True, self.related.get_cache_name(), False
+ 
+     def __get__(self, instance, cls=None):
+diff --git a/tests/prefetch_related/models.py b/tests/prefetch_related/models.py
+index 0ded7e8b4a..cf9e384a2a 100644
+--- a/tests/prefetch_related/models.py
++++ b/tests/prefetch_related/models.py
+@@ -282,3 +282,22 @@ class Flea(models.Model):
+     current_room = models.ForeignKey(Room, models.SET_NULL, related_name='fleas', null=True)
+     pets_visited = models.ManyToManyField(Pet, related_name='fleas_hosted')
+     people_visited = models.ManyToManyField(Person, related_name='fleas_hosted')
++
++
++# Models for deferred fields with prefetch_related test
++class User(models.Model):
++    email = models.EmailField()
++    kind = models.CharField(
++        max_length=10, choices=[("ADMIN", "Admin"), ("REGULAR", "Regular")]
++    )
++
++    class Meta:
++        ordering = ['id']
++
++
++class Profile(models.Model):
++    full_name = models.CharField(max_length=255)
++    user = models.OneToOneField(User, models.CASCADE)
++
++    class Meta:
++        ordering = ['id']
+diff --git a/tests/prefetch_related/tests.py b/tests/prefetch_related/tests.py
+index 4ea7fccd5e..3ebd7fd208 100644
+--- a/tests/prefetch_related/tests.py
++++ b/tests/prefetch_related/tests.py
+@@ -1614,3 +1614,75 @@ class ReadPrefetchedObjectsCacheTests(TestCase):
+         with self.assertNumQueries(4):
+             # AuthorWithAge -> Author -> FavoriteAuthors, Book
+             self.assertSequenceEqual(authors, [self.author1, self.author2])
++
++
++class DeferredFieldsPrefetchTests(TestCase):
++    """
++    Test that deferred fields are handled correctly when prefetch_related
++    follows a relationship back to an object that has already been loaded
++    with different deferred fields.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        # Import here to avoid circular imports
++        from .models import User, Profile
++        cls.user = User.objects.create(
++            email="test@example.com",
++            kind="ADMIN",
++        )
++        cls.profile = Profile.objects.create(user=cls.user, full_name="Test Tester")
++
++    def test_only_related_queryset(self):
++        """
++        When prefetching a relation back to the "parent" object with a custom
++        queryset that specifies different deferred fields (via only()),
++        the prefetched object should have the correct deferred fields from the
++        custom queryset, not from the parent object.
++        """
++        from .models import User, Profile
++
++        queryset = User.objects.only("email").prefetch_related(
++            Prefetch(
++                "profile",
++                queryset=Profile.objects.prefetch_related(
++                    Prefetch("user", queryset=User.objects.only("kind"))
++                ),
++            ),
++        )
++        with self.assertNumQueries(3):
++            user = queryset.first()
++
++        # The inner User prefetch has only("kind"), so "kind" should be loaded
++        # (not deferred). Without the fix, the prefetched User incorrectly
++        # inherits the deferred fields from the outer queryset (which defers
++        # "kind" because only "email" was loaded).
++        with self.assertNumQueries(0):
++            # Accessing kind should NOT trigger an additional query
++            self.assertEqual(user.profile.user.kind, "ADMIN")
++
++    def test_only_related_queryset_deferred_fields(self):
++        """
++        Verify that get_deferred_fields() returns the correct set of deferred
++        fields for the prefetched object.
++        """
++        from .models import User, Profile
++
++        queryset = User.objects.only("email").prefetch_related(
++            Prefetch(
++                "profile",
++                queryset=Profile.objects.prefetch_related(
++                    Prefetch("user", queryset=User.objects.only("kind"))
++                ),
++            ),
++        )
++        user = queryset.first()
++
++        # The inner prefetched User should have "email" deferred (not "kind")
++        # because the inner queryset uses only("kind").
++        inner_user = user.profile.user
++        deferred = inner_user.get_deferred_fields()
++        # "kind" should NOT be in deferred fields
++        self.assertNotIn('kind', deferred)
++        # "email" should be in deferred fields
++        self.assertIn('email', deferred)

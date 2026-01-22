@@ -1,0 +1,148 @@
+diff --git a/xarray/core/common.py b/xarray/core/common.py
+index 3c328f42..1642155c 100644
+--- a/xarray/core/common.py
++++ b/xarray/core/common.py
+@@ -2023,7 +2023,7 @@ def get_chunksizes(
+ 
+     chunks: dict[Any, tuple[int, ...]] = {}
+     for v in variables:
+-        if hasattr(v.data, "chunks"):
++        if v.chunks is not None:
+             for dim, c in v.chunksizes.items():
+                 if dim in chunks and c != chunks[dim]:
+                     raise ValueError(
+diff --git a/xarray/tests/test_dataset_chunks_lazy.py b/xarray/tests/test_dataset_chunks_lazy.py
+new file mode 100644
+index 00000000..8b260bd6
+--- /dev/null
++++ b/xarray/tests/test_dataset_chunks_lazy.py
+@@ -0,0 +1,129 @@
++"""
++Test that accessing the `chunks` property on lazily-loaded datasets
++doesn't load data into memory.
++
++Regression test for https://github.com/pydata/xarray/issues/6516
++"""
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++from xarray import Dataset, Variable
++from xarray.core import indexing
++from xarray.core.common import get_chunksizes
++
++from . import InaccessibleArray, UnexpectedDataAccess
++
++
++class TestChunksLazyLoading:
++    """Test that accessing chunks doesn't load data into memory."""
++
++    def test_get_chunksizes_with_lazy_data(self) -> None:
++        """Test that get_chunksizes doesn't trigger data loading for lazy arrays."""
++        # Create variables with InaccessibleArray to ensure data is not accessed
++        lazy_data = InaccessibleArray(np.zeros((10, 20)))
++        var = Variable(("x", "y"), lazy_data)
++
++        # get_chunksizes should return empty dict for non-chunked variables
++        # without triggering data access
++        result = get_chunksizes([var])
++        assert result == {}
++
++    def test_dataset_chunks_with_lazy_data(self) -> None:
++        """Test that Dataset.chunks doesn't load data for lazily-loaded datasets."""
++        # Create a dataset with lazily-loaded data that raises if accessed
++        lazy_data = InaccessibleArray(np.zeros((10, 20)))
++        lazy_var = Variable(("x", "y"), lazy_data)
++
++        ds = Dataset({"var": lazy_var})
++
++        # Accessing chunks should not trigger data loading
++        # For non-chunked data, this should return an empty dict
++        result = ds.chunks
++        assert result == {}
++
++    def test_dataset_chunksizes_with_lazy_data(self) -> None:
++        """Test that Dataset.chunksizes doesn't load data for lazily-loaded datasets."""
++        # Create a dataset with lazily-loaded data that raises if accessed
++        lazy_data = InaccessibleArray(np.zeros((10, 20)))
++        lazy_var = Variable(("x", "y"), lazy_data)
++
++        ds = Dataset({"var": lazy_var})
++
++        # Accessing chunksizes should not trigger data loading
++        # For non-chunked data, this should return an empty dict
++        result = ds.chunksizes
++        assert result == {}
++
++    def test_dataset_chunks_does_not_access_data(self) -> None:
++        """Test that accessing chunks on a Dataset doesn't trigger data loading.
++        
++        This is a regression test for GH#6516 where accessing ds.chunks would
++        load the entire dataset into memory for zarr-backed arrays.
++        """
++        # Create multiple variables with InaccessibleArray
++        var1_data = InaccessibleArray(np.zeros((5, 10)))
++        var2_data = InaccessibleArray(np.ones((5, 10)))
++
++        var1 = Variable(("x", "y"), var1_data)
++        var2 = Variable(("x", "y"), var2_data)
++
++        ds = Dataset({"var1": var1, "var2": var2})
++
++        # This should NOT raise UnexpectedDataAccess
++        # Previously this would fail because hasattr(v.data, "chunks")
++        # would trigger data loading through Variable.data property
++        chunks = ds.chunks
++        assert chunks == {}
++
++    def test_variable_chunks_property_no_data_load(self) -> None:
++        """Test that Variable.chunks doesn't load data for lazy arrays."""
++        lazy_data = InaccessibleArray(np.zeros((10, 20)))
++        var = Variable(("x", "y"), lazy_data)
++
++        # Variable.chunks accesses _data.chunks directly, not .data
++        # So it should not trigger data loading
++        result = var.chunks
++        assert result is None
++
++    @pytest.mark.parametrize("method", ["chunks", "chunksizes"])
++    def test_chunks_methods_lazy(self, method) -> None:
++        """Test both chunks and chunksizes properties with lazy data."""
++        lazy_data = InaccessibleArray(np.zeros((10, 20)))
++        var = Variable(("x", "y"), lazy_data)
++        ds = Dataset({"var": var})
++
++        # Neither method should trigger data access
++        result = getattr(ds, method)
++        assert result == {}
++
++
++class TestChunksWithLazilyIndexedArray:
++    """Test chunks behavior with LazilyIndexedArray wrapper."""
++
++    def test_lazily_indexed_array_chunks(self) -> None:
++        """Test that LazilyIndexedArray doesn't trigger loading when checking chunks."""
++        # This simulates the zarr backend's behavior more closely
++        inner_data = InaccessibleArray(np.zeros((10, 20)))
++        lazy_indexed = indexing.LazilyIndexedArray(inner_data)
++        var = Variable(("x", "y"), lazy_indexed)
++
++        ds = Dataset({"var": var})
++
++        # Accessing chunks should not load data
++        result = ds.chunks
++        assert result == {}
++
++    def test_memory_cached_array_chunks(self) -> None:
++        """Test that MemoryCachedArray doesn't trigger loading when checking chunks."""
++        inner_data = InaccessibleArray(np.zeros((10, 20)))
++        cow_array = indexing.CopyOnWriteArray(inner_data)
++        cached = indexing.MemoryCachedArray(cow_array)
++        var = Variable(("x", "y"), cached)
++
++        ds = Dataset({"var": var})
++
++        # Accessing chunks should not load data
++        result = ds.chunks
++        assert result == {}

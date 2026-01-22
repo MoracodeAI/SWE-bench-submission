@@ -1,0 +1,337 @@
+diff --git a/astropy/io/fits/card.py b/astropy/io/fits/card.py
+index 118bfced89..6ac461176c 100644
+--- a/astropy/io/fits/card.py
++++ b/astropy/io/fits/card.py
+@@ -1299,6 +1299,29 @@ def _format_value(value):
+ 
+ def _format_float(value):
+     """Format a floating number to make sure it gets the decimal point."""
++    # First try Python's default string representation, which is often
++    # the shortest that gives a value that will correctly round-trip
++    # through float(). This avoids unneeded precision like
++    # 0.009124999999999999 for 0.009125.
++    value_str = str(value)
++
++    # Handle exponential notation - normalize to uppercase 'E' and fix exponent padding
++    if "e" in value_str or "E" in value_str:
++        value_str = value_str.upper()
++        significand, exponent = value_str.split("E")
++        if exponent[0] in ("+", "-"):
++            sign = exponent[0]
++            exponent = exponent[1:]
++        else:
++            sign = ""
++        value_str = f"{significand}E{sign}{int(exponent):02d}"
++
++    # Use the shorter representation if it fits and represents a float correctly
++    # (has decimal point or E notation)
++    if len(value_str) <= 20 and ("." in value_str or "E" in value_str):
++        return value_str
++
++    # Fall back to the .16G format for full precision or very large/small numbers
+     value_str = f"{value:.16G}"
+     if "." not in value_str and "E" not in value_str:
+         value_str += ".0"
+diff --git a/astropy/io/fits/tests/test_card_float_representation.py b/astropy/io/fits/tests/test_card_float_representation.py
+new file mode 100644
+index 0000000000..0719afc328
+--- /dev/null
++++ b/astropy/io/fits/tests/test_card_float_representation.py
+@@ -0,0 +1,126 @@
++"""
++Tests for the fix of the issue where io.fits.Card may use a string 
++representation of floats that is larger than necessary.
++
++This is a regression test for:
++https://github.com/astropy/astropy/issues/14508
++
++The issue is that floats like 0.009125 were being formatted as
++"0.009124999999999999" instead of "0.009125", which forced comments 
++to be truncated unnecessarily.
++"""
++
++import pytest
++
++from astropy.io import fits
++from astropy.io.fits.card import _format_float
++
++
++class TestCardFloatRepresentation:
++    """
++    Tests for Card float value representation fix.
++    
++    Regression test for https://github.com/astropy/astropy/issues/14508
++    """
++    
++    def test_format_float_uses_shortest_representation(self):
++        """Test that _format_float uses Python's shorter str() when possible."""
++        # The specific case from the issue
++        result = _format_float(0.009125)
++        assert result == '0.009125', f'Expected "0.009125", got {repr(result)}'
++        
++        # Other simple cases that should use short representation
++        assert _format_float(0.1) == '0.1'
++        assert _format_float(0.5) == '0.5'
++        assert _format_float(1.5) == '1.5'
++        assert _format_float(123.456) == '123.456'
++    
++    def test_hierarch_card_with_float_preserves_comment(self):
++        """
++        Test that a HIERARCH card with a float value preserves its comment.
++        
++        This is the main regression test from the issue.
++        Before the fix, creating a card with keyword 'HIERARCH ESO IFM CL RADIUS',
++        value 0.009125, and a long comment would cause the comment to be truncated
++        because 0.009125 was being expanded to '0.009124999999999999'.
++        """
++        keyword = 'HIERARCH ESO IFM CL RADIUS'
++        value = 0.009125
++        comment = '[m] radius arround actuator to avoid'
++        
++        # Create the card - this should NOT emit a warning about truncation
++        c = fits.Card(keyword, value, comment)
++        
++        # Check that the card image uses the short representation
++        card_str = str(c)
++        assert '0.009125' in card_str, f'Card should contain "0.009125": {card_str}'
++        assert '0.009124999999999999' not in card_str, \
++            f'Card should NOT contain "0.009124999999999999": {card_str}'
++        
++        # Check that the comment is preserved
++        assert c.comment == comment
++        assert comment in card_str, f'Full comment should be preserved: {card_str}'
++    
++    def test_card_float_value_roundtrip(self):
++        """Test that float values round-trip correctly through Card."""
++        test_values = [0.009125, 0.1, 0.5, 1.5, 123.456, 1e-5, -0.009125]
++        
++        for value in test_values:
++            c = fits.Card('TEST', value)
++            assert c.value == value, f'Value {value} did not round-trip correctly'
++    
++    def test_format_float_length_constraint(self):
++        """Test that _format_float output is always 20 characters or less."""
++        test_values = [0.009125, 0.1, 1e10, 1e-10, 1.23456789012345e50, 
++                       -1.23456789012345e-50, 3.141592653589793238]
++        
++        for value in test_values:
++            result = _format_float(value)
++            assert len(result) <= 20, \
++                f'_format_float output too long ({len(result)}): {value} -> {repr(result)}'
++    
++    def test_card_no_warning_for_preservable_comment(self):
++        """
++        Test that no VerifyWarning is raised when creating a card 
++        where the comment can be preserved with the short float representation.
++        """
++        keyword = 'HIERARCH ESO IFM CL RADIUS'
++        value = 0.009125
++        comment = '[m] radius arround actuator to avoid'
++        
++        # This should not raise any warnings
++        import warnings
++        with warnings.catch_warnings(record=True) as w:
++            warnings.simplefilter("always")
++            c = fits.Card(keyword, value, comment)
++            
++            # Filter for VerifyWarning about truncation
++            truncation_warnings = [x for x in w if 'truncated' in str(x.message).lower()]
++            assert len(truncation_warnings) == 0, \
++                f'Unexpected truncation warning: {[str(x.message) for x in truncation_warnings]}'
++    
++    def test_format_float_exponential_notation(self):
++        """Test exponential notation formatting."""
++        # Small numbers that use exponential notation
++        result = _format_float(1e-10)
++        assert result == '1E-10', f'Expected "1E-10", got {repr(result)}'
++        
++        # Very small numbers
++        result = _format_float(1.5e-20)
++        assert 'E-20' in result
++        assert len(result) <= 20
++    
++    def test_format_float_preserves_precision(self):
++        """Test that _format_float preserves necessary precision."""
++        # These values should round-trip through float parsing
++        test_values = [
++            1.23456789012345,  # High precision
++            3.14159265358979,  # Pi approximation
++            2.71828182845904,  # e approximation
++        ]
++        
++        for value in test_values:
++            result = _format_float(value)
++            parsed = float(result)
++            assert parsed == value, \
++                f'Precision lost: {value} -> {result} -> {parsed}'
+diff --git a/astropy/io/fits/tests/test_float_format_fix.py b/astropy/io/fits/tests/test_float_format_fix.py
+new file mode 100644
+index 0000000000..d19cf4c2ab
+--- /dev/null
++++ b/astropy/io/fits/tests/test_float_format_fix.py
+@@ -0,0 +1,165 @@
++# Licensed under a 3-clause BSD style license - see PYFITS.rst
++"""
++Tests for the fix to _format_float that uses Python's str() representation
++when it produces a shorter result that fits within 20 characters.
++
++Regression test for https://github.com/astropy/astropy/issues/14508
++"""
++
++import pytest
++
++from astropy.io import fits
++from astropy.io.fits.card import _format_float, _pad
++
++
++class TestFloatFormatFix:
++    """
++    Test that _format_float uses Python's shorter str() representation
++    when appropriate, avoiding unnecessary precision expansion.
++    """
++
++    def test_format_float_short_representation(self):
++        """
++        Test that float values like 0.009125 are not unnecessarily expanded
++        to longer representations like 0.009124999999999999.
++        """
++        # The specific case from the issue
++        assert _format_float(0.009125) == "0.009125"
++
++        # Other similar cases
++        assert _format_float(0.1) == "0.1"
++        assert _format_float(0.5) == "0.5"
++        assert _format_float(1.5) == "1.5"
++        assert _format_float(123.456) == "123.456"
++
++    def test_format_float_exponential_notation(self):
++        """
++        Test that exponential notation is properly normalized with uppercase E
++        and properly padded exponent.
++        """
++        # Small numbers that Python represents in exponential notation
++        result = _format_float(1e-10)
++        assert "E" in result
++        assert "e" not in result
++
++        # Large numbers that Python represents in exponential notation
++        result = _format_float(1e20)
++        assert "E" in result
++        assert "e" not in result
++
++    def test_format_float_preserves_precision_when_needed(self):
++        """
++        Test that full precision is preserved when the short representation
++        would lose information.
++        """
++        # Very precise values should still use full precision
++        value = 1.2345678901234567
++        result = _format_float(value)
++        # Should have reasonable precision
++        assert len(result) <= 20
++
++    def test_format_float_integer_float(self):
++        """
++        Test that integer-like floats get a decimal point.
++        """
++        result = _format_float(1.0)
++        assert "." in result or "E" in result
++
++        result = _format_float(100.0)
++        assert "." in result or "E" in result
++
++    def test_hierarch_card_float_with_long_keyword(self):
++        """
++        Regression test for the specific issue reported: HIERARCH cards with
++        float values should not unnecessarily expand the float representation
++        causing comment truncation.
++
++        https://github.com/astropy/astropy/issues/14508
++        """
++        # Create a HIERARCH card similar to the one in the issue
++        c = fits.Card(
++            "HIERARCH ESO IFM CL RADIUS",
++            0.009125,
++            "[m] radius arround actuator to avoid",
++        )
++
++        card_str = str(c)
++
++        # The card should contain 0.009125, not 0.009124999999999999
++        assert "0.009125" in card_str
++        assert "0.009124999999999999" not in card_str
++
++        # The comment should not be truncated
++        assert "[m] radius arround actuator to avoid" in card_str
++
++    def test_card_float_value_no_warning(self):
++        """
++        Test that creating a Card with a float value that has a short
++        representation does not produce a truncation warning.
++        """
++        import warnings
++
++        # This should not produce any warnings
++        with warnings.catch_warnings(record=True) as w:
++            warnings.simplefilter("always")
++            c = fits.Card(
++                "HIERARCH ESO IFM CL RADIUS",
++                0.009125,
++                "[m] radius arround actuator to avoid",
++            )
++            _ = str(c)  # Force card formatting
++
++            # Filter for VerifyWarning about truncation
++            truncation_warnings = [
++                x for x in w if "truncated" in str(x.message).lower()
++            ]
++            assert len(truncation_warnings) == 0
++
++    def test_format_float_various_values(self):
++        """
++        Test _format_float with various float values to ensure correct behavior.
++        """
++        # Values that should use the short representation
++        test_values = [
++            (0.009125, "0.009125"),
++            (0.1, "0.1"),
++            (0.25, "0.25"),
++            (1.0, "1.0"),
++            (10.5, "10.5"),
++            (100.0, "100.0"),
++        ]
++
++        for value, expected in test_values:
++            result = _format_float(value)
++            assert result == expected, f"_format_float({value}) = {result}, expected {expected}"
++
++    def test_format_float_round_trip(self):
++        """
++        Test that formatted float values can be parsed back to the same value.
++        """
++        test_values = [0.009125, 0.1, 0.5, 1.5, 123.456, 1e-5, 1e10]
++
++        for value in test_values:
++            formatted = _format_float(value)
++            parsed = float(formatted)
++            assert parsed == value, f"Round trip failed for {value}: {formatted} -> {parsed}"
++
++    def test_card_with_standard_keyword_float(self):
++        """
++        Test that standard (non-HIERARCH) cards also benefit from the fix.
++        """
++        c = fits.Card("TESTVAL", 0.009125, "A test value")
++        card_str = str(c)
++
++        assert "0.009125" in card_str
++        assert "0.009124999999999999" not in card_str
++
++    def test_complex_value_formatting(self):
++        """
++        Test that complex values also use the shorter representation.
++        """
++        c = fits.Card("COMPLEX", 0.009125 + 0.009125j)
++        card_str = str(c)
++
++        # Both real and imaginary parts should use short representation
++        assert "0.009124999999999999" not in card_str

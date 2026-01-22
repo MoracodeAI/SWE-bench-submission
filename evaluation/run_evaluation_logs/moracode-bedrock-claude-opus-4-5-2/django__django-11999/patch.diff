@@ -1,0 +1,79 @@
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index ee45bb941e..7879115ee4 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -763,8 +763,9 @@ class Field(RegisterLookupMixin):
+             if not getattr(cls, self.attname, None):
+                 setattr(cls, self.attname, self.descriptor_class(self))
+         if self.choices is not None:
+-            setattr(cls, 'get_%s_display' % self.name,
+-                    partialmethod(cls._get_FIELD_display, field=self))
++            if 'get_%s_display' % self.name not in cls.__dict__:
++                setattr(cls, 'get_%s_display' % self.name,
++                        partialmethod(cls._get_FIELD_display, field=self))
+ 
+     def get_filter_kwargs_for_object(self, obj):
+         """
+diff --git a/tests/model_fields/tests.py b/tests/model_fields/tests.py
+index 0d6e930b06..dee2e5df7d 100644
+--- a/tests/model_fields/tests.py
++++ b/tests/model_fields/tests.py
+@@ -300,3 +300,58 @@ class GetChoicesLimitChoicesToTests(TestCase):
+             field.get_choices(include_blank=False, limit_choices_to={}),
+             [self.bar1, self.bar2],
+         )
++
++
++class GetFieldDisplayOverrideTests(SimpleTestCase):
++    """
++    Tests for overriding get_FIELD_display() method.
++    Regression tests for #30931.
++    """
++
++    def test_overriding_get_FIELD_display(self):
++        """
++        Users should be able to override get_FIELD_display() on model classes.
++        """
++        class FooBar(models.Model):
++            foo_bar = models.CharField(max_length=20, choices=[('a', 'foo'), ('b', 'bar')])
++
++            def get_foo_bar_display(self):
++                return 'something'
++
++            class Meta:
++                app_label = 'model_fields'
++
++        f = FooBar(foo_bar='a')
++        # The user's custom method should be called, not the auto-generated one
++        self.assertEqual(f.get_foo_bar_display(), 'something')
++
++    def test_overriding_get_FIELD_display_with_call_to_super(self):
++        """
++        Users can call the default implementation via _get_FIELD_display.
++        """
++        class FooBar2(models.Model):
++            foo_bar = models.CharField(max_length=20, choices=[('a', 'foo'), ('b', 'bar')])
++
++            def get_foo_bar_display(self):
++                return 'Custom: %s' % self._get_FIELD_display(
++                    self._meta.get_field('foo_bar')
++                )
++
++            class Meta:
++                app_label = 'model_fields'
++
++        f = FooBar2(foo_bar='a')
++        self.assertEqual(f.get_foo_bar_display(), 'Custom: foo')
++
++    def test_default_get_FIELD_display_still_works(self):
++        """
++        The default get_FIELD_display() should still work if not overridden.
++        """
++        class FooBar3(models.Model):
++            foo_bar = models.CharField(max_length=20, choices=[('a', 'foo'), ('b', 'bar')])
++
++            class Meta:
++                app_label = 'model_fields'
++
++        f = FooBar3(foo_bar='a')
++        self.assertEqual(f.get_foo_bar_display(), 'foo')

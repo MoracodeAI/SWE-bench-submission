@@ -1,0 +1,89 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index cd02eaad5..1a3bd60c7 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -796,7 +796,7 @@ class PyMethod(PyObject):
+         if 'classmethod' in self.options:
+             return _('%s() (%s class method)') % (methname, clsname)
+         elif 'property' in self.options:
+-            return _('%s() (%s property)') % (methname, clsname)
++            return _('%s (%s property)') % (methname, clsname)
+         elif 'staticmethod' in self.options:
+             return _('%s() (%s static method)') % (methname, clsname)
+         else:
+diff --git a/tests/test_domain_py.py b/tests/test_domain_py.py
+index 682ea76e1..427ed7def 100644
+--- a/tests/test_domain_py.py
++++ b/tests/test_domain_py.py
+@@ -1250,3 +1250,71 @@ def test_warn_missing_reference(app, status, warning):
+     assert 'index.rst:6: WARNING: undefined label: no-label' in warning.getvalue()
+     assert ('index.rst:6: WARNING: Failed to create a cross reference. A title or caption not found: existing-label'
+             in warning.getvalue())
++
++
++class TestPyMethodPropertyIndexEntry:
++    """Test class to verify that py:method with :property: option generates
++    index entry without parentheses (regression test for issue).
++    """
++
++    def test_pymethod_property_index_no_parens(self, app):
++        """Test that py:method with :property: generates index entry without parens.
++
++        This is a regression test for the bug where index entry for py:method
++        with :property: option incorrectly included parentheses like 'meth5() (Class property)'
++        instead of 'meth5 (Class property)'.
++        """
++        text = (".. py:class:: Foo\n"
++                "\n"
++                "   .. py:method:: bar\n"
++                "      :property:\n")
++        doctree = restructuredtext.parse(app, text)
++
++        # The index entry for a property should NOT have parentheses
++        # Correct: 'bar (Foo property)'
++        # Wrong:   'bar() (Foo property)'
++        assert_node(doctree[1][1][0], addnodes.index,
++                    entries=[('single', 'bar (Foo property)', 'Foo.bar', '', None)])
++
++    def test_pymethod_property_vs_pyproperty_index_consistency(self, app):
++        """Test that py:method with :property: and py:property generate same index format.
++
++        Both should generate index entries without parentheses.
++        """
++        # Test py:method with :property:
++        text_method = (".. py:class:: Class1\n"
++                       "\n"
++                       "   .. py:method:: prop\n"
++                       "      :property:\n")
++        doctree_method = restructuredtext.parse(app, text_method)
++
++        # Test py:property
++        text_property = (".. py:class:: Class2\n"
++                         "\n"
++                         "   .. py:property:: prop\n")
++        doctree_property = restructuredtext.parse(app, text_property)
++
++        # Get the index entry text from py:method with :property:
++        method_index_entry = doctree_method[1][1][0]['entries'][0][1]
++
++        # Get the index entry text from py:property
++        property_index_entry = doctree_property[1][1][0]['entries'][0][1]
++
++        # Both should be "prop (ClassName property)" without parentheses after prop
++        assert 'prop (Class1 property)' == method_index_entry
++        assert 'prop (Class2 property)' == property_index_entry
++
++        # Neither should have parentheses after the property name
++        assert 'prop()' not in method_index_entry
++        assert 'prop()' not in property_index_entry
++
++    def test_pymethod_regular_still_has_parens(self, app):
++        """Test that regular py:method (not property) still has parentheses in index."""
++        text = (".. py:class:: Foo\n"
++                "\n"
++                "   .. py:method:: regular_meth\n")
++        doctree = restructuredtext.parse(app, text)
++
++        # Regular method should have parentheses
++        assert_node(doctree[1][1][0], addnodes.index,
++                    entries=[('single', 'regular_meth() (Foo method)', 'Foo.regular_meth', '', None)])

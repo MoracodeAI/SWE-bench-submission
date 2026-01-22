@@ -1,0 +1,801 @@
+diff --git a/sympy/stats/crv_types.py b/sympy/stats/crv_types.py
+index fff7da80ae..659919e133 100644
+--- a/sympy/stats/crv_types.py
++++ b/sympy/stats/crv_types.py
+@@ -47,7 +47,8 @@
+ 
+ from sympy import (log, sqrt, pi, S, Dummy, Interval, sympify, gamma,
+                    Piecewise, And, Eq, binomial, factorial, Sum, floor, Abs,
+-                   Lambda, Basic, lowergamma, erf, erfc, I)
++                   Lambda, Basic, lowergamma, uppergamma, erf, erfc, I,
++                   hyper, sin, asin, atan)
+ from sympy import beta as beta_fn
+ from sympy import cos, exp, besseli
+ from sympy.stats.crv import (SingleContinuousPSpace, SingleContinuousDistribution,
+@@ -150,8 +151,20 @@ def rv(symbol, cls, args):
+ class ArcsinDistribution(SingleContinuousDistribution):
+     _argnames = ('a', 'b')
+ 
++    @property
++    def set(self):
++        return Interval(self.a, self.b)
++
+     def pdf(self, x):
+-        return 1/(pi*sqrt((x - self.a)*(self.b - x)))
++        a, b = self.a, self.b
++        return 1/(pi*sqrt((x - a)*(b - x)))
++
++    def _cdf(self, x):
++        a, b = self.a, self.b
++        return Piecewise(
++            (S.Zero, x < a),
++            (2*asin(sqrt((x - a)/(b - a)))/pi, x <= b),
++            (S.One, True))
+ 
+ def Arcsin(name, a=0, b=1):
+     r"""
+@@ -666,10 +679,18 @@ def ChiSquared(name, k):
+ class DagumDistribution(SingleContinuousDistribution):
+     _argnames = ('p', 'a', 'b')
+ 
++    set = Interval(0, oo)
++
+     def pdf(self, x):
+         p, a, b = self.p, self.a, self.b
+         return a*p/x*((x/b)**(a*p)/(((x/b)**a + 1)**(p + 1)))
+ 
++    def _cdf(self, x):
++        p, a, b = self.p, self.a, self.b
++        return Piecewise(
++            ((S.One + (x/b)**(-a))**(-p), x >= 0),
++            (S.Zero, True))
++
+ 
+ def Dagum(name, p, a, b):
+     r"""
+@@ -786,7 +807,7 @@ def Erlang(name, k, l):
+     .. [2] http://mathworld.wolfram.com/ErlangDistribution.html
+     """
+ 
+-    return rv(name, GammaDistribution, (k, 1/l))
++    return rv(name, GammaDistribution, (k, S.One/l))
+ 
+ #-------------------------------------------------------------------------------
+ # Exponential distribution -----------------------------------------------------
+@@ -1042,6 +1063,12 @@ def pdf(self, x):
+         a, s, m = self.a, self.s, self.m
+         return a/s * ((x-m)/s)**(-1-a) * exp(-((x-m)/s)**(-a))
+ 
++    def _cdf(self, x):
++        a, s, m = self.a, self.s, self.m
++        return Piecewise(
++            (exp(-((x-m)/s)**(-a)), x >= m),
++            (S.Zero, True))
++
+ def Frechet(name, a, s=1, m=0):
+     r"""
+     Create a continuous random variable with a Frechet distribution.
+@@ -1111,6 +1138,12 @@ def pdf(self, x):
+     def sample(self):
+         return random.gammavariate(self.k, self.theta)
+ 
++    def _cdf(self, x):
++        k, theta = self.k, self.theta
++        return Piecewise(
++            (lowergamma(k, x/theta)/gamma(k), x > 0),
++            (S.Zero, True))
++
+ 
+ def Gamma(name, k, theta):
+     r"""
+@@ -1200,6 +1233,12 @@ def pdf(self, x):
+         a, b = self.a, self.b
+         return b**a/gamma(a) * x**(-a-1) * exp(-b/x)
+ 
++    def _cdf(self, x):
++        a, b = self.a, self.b
++        return Piecewise(
++            (uppergamma(a, b/x)/gamma(a), x > 0),
++            (S.Zero, True))
++
+ def GammaInverse(name, a, b):
+     r"""
+     Create a continuous random variable with an inverse Gamma distribution.
+@@ -1374,7 +1413,7 @@ def Gompertz(name, b, eta):
+ class KumaraswamyDistribution(SingleContinuousDistribution):
+     _argnames = ('a', 'b')
+ 
+-    set = Interval(0, oo)
++    set = Interval(0, 1)
+ 
+     @staticmethod
+     def check(a, b):
+@@ -1385,6 +1424,13 @@ def pdf(self, x):
+         a, b = self.a, self.b
+         return a * b * x**(a-1) * (1-x**a)**(b-1)
+ 
++    def _cdf(self, x):
++        a, b = self.a, self.b
++        return Piecewise(
++            (S.Zero, x < 0),
++            (S.One - (S.One - x**a)**b, x <= 1),
++            (S.One, True))
++
+ def Kumaraswamy(name, a, b):
+     r"""
+     Create a Continuous Random Variable with a Kumaraswamy distribution.
+@@ -1445,6 +1491,12 @@ def pdf(self, x):
+         mu, b = self.mu, self.b
+         return 1/(2*b)*exp(-Abs(x - mu)/b)
+ 
++    def _cdf(self, x):
++        mu, b = self.mu, self.b
++        return Piecewise(
++            (S.Half*exp((x - mu)/b), x < mu),
++            (S.One - S.Half*exp(-(x - mu)/b), True))
++
+ 
+ def Laplace(name, mu, b):
+     r"""
+@@ -1501,6 +1553,10 @@ def pdf(self, x):
+         mu, s = self.mu, self.s
+         return exp(-(x - mu)/s)/(s*(1 + exp(-(x - mu)/s))**2)
+ 
++    def _cdf(self, x):
++        mu, s = self.mu, self.s
++        return S.One/(S.One + exp(-(x - mu)/s))
++
+ 
+ def Logistic(name, mu, s):
+     r"""
+@@ -1711,6 +1767,12 @@ def pdf(self, x):
+         mu, omega = self.mu, self.omega
+         return 2*mu**mu/(gamma(mu)*omega**mu)*x**(2*mu - 1)*exp(-mu/omega*x**2)
+ 
++    def _cdf(self, x):
++        mu, omega = self.mu, self.omega
++        return Piecewise(
++            (lowergamma(mu, mu/omega*x**2)/gamma(mu), x > 0),
++            (S.Zero, True))
++
+ 
+ def Nakagami(name, mu, omega):
+     r"""
+@@ -2227,6 +2289,11 @@ def pdf(self, x):
+         nu = self.nu
+         return 1/(sqrt(nu)*beta_fn(S(1)/2, nu/2))*(1 + x**2/nu)**(-(nu + 1)/2)
+ 
++    def _cdf(self, x):
++        nu = self.nu
++        return S.Half + x*gamma((nu + 1)/2)/(sqrt(pi*nu)*gamma(nu/2))*hyper(
++            (S.Half, (nu + 1)/2), (S(3)/2,), -x**2/nu)
++
+ 
+ def StudentT(name, nu):
+     r"""
+@@ -2554,6 +2621,13 @@ def pdf(self, x):
+         return 1/factorial(
+             n - 1)*Sum((-1)**k*binomial(n, k)*(x - k)**(n - 1), (k, 0, floor(x)))
+ 
++    def _cdf(self, x):
++        n = self.n
++        k = Dummy("k")
++        return Piecewise(
++            (S.Zero, x < 0),
++            (1/factorial(n)*Sum((-1)**k*binomial(n, k)*(x - k)**n, (k, 0, floor(x))), x <= n),
++            (S.One, True))
+ 
+ 
+ def UniformSum(name, n):
+diff --git a/sympy/stats/tests/test_precomputed_cdf.py b/sympy/stats/tests/test_precomputed_cdf.py
+new file mode 100644
+index 0000000000..227e0b5e23
+--- /dev/null
++++ b/sympy/stats/tests/test_precomputed_cdf.py
+@@ -0,0 +1,319 @@
++"""
++Tests for precomputed CDF methods.
++
++These tests verify that the _cdf methods added to various distributions
++produce correct results where the integration-based approach fails.
++"""
++
++from __future__ import division
++
++from sympy import (S, N, sqrt, pi, Rational, lowergamma, uppergamma, gamma,
++                   exp, Symbol, simplify, diff, Piecewise, hyper, Interval,
++                   Integral, Abs, sin, asin, floor, binomial, factorial, Sum)
++from sympy.stats import (cdf, density, Arcsin, Dagum, Erlang, Frechet, Gamma,
++                         GammaInverse, Kumaraswamy, Laplace, Logistic,
++                         Nakagami, StudentT, UniformSum)
++
++from sympy.utilities.pytest import slow
++
++
++class TestPrecomputedCDF:
++    """
++    Tests for precomputed CDF methods for distributions where integration
++    doesn't work well.
++    """
++
++    def test_arcsin_cdf(self):
++        """Test Arcsin distribution CDF."""
++        # Test case from the issue
++        result = cdf(Arcsin("x", 0, 3))(1)
++        # CDF should be 2*asin(sqrt(1/3))/pi
++        assert result == 2*asin(sqrt(S(1)/3))/pi
++        
++        # Verify by checking numeric value
++        assert abs(N(result) - N(2*asin(sqrt(1/3))/pi)) < 1e-10
++        
++        # Verify bounds
++        a, b = S(0), S(3)
++        X = Arcsin("x", a, b)
++        assert cdf(X)(a) == 0
++        assert cdf(X)(b) == 1
++
++    def test_dagum_cdf(self):
++        """Test Dagum distribution CDF."""
++        # Test case from the issue
++        p, a, b = S(1)/3, S(1)/5, S(2)
++        result = cdf(Dagum("x", p, a, b))(3)
++        
++        # CDF formula: (1 + (x/b)**(-a))**(-p)
++        expected = (S.One + (S(3)/b)**(-a))**(-p)
++        assert simplify(result - expected) == 0
++        
++        # Verify by numeric evaluation
++        assert abs(N(result) - N(expected)) < 1e-10
++
++    def test_erlang_cdf(self):
++        """Test Erlang distribution CDF returns symbolic result."""
++        # Test case from the issue - should return symbolic, not float
++        result = cdf(Erlang("x", 1, 1))(1)
++        
++        # Should be symbolic expression, not a float
++        assert not result.is_Float
++        
++        # Expected: lowergamma(1, 1)/gamma(1) = 1 - exp(-1)
++        assert simplify(result - (1 - exp(-1))) == 0
++
++    def test_frechet_cdf(self):
++        """Test Frechet distribution CDF."""
++        # Test case from the issue
++        a, s, m = S(4)/3, S(1), S(2)
++        result = cdf(Frechet("x", a, s, m))(3)
++        
++        # CDF formula: exp(-((x-m)/s)**(-a))
++        expected = exp(-((S(3) - m)/s)**(-a))
++        assert simplify(result - expected) == 0
++
++    def test_gamma_cdf(self):
++        """Test Gamma distribution CDF."""
++        # Test case from the issue - use S(1)/10 to avoid float
++        k, theta = S(1)/10, S(2)
++        result = cdf(Gamma("x", k, theta))(3)
++        
++        # CDF formula: lowergamma(k, x/theta)/gamma(k)
++        expected = lowergamma(k, S(3)/theta)/gamma(k)
++        assert simplify(result - expected) == 0
++
++    def test_gamma_inverse_cdf(self):
++        """Test GammaInverse distribution CDF."""
++        # Test case from the issue
++        a, b = S(5)/7, S(2)
++        result = cdf(GammaInverse("x", a, b))(3)
++        
++        # CDF formula: uppergamma(a, b/x)/gamma(a)
++        expected = uppergamma(a, b/S(3))/gamma(a)
++        assert simplify(result - expected) == 0
++
++    def test_kumaraswamy_cdf(self):
++        """Test Kumaraswamy distribution CDF."""
++        # Test case from the issue
++        a, b = S(1)/123, S(5)
++        result = cdf(Kumaraswamy("x", a, b))(S(1)/3)
++        
++        # CDF formula: 1 - (1 - x**a)**b
++        x_val = S(1)/3
++        expected = S.One - (S.One - x_val**a)**b
++        assert simplify(result - expected) == 0
++
++    def test_laplace_cdf(self):
++        """Test Laplace distribution CDF."""
++        # Test case from the issue
++        mu, b = S(2), S(3)
++        result = cdf(Laplace("x", mu, b))(5)
++        
++        # CDF for x >= mu: 1 - exp(-(x-mu)/b)/2
++        expected = S.One - S.Half*exp(-(S(5) - mu)/b)
++        assert simplify(result - expected) == 0
++        
++        # Also test for x < mu
++        result_below = cdf(Laplace("x", mu, b))(1)
++        expected_below = S.Half*exp((S(1) - mu)/b)
++        assert simplify(result_below - expected_below) == 0
++
++    def test_logistic_cdf(self):
++        """Test Logistic distribution CDF."""
++        # Test case from the issue - use S(1)/10 to avoid float
++        mu, s = S(1), S(1)/10
++        result = cdf(Logistic("x", mu, s))(2)
++        
++        # CDF formula: 1/(1 + exp(-(x-mu)/s))
++        expected = S.One/(S.One + exp(-(S(2) - mu)/s))
++        assert simplify(result - expected) == 0
++
++    def test_nakagami_cdf(self):
++        """Test Nakagami distribution CDF."""
++        # Test case from the issue
++        mu, omega = S(7)/3, S(1)
++        result = cdf(Nakagami("x", mu, omega))(2)
++        
++        # CDF formula: lowergamma(mu, mu*x**2/omega)/gamma(mu)
++        expected = lowergamma(mu, mu*S(4)/omega)/gamma(mu)
++        assert simplify(result - expected) == 0
++
++    def test_studentt_cdf(self):
++        """Test StudentT distribution CDF."""
++        # Test case from the issue
++        nu = S(10)
++        result = cdf(StudentT("x", nu))(2)
++        
++        # CDF should be expressed in terms of hypergeometric function
++        # 1/2 + x*gamma((nu+1)/2)/(sqrt(pi*nu)*gamma(nu/2))*hyper((1/2,(nu+1)/2),(3/2,),-x**2/nu)
++        x_val = S(2)
++        expected = S.Half + x_val*gamma((nu + 1)/2)/(sqrt(pi*nu)*gamma(nu/2))*hyper(
++            (S.Half, (nu + 1)/2), (S(3)/2,), -x_val**2/nu)
++        assert simplify(result - expected) == 0
++
++    def test_uniformsum_cdf(self):
++        """Test UniformSum distribution CDF."""
++        # Test case from the issue
++        n = S(5)
++        result = cdf(UniformSum("x", n))(2)
++        
++        # CDF formula should be a sum involving binomial coefficients
++        # Result is a Sum object; verify it evaluates correctly
++        assert result.has(Sum)
++
++
++class TestPrecomputedCDFByDifferentiation:
++    """
++    Test that differentiating the CDF yields the PDF for distributions
++    with precomputed CDFs.
++    """
++    
++    @slow
++    def test_cdf_derivative_equals_pdf(self):
++        """
++        Test that d/dx CDF(x) = PDF(x) for several distributions.
++        This is a powerful test of CDF correctness.
++        """
++        z = Symbol('z', positive=True)
++        
++        distributions = [
++            ('Arcsin', Arcsin("x", 0, 1)),
++            ('Dagum', Dagum("x", S(1)/2, S(1)/2, 1)),
++            ('Frechet', Frechet("x", 2, 1, 0)),
++            ('Gamma', Gamma("x", 2, 1)),
++            ('GammaInverse', GammaInverse("x", 2, 1)),
++            ('Kumaraswamy', Kumaraswamy("x", 2, 3)),
++            ('Nakagami', Nakagami("x", 2, 1)),
++        ]
++        
++        for name, X in distributions:
++            pdf = density(X)(z)
++            cdf_func = cdf(X)
++            
++            # Get the CDF expression
++            cdf_expr = cdf_func(z)
++            
++            # For Piecewise, we need to check the main part
++            if isinstance(cdf_expr, Piecewise):
++                # Get the non-trivial piece (usually the first one)
++                for expr, cond in cdf_expr.args:
++                    if expr != 0 and expr != 1:
++                        cdf_main = expr
++                        break
++                cdf_derivative = diff(cdf_main, z)
++            else:
++                cdf_derivative = diff(cdf_expr, z)
++            
++            # Simplify and compare
++            difference = simplify(cdf_derivative - pdf)
++            # Allow for small numerical differences in simplification
++            assert difference == 0 or abs(N(difference.subs(z, 1))) < 1e-10, \
++                f"CDF derivative != PDF for {name}: diff = {difference}"
++
++
++class TestPrecomputedCDFNumericVerification:
++    """
++    Verify precomputed CDFs against numerical integration at random points.
++    """
++    
++    def test_numeric_verification(self):
++        """
++        Verify that precomputed CDF values match numerical expectations.
++        """
++        test_cases = [
++            # (distribution, test_point, expected_approximate_value)
++            (Arcsin("x", 0, 1), S(1)/2, 0.5),
++            (Dagum("x", 1, 1, 1), 1, 0.5),
++            (Frechet("x", 1, 1, 0), 1, exp(-1)),
++            (Gamma("x", 1, 1), 1, 1 - exp(-1)),
++            (Kumaraswamy("x", 1, 1), S(1)/2, S(1)/2),
++            (Laplace("x", 0, 1), 0, S(1)/2),
++            (Logistic("x", 0, 1), 0, S(1)/2),
++        ]
++        
++        for X, point, expected in test_cases:
++            result = cdf(X)(point)
++            # Verify numerically
++            assert abs(N(result) - N(expected)) < 0.01, \
++                f"CDF({X}) at {point}: got {N(result)}, expected {N(expected)}"
++
++
++def test_arcsin_cdf():
++    """Test Arcsin distribution CDF - standalone test."""
++    result = cdf(Arcsin("x", 0, 3))(1)
++    assert result == 2*asin(sqrt(S(1)/3))/pi
++
++
++def test_dagum_cdf():
++    """Test Dagum distribution CDF - standalone test."""
++    result = cdf(Dagum("x", S(1)/3, S(1)/5, 2))(3)
++    assert not isinstance(result, Integral)
++
++
++def test_erlang_cdf():
++    """Test Erlang distribution CDF returns symbolic result - standalone test."""
++    result = cdf(Erlang("x", 1, 1))(1)
++    # Should be symbolic, not float
++    assert not result.is_Float
++    assert simplify(result - (1 - exp(-1))) == 0
++
++
++def test_frechet_cdf():
++    """Test Frechet distribution CDF - standalone test."""
++    result = cdf(Frechet("x", S(4)/3, 1, 2))(3)
++    assert not isinstance(result, Integral)
++
++
++def test_gamma_cdf():
++    """Test Gamma distribution CDF - standalone test."""
++    result = cdf(Gamma("x", S(1)/10, 2))(3)
++    # Should use lowergamma
++    assert result.has(lowergamma)
++
++
++def test_gamma_inverse_cdf():
++    """Test GammaInverse distribution CDF - standalone test."""
++    result = cdf(GammaInverse("x", S(5)/7, 2))(3)
++    # Should use uppergamma
++    assert result.has(uppergamma)
++
++
++def test_kumaraswamy_cdf():
++    """Test Kumaraswamy distribution CDF - standalone test."""
++    result = cdf(Kumaraswamy("x", S(1)/123, 5))(S(1)/3)
++    assert not isinstance(result, Integral)
++
++
++def test_laplace_cdf():
++    """Test Laplace distribution CDF - standalone test."""
++    result = cdf(Laplace("x", 2, 3))(5)
++    assert not isinstance(result, Integral)
++    # Should be 1 - exp(-1)/2
++    assert simplify(result - (1 - exp(-1)/2)) == 0
++
++
++def test_logistic_cdf():
++    """Test Logistic distribution CDF - standalone test."""
++    result = cdf(Logistic("x", 1, S(1)/10))(2)
++    assert not isinstance(result, Integral)
++
++
++def test_nakagami_cdf():
++    """Test Nakagami distribution CDF - standalone test."""
++    result = cdf(Nakagami("x", S(7)/3, 1))(2)
++    # Should use lowergamma
++    assert result.has(lowergamma)
++
++
++def test_studentt_cdf():
++    """Test StudentT distribution CDF - standalone test."""
++    result = cdf(StudentT("x", 10))(2)
++    # Should use hypergeometric function
++    assert result.has(hyper)
++
++
++def test_uniformsum_cdf():
++    """Test UniformSum distribution CDF - standalone test."""
++    result = cdf(UniformSum("x", 5))(2)
++    assert not isinstance(result, Integral)
+diff --git a/sympy/stats/tests/test_precomputed_cdf_distributions.py b/sympy/stats/tests/test_precomputed_cdf_distributions.py
+new file mode 100644
+index 0000000000..f9de386aab
+--- /dev/null
++++ b/sympy/stats/tests/test_precomputed_cdf_distributions.py
+@@ -0,0 +1,281 @@
++"""
++Tests for precomputed CDF of several continuous distributions.
++
++This tests the _cdf methods that were added to distributions where
++integration of the PDF doesn't work well.
++"""
++from __future__ import division
++from sympy import (S, Rational, sqrt, exp, pi, gamma, lowergamma, uppergamma,
++                   Piecewise, symbols, simplify, Abs, diff, N, asin, hyper, 
++                   binomial, factorial, floor, Sum)
++from sympy.stats import (cdf, density, Arcsin, Dagum, Erlang, Frechet, Gamma,
++                         GammaInverse, Kumaraswamy, Laplace, Logistic,
++                         Nakagami, StudentT, UniformSum)
++
++
++class TestPrecomputedCDF:
++    """Test class for precomputed CDFs."""
++    
++    def test_arcsin_cdf(self):
++        """Test Arcsin distribution CDF."""
++        a, b = S(0), S(3)
++        X = Arcsin("x", a, b)
++        x = symbols("x")
++        
++        # CDF should be 2/pi * arcsin(sqrt((x-a)/(b-a)))
++        cdf_expr = cdf(X)(x)
++        assert cdf_expr.has(asin) or cdf_expr.has(Piecewise)
++        
++        # Test at specific point - CDF(1) for Arcsin(0, 3)
++        result = cdf(X)(S(1))
++        # Should give a concrete value
++        assert result is not None
++        # For Arcsin(0, 3), CDF(1) = 2/pi * arcsin(sqrt(1/3))
++        expected = 2/pi * asin(sqrt(S(1)/3))
++        assert simplify(result - expected) == 0 or N(result - expected, 10) < 1e-10
++        
++    def test_dagum_cdf(self):
++        """Test Dagum distribution CDF."""
++        p, a, b = S(1)/3, S(1)/5, S(2)
++        X = Dagum("x", p, a, b)
++        
++        # CDF should be (1 + (x/b)^(-a))^(-p)
++        result = cdf(X)(S(3))
++        # The CDF has a simple formula, should return concrete value
++        assert result is not None
++        # For Dagum(p,a,b), CDF(x) = (1 + (x/b)^(-a))^(-p)
++        expected = (1 + (S(3)/b)**(-a))**(-p)
++        assert simplify(result - expected) == 0 or abs(N(result) - N(expected)) < 1e-10
++        
++    def test_erlang_cdf(self):
++        """Test Erlang distribution CDF (uses Gamma internally)."""
++        k, l = S(1), S(1)
++        X = Erlang("x", k, l)
++        
++        # CDF should be lowergamma(k, l*x)/Gamma(k)
++        result = cdf(X)(S(1))
++        # For Erlang(1, 1), CDF(1) = 1 - exp(-1)
++        expected = 1 - exp(-1)
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_frechet_cdf(self):
++        """Test Frechet distribution CDF."""
++        a = S(4)/3
++        s = S(1)
++        m = S(2)
++        X = Frechet("x", a, s=s, m=m)
++        
++        # CDF(x) = exp(-((x-m)/s)^(-a)) for x > m
++        result = cdf(X)(S(3))
++        expected = exp(-((S(3) - m)/s)**(-a))
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_gamma_cdf(self):
++        """Test Gamma distribution CDF."""
++        k, theta = Rational(1, 10), S(2)
++        X = Gamma("x", k, theta)
++        
++        result = cdf(X)(S(3))
++        # CDF = lowergamma(k, x/theta)/gamma(k)
++        expected = lowergamma(k, S(3)/theta)/gamma(k)
++        assert simplify(result - expected) == 0 or abs(N(result) - N(expected)) < 1e-10
++        
++    def test_gamma_inverse_cdf(self):
++        """Test GammaInverse distribution CDF."""
++        a, b = S(5)/7, S(2)
++        X = GammaInverse("x", a, b)
++        
++        result = cdf(X)(S(3))
++        # CDF = uppergamma(a, b/x)/Gamma(a) for x > 0
++        expected = uppergamma(a, b/S(3))/gamma(a)
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_kumaraswamy_cdf(self):
++        """Test Kumaraswamy distribution CDF."""
++        a, b = S(1)/123, S(5)
++        X = Kumaraswamy("x", a, b)
++        
++        result = cdf(X)(S(1)/3)
++        # CDF = 1 - (1 - x^a)^b
++        x_val = S(1)/3
++        expected = 1 - (1 - x_val**a)**b
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_laplace_cdf(self):
++        """Test Laplace distribution CDF."""
++        mu, b = S(2), S(3)
++        X = Laplace("x", mu, b)
++        
++        # Test for x > mu
++        result = cdf(X)(S(5))
++        # CDF = 1 - 0.5*exp(-(x-mu)/b) for x >= mu
++        expected = 1 - S.Half * exp(-(S(5) - mu)/b)
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++        # Test for x < mu
++        result = cdf(X)(S(0))
++        # CDF = 0.5*exp((x-mu)/b) for x < mu
++        expected = S.Half * exp((S(0) - mu)/b)
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_logistic_cdf(self):
++        """Test Logistic distribution CDF."""
++        mu, s = S(1), Rational(1, 10)
++        X = Logistic("x", mu, s)
++        
++        result = cdf(X)(S(2))
++        # CDF = 1/(1 + exp(-(x-mu)/s))
++        expected = S.One/(1 + exp(-(S(2) - mu)/s))
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_nakagami_cdf(self):
++        """Test Nakagami distribution CDF."""
++        mu, omega = S(7)/3, S(1)
++        X = Nakagami("x", mu, omega)
++        
++        result = cdf(X)(S(2))
++        # CDF = lowergamma(mu, mu/omega * x^2)/Gamma(mu)
++        expected = lowergamma(mu, mu/omega * S(2)**2)/gamma(mu)
++        assert abs(N(result) - N(expected)) < 1e-10
++        
++    def test_studentt_cdf(self):
++        """Test Student's t distribution CDF."""
++        nu = S(10)
++        X = StudentT("x", nu)
++        
++        result = cdf(X)(S(2))
++        # CDF uses hypergeometric function
++        # Test that result is between 0 and 1 and reasonable
++        result_num = N(result)
++        assert 0 < result_num < 1
++        # For nu=10, x=2, CDF should be approximately 0.9633
++        assert abs(result_num - 0.9633) < 0.01
++        
++    def test_uniformsum_cdf(self):
++        """Test UniformSum (Irwin-Hall) distribution CDF."""
++        n = S(5)
++        X = UniformSum("x", n)
++        
++        result = cdf(X)(S(2))
++        # The CDF should be computable
++        assert result is not None
++        # CDF(x) = 1/n! * sum_{k=0}^{floor(x)} (-1)^k * C(n,k) * (x-k)^n
++        result_num = N(result)
++        # Should be between 0 and 1
++        assert 0 <= result_num <= 1
++
++
++def test_arcsin_cdf():
++    """Test Arcsin distribution CDF."""
++    a, b = S(0), S(3)
++    X = Arcsin("x", a, b)
++    
++    result = cdf(X)(S(1))
++    expected = 2/pi * asin(sqrt(S(1)/3))
++    assert simplify(result - expected) == 0 or abs(N(result - expected)) < 1e-10
++
++
++def test_dagum_cdf():
++    """Test Dagum distribution CDF."""
++    p, a, b = S(1)/3, S(1)/5, S(2)
++    X = Dagum("x", p, a, b)
++    
++    result = cdf(X)(S(3))
++    expected = (1 + (S(3)/b)**(-a))**(-p)
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_erlang_cdf():
++    """Test Erlang distribution CDF."""
++    X = Erlang("x", 1, 1)
++    
++    result = cdf(X)(S(1))
++    expected = 1 - exp(-1)
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_frechet_cdf():
++    """Test Frechet distribution CDF."""
++    a = S(4)/3
++    X = Frechet("x", a, s=1, m=2)
++    
++    result = cdf(X)(S(3))
++    expected = exp(-((S(3) - 2)/1)**(-a))
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_gamma_cdf():
++    """Test Gamma distribution CDF."""
++    X = Gamma("x", Rational(1, 10), 2)
++    
++    result = cdf(X)(S(3))
++    expected = lowergamma(Rational(1, 10), S(3)/2)/gamma(Rational(1, 10))
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_gamma_inverse_cdf():
++    """Test GammaInverse distribution CDF."""
++    X = GammaInverse("x", S(5)/7, 2)
++    
++    result = cdf(X)(S(3))
++    expected = uppergamma(S(5)/7, S(2)/3)/gamma(S(5)/7)
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_kumaraswamy_cdf():
++    """Test Kumaraswamy distribution CDF."""
++    X = Kumaraswamy("x", S(1)/123, 5)
++    
++    result = cdf(X)(S(1)/3)
++    x_val = S(1)/3
++    a, b = S(1)/123, 5
++    expected = 1 - (1 - x_val**a)**b
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_laplace_cdf():
++    """Test Laplace distribution CDF."""
++    X = Laplace("x", 2, 3)
++    
++    result = cdf(X)(S(5))
++    expected = 1 - S.Half * exp(-(S(5) - 2)/3)
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_logistic_cdf():
++    """Test Logistic distribution CDF."""
++    X = Logistic("x", 1, Rational(1, 10))
++    
++    result = cdf(X)(S(2))
++    expected = S.One/(1 + exp(-(S(2) - 1)/Rational(1, 10)))
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_nakagami_cdf():
++    """Test Nakagami distribution CDF."""
++    X = Nakagami("x", S(7)/3, 1)
++    
++    result = cdf(X)(S(2))
++    mu, omega = S(7)/3, S(1)
++    expected = lowergamma(mu, mu/omega * S(2)**2)/gamma(mu)
++    assert abs(N(result) - N(expected)) < 1e-10
++
++
++def test_studentt_cdf():
++    """Test Student's t distribution CDF."""
++    X = StudentT("x", 10)
++    
++    result = cdf(X)(S(2))
++    result_num = N(result)
++    assert 0 < result_num < 1
++    # For nu=10, x=2, CDF should be approximately 0.9633
++    assert abs(result_num - 0.9633) < 0.01
++
++
++def test_uniformsum_cdf():
++    """Test UniformSum distribution CDF."""
++    X = UniformSum("x", 5)
++    
++    result = cdf(X)(S(2))
++    result_num = N(result)
++    assert 0 <= result_num <= 1

@@ -1,0 +1,96 @@
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index f30b523346..88c9ca9f28 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -1010,7 +1010,8 @@ class CharField(Field):
+     def __init__(self, *args, db_collation=None, **kwargs):
+         super().__init__(*args, **kwargs)
+         self.db_collation = db_collation
+-        self.validators.append(validators.MaxLengthValidator(self.max_length))
++        if self.max_length is not None:
++            self.validators.append(validators.MaxLengthValidator(self.max_length))
+ 
+     def check(self, **kwargs):
+         databases = kwargs.get('databases') or []
+diff --git a/tests/model_fields/test_charfield_max_length_validator.py b/tests/model_fields/test_charfield_max_length_validator.py
+new file mode 100644
+index 0000000000..446513f8a6
+--- /dev/null
++++ b/tests/model_fields/test_charfield_max_length_validator.py
+@@ -0,0 +1,76 @@
++"""
++Tests for CharField max_length validator optimization.
++
++When CharField is created without max_length (e.g., used as output_field in
++Value expressions), the MaxLengthValidator should not be added to avoid
++creating a non-functional validator that would error when comparing int > None.
++"""
++from django.core.validators import MaxLengthValidator
++from django.db import models
++from django.db.models import Value
++from django.test import SimpleTestCase
++
++
++class CharFieldMaxLengthValidatorTests(SimpleTestCase):
++    """
++    Tests for the optimization that skips adding MaxLengthValidator when
++    CharField.max_length is None.
++    """
++
++    def test_charfield_with_max_length_has_validator(self):
++        """CharField with max_length should have a MaxLengthValidator."""
++        field = models.CharField(max_length=100)
++        max_length_validators = [
++            v for v in field.validators
++            if isinstance(v, MaxLengthValidator)
++        ]
++        self.assertEqual(len(max_length_validators), 1)
++        self.assertEqual(max_length_validators[0].limit_value, 100)
++
++    def test_charfield_without_max_length_has_no_max_length_validator(self):
++        """CharField without max_length should not have a MaxLengthValidator."""
++        field = models.CharField()
++        max_length_validators = [
++            v for v in field.validators
++            if isinstance(v, MaxLengthValidator)
++        ]
++        self.assertEqual(len(max_length_validators), 0)
++
++    def test_value_resolve_output_field_charfield_has_no_validator(self):
++        """
++        Value._resolve_output_field() for string values returns CharField
++        without MaxLengthValidator.
++        
++        This is the core use case: when using Value('test') in expressions,
++        the resolved CharField should not have a broken validator.
++        """
++        value = Value('test')
++        output_field = value._resolve_output_field()
++        self.assertIsInstance(output_field, models.CharField)
++        max_length_validators = [
++            v for v in output_field.validators
++            if isinstance(v, MaxLengthValidator)
++        ]
++        self.assertEqual(len(max_length_validators), 0)
++
++    def test_value_output_field_can_be_cleaned_without_error(self):
++        """
++        CharField from Value._resolve_output_field() should not raise TypeError
++        when running validators (previously errored: '>' not supported between
++        instances of 'int' and 'NoneType').
++        """
++        value = Value('test')
++        output_field = value._resolve_output_field()
++        # This should not raise TypeError about comparing int > NoneType
++        # Previously this would fail because MaxLengthValidator(None) was added
++        output_field.run_validators('some text')
++
++    def test_charfield_with_max_length_validates_correctly(self):
++        """CharField with max_length should still validate max length."""
++        from django.core.exceptions import ValidationError
++        field = models.CharField(max_length=5)
++        # Should pass for short strings
++        field.run_validators('test')
++        # Should fail for long strings
++        with self.assertRaises(ValidationError):
++            field.run_validators('this is too long')

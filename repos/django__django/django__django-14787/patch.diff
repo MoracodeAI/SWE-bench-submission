@@ -1,0 +1,102 @@
+diff --git a/django/utils/decorators.py b/django/utils/decorators.py
+index 5c9a5d01c7..b2aad92566 100644
+--- a/django/utils/decorators.py
++++ b/django/utils/decorators.py
+@@ -38,6 +38,9 @@ def _multi_decorate(decorators, method):
+         # 'func'. Also, wrap method.__get__() in a function because new
+         # attributes can't be set on bound method objects, only on functions.
+         bound_method = partial(method.__get__(self, type(self)))
++        # Copy wrapper assignments like __name__, __module__, etc. from
++        # method to bound_method so that decorators using @wraps work.
++        update_wrapper(bound_method, method)
+         for dec in decorators:
+             bound_method = dec(bound_method)
+         return bound_method(*args, **kwargs)
+diff --git a/tests/decorators/tests.py b/tests/decorators/tests.py
+index 46b01c1852..d9b8253dd2 100644
+--- a/tests/decorators/tests.py
++++ b/tests/decorators/tests.py
+@@ -507,3 +507,83 @@ class CacheControlDecoratorTest(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(TypeError, msg):
+             MyClass().a_view(HttpRequest())
++
++
++class MethodDecoratorWrapsTests(SimpleTestCase):
++    """
++    Tests that method_decorator preserves wrapper assignments so that
++    decorators using @wraps(func) work correctly.
++    """
++
++    def test_decorator_with_wraps_on_method_decorator(self):
++        """
++        A decorator that uses @wraps(func) should work with method_decorator
++        without raising AttributeError on accessing func.__name__.
++        """
++        def logger_decorator(func):
++            @wraps(func)
++            def inner(*args, **kwargs):
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(logger_decorator)
++            def hello_world(self):
++                return "hello"
++
++        # This should not raise AttributeError: 'functools.partial' object
++        # has no attribute '__name__'
++        result = Test().hello_world()
++        self.assertEqual(result, "hello")
++
++    def test_wrapper_assignments_preserved(self):
++        """
++        Test that __name__, __module__, __doc__, etc. are preserved
++        when a decorator uses @wraps on the partial object.
++        """
++        recorded_values = {}
++
++        def recording_decorator(func):
++            """Decorator that records func attributes accessed via wraps."""
++            @wraps(func)
++            def inner(*args, **kwargs):
++                recorded_values['name'] = func.__name__
++                recorded_values['module'] = func.__module__
++                recorded_values['doc'] = func.__doc__
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(recording_decorator)
++            def documented_method(self):
++                """This is a documented method."""
++                return "result"
++
++        obj = Test()
++        result = obj.documented_method()
++
++        self.assertEqual(result, "result")
++        # Verify that the decorator was able to access func.__name__ etc.
++        self.assertEqual(recorded_values['name'], "documented_method")
++        self.assertEqual(recorded_values['doc'], "This is a documented method.")
++
++    def test_decorator_accessing_func_name_in_body(self):
++        """
++        A decorator that accesses func.__name__ inside its body should work.
++        """
++        call_log = []
++
++        def logging_decorator(func):
++            @wraps(func)
++            def inner(*args, **kwargs):
++                call_log.append(f"Called {func.__name__}")
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(logging_decorator)
++            def my_method(self):
++                return "done"
++
++        Test().my_method()
++        self.assertEqual(call_log, ["Called my_method"])

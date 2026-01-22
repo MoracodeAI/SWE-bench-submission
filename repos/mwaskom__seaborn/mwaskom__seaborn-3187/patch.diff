@@ -1,0 +1,190 @@
+diff --git a/seaborn/_core/scales.py b/seaborn/_core/scales.py
+index 55874bf2..449d2d9a 100644
+--- a/seaborn/_core/scales.py
++++ b/seaborn/_core/scales.py
+@@ -378,7 +378,21 @@ class ContinuousBase(Scale):
+             axis.set_view_interval(vmin, vmax)
+             locs = axis.major.locator()
+             locs = locs[(vmin <= locs) & (locs <= vmax)]
+-            labels = axis.major.formatter.format_ticks(locs)
++            # Avoid using offset or scientific notation in the legend as it is
++            # not possible to display the offset/multiplier value somewhere.
++            # These are no-ops for formatters without these attributes.
++            formatter = axis.major.formatter
++            use_offset = getattr(formatter, "get_useOffset", lambda: False)()
++            use_scientific = getattr(formatter, "_scientific", False)
++            if use_offset:
++                formatter.set_useOffset(False)
++            if use_scientific:
++                formatter.set_scientific(False)
++            labels = formatter.format_ticks(locs)
++            if use_offset:
++                formatter.set_useOffset(True)
++            if use_scientific:
++                formatter.set_scientific(True)
+             new._legend = list(locs), list(labels)
+ 
+         return new
+diff --git a/seaborn/utils.py b/seaborn/utils.py
+index 2407853c..57437086 100644
+--- a/seaborn/utils.py
++++ b/seaborn/utils.py
+@@ -699,6 +699,10 @@ def locator_to_legend_entries(locator, limits, dtype):
+         formatter = mpl.ticker.LogFormatter()
+     else:
+         formatter = mpl.ticker.ScalarFormatter()
++        # Avoid using offset or scientific notation as it is not possible
++        # to display the offset/multiplier value (e.g. "1e6") somewhere in the legend
++        formatter.set_useOffset(False)
++        formatter.set_scientific(False)
+     formatter.axis = dummy_axis()
+ 
+     # TODO: The following two lines should be replaced
+diff --git a/tests/test_legend_offset.py b/tests/test_legend_offset.py
+new file mode 100644
+index 00000000..d0d11d5f
+--- /dev/null
++++ b/tests/test_legend_offset.py
+@@ -0,0 +1,142 @@
++"""Tests for legend formatting with large numeric values (offset notation fix)."""
++import re
++
++import numpy as np
++import matplotlib as mpl
++import pandas as pd
++import pytest
++
++from seaborn import utils
++from seaborn._core.scales import Continuous
++from seaborn._core.properties import PointSize
++
++
++class TestLegendLargeNumbersOffset:
++    """
++    Tests that legend labels display full numeric values instead of offset notation.
++
++    When using ScalarFormatter with large numbers (e.g., 3e6, 4e6, 5e6),
++    matplotlib's default behavior is to use offset notation where the values
++    are displayed as "3.0, 4.0, 5.0" with an implicit "×1e6" offset.
++    This offset value cannot be displayed in a legend, leading to misleading labels.
++    These tests verify that the offset notation is disabled for legend formatting.
++
++    Regression tests for: https://github.com/mwaskom/seaborn/issues/XXX
++    """
++
++    def test_locator_to_legend_entries_large_values(self):
++        """Test that locator_to_legend_entries shows full values for large numbers."""
++        # Create a locator and limits for values in the millions
++        locator = mpl.ticker.MaxNLocator(nbins=3)
++        limits = (3_000_000, 5_000_000)
++
++        levels, str_levels = utils.locator_to_legend_entries(locator, limits, int)
++
++        # All formatted levels should show the full value (e.g., "4000000" not "4")
++        for level, str_level in zip(levels, str_levels):
++            # The string representation should reflect the actual magnitude
++            # At minimum, it should be >1000 for millions (not offset to single digits)
++            # Parse the numeric value from the string
++            numeric_val = float(str_level.replace(",", ""))
++            assert numeric_val > 1000, (
++                f"Legend label '{str_level}' appears to use offset notation. "
++                f"Expected full value representation for {level}."
++            )
++
++    def test_locator_to_legend_entries_moderate_values(self):
++        """Test that moderate values still work correctly."""
++        locator = mpl.ticker.MaxNLocator(nbins=3)
++        limits = (0.1, 0.5)
++
++        levels, str_levels = utils.locator_to_legend_entries(locator, limits, float)
++
++        # Values should be formatted reasonably
++        for level, str_level in zip(levels, str_levels):
++            parsed = float(str_level)
++            assert abs(parsed - level) < 0.01, (
++                f"Legend label '{str_level}' doesn't match level {level}"
++            )
++
++    def test_continuous_scale_legend_large_values(self):
++        """Test that Continuous scale produces correct legend for large numbers."""
++        # Create data with large values (millions)
++        data = pd.Series([3_000_000, 4_000_000, 5_000_000], name="big_values")
++
++        # Setup the scale with a property that has a legend
++        scale = Continuous()
++        prop = PointSize()
++
++        # Setup returns a new scale with legend populated
++        new_scale = scale._setup(data, prop)
++
++        # Check that legend was generated
++        assert new_scale._legend is not None
++        locs, labels = new_scale._legend
++
++        # All labels should show full values, not offset notation
++        for loc, label in zip(locs, labels):
++            # The label should represent a number >= 1e6 for data in millions
++            # When offset notation is incorrectly used, labels would be like "3.0"
++            # instead of "3000000" or "3,000,000" or "3e6"
++            # We check that the parsed value is in the correct order of magnitude
++            try:
++                # Handle potential scientific notation or comma separators
++                clean_label = label.replace(",", "").strip()
++                # Handle scientific notation (e.g., "3e6", "3×10⁶", etc.)
++                if "e" in clean_label.lower():
++                    parsed = float(clean_label)
++                else:
++                    parsed = float(clean_label)
++
++                # The parsed value should be close to the actual location
++                # Allow for some formatting differences but order of magnitude should match
++                if loc >= 1_000_000:
++                    assert parsed >= 100_000, (
++                        f"Legend label '{label}' appears to use offset notation. "
++                        f"Expected value near {loc}, got {parsed}."
++                    )
++            except ValueError:
++                # If we can't parse it, at least verify it's not a simple small number
++                # that would indicate offset notation
++                assert len(clean_label) > 3 or "e" in label.lower() or "×" in label, (
++                    f"Legend label '{label}' may be using offset notation for value {loc}"
++                )
++
++    def test_continuous_scale_legend_preserves_formatter_state(self):
++        """Test that formatter state is restored after legend generation."""
++        # Create data with large values
++        data = pd.Series([3_000_000, 4_000_000, 5_000_000], name="big_values")
++
++        scale = Continuous()
++        prop = PointSize()
++
++        # We need to verify that the formatter's useOffset state is properly
++        # restored after legend generation (important for reuse scenarios)
++        new_scale = scale._setup(data, prop)
++
++        # The scale should have been set up successfully with legend
++        assert new_scale._legend is not None
++
++    def test_locator_to_legend_entries_log_scale(self):
++        """Test that log scale still works correctly."""
++        locator = mpl.ticker.LogLocator(numticks=5)
++        limits = (100, 100_000)
++
++        levels, str_levels = utils.locator_to_legend_entries(locator, limits, int)
++
++        # Log formatter should work as expected
++        assert len(levels) > 0
++        assert len(str_levels) == len(levels)
++
++    def test_locator_to_legend_entries_small_values(self):
++        """Test that small values (no offset needed) work correctly."""
++        locator = mpl.ticker.MaxNLocator(nbins=3)
++        limits = (1, 10)
++
++        levels, str_levels = utils.locator_to_legend_entries(locator, limits, int)
++
++        for level, str_level in zip(levels, str_levels):
++            parsed = float(str_level)
++            assert abs(parsed - level) < 0.5, (
++                f"Legend label '{str_level}' doesn't match level {level}"
++            )

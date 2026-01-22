@@ -1,0 +1,49 @@
+diff --git a/django/contrib/sitemaps/__init__.py b/django/contrib/sitemaps/__init__.py
+index 27756d9d96..b40ad806ed 100644
+--- a/django/contrib/sitemaps/__init__.py
++++ b/django/contrib/sitemaps/__init__.py
+@@ -168,7 +168,7 @@ class Sitemap:
+         if callable(self.lastmod):
+             try:
+                 return max([self.lastmod(item) for item in self.items()])
+-            except TypeError:
++            except (TypeError, ValueError):
+                 return None
+         else:
+             return self.lastmod
+diff --git a/tests/sitemaps_tests/test_http.py b/tests/sitemaps_tests/test_http.py
+index 4a269b8737..07f055ff98 100644
+--- a/tests/sitemaps_tests/test_http.py
++++ b/tests/sitemaps_tests/test_http.py
+@@ -547,3 +547,31 @@ class DeprecatedTests(SitemapTestsBase):
+             self.base_url
+         )
+         self.assertXMLEqual(response.content.decode(), expected_content)
++
++
++class EmptySitemapWithCallableLastmodTests(SitemapTestsBase):
++    """
++    Tests for sitemaps with callable lastmod but no items.
++    Regression test for the ValueError bug when max() is called on an empty sequence.
++    """
++
++    def test_get_latest_lastmod_returns_none_for_empty_sitemap_with_callable_lastmod(self):
++        """
++        Sitemap.get_latest_lastmod() returns None when the sitemap has a
++        callable lastmod but no items, instead of raising ValueError.
++        """
++        from datetime import datetime
++
++        class EmptySitemapWithCallableLastmod(Sitemap):
++            location = "/location/"
++
++            def items(self):
++                return []
++
++            def lastmod(self, obj):
++                return datetime(2013, 3, 13, 10, 0, 0)
++
++        sitemap = EmptySitemapWithCallableLastmod()
++        # This should return None instead of raising ValueError
++        self.assertIsNone(sitemap.get_latest_lastmod())
++

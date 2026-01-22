@@ -1,0 +1,45 @@
+2026-01-09 06:31:58,478 - INFO - Creating container for sympy__sympy-14711...
+2026-01-09 06:31:58,530 - INFO - Container for sympy__sympy-14711 created: 195ffced031d4015da404117f26214ca4c4c464fcf813a84772b175025c9adfa
+2026-01-09 06:31:58,650 - INFO - Container for sympy__sympy-14711 started: 195ffced031d4015da404117f26214ca4c4c464fcf813a84772b175025c9adfa
+2026-01-09 06:31:58,650 - INFO - Intermediate patch for sympy__sympy-14711 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-14711/patch.diff, now applying to container...
+2026-01-09 06:31:58,749 - INFO - >>>>> Applied Patch:
+Checking patch sympy/physics/vector/tests/test_vector_add_zero.py...
+Checking patch sympy/physics/vector/vector.py...
+Applied patch sympy/physics/vector/tests/test_vector_add_zero.py cleanly.
+Applied patch sympy/physics/vector/vector.py cleanly.
+
+2026-01-09 06:32:00,103 - INFO - Git diff before:
+diff --git a/sympy/physics/vector/vector.py b/sympy/physics/vector/vector.py
+index a048ee57f..884911921 100644
+--- a/sympy/physics/vector/vector.py
++++ b/sympy/physics/vector/vector.py
+@@ -57,6 +57,8 @@ def __hash__(self):
+ 
+     def __add__(self, other):
+         """The add operator for Vector. """
++        if other == 0:
++            return self
+         other = _check_vector(other)
+         return Vector(self.args + other.args)
+2026-01-09 06:32:00,103 - INFO - Eval script for sympy__sympy-14711 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-14711/eval.sh; copying to container...
+2026-01-09 06:32:04,261 - INFO - Test runtime: 4.12 seconds
+2026-01-09 06:32:04,261 - INFO - Test output for sympy__sympy-14711 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-14711/test_output.txt
+2026-01-09 06:32:04,302 - INFO - Git diff after:
+diff --git a/sympy/physics/vector/vector.py b/sympy/physics/vector/vector.py
+index a048ee57f..884911921 100644
+--- a/sympy/physics/vector/vector.py
++++ b/sympy/physics/vector/vector.py
+@@ -57,6 +57,8 @@ def __hash__(self):
+ 
+     def __add__(self, other):
+         """The add operator for Vector. """
++        if other == 0:
++            return self
+         other = _check_vector(other)
+         return Vector(self.args + other.args)
+2026-01-09 06:32:04,302 - INFO - Grading answer for sympy__sympy-14711...
+2026-01-09 06:32:04,302 - INFO - report: {'sympy__sympy-14711': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_Vector'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_Vector_diffs', 'test_vector_var_in_dcm'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-14711: resolved: True
+2026-01-09 06:32:04,303 - INFO - Attempting to stop container sweb.eval.sympy__sympy-14711.moracode-run-007...
+2026-01-09 06:32:19,421 - INFO - Attempting to remove container sweb.eval.sympy__sympy-14711.moracode-run-007...
+2026-01-09 06:32:19,446 - INFO - Container sweb.eval.sympy__sympy-14711.moracode-run-007 removed.

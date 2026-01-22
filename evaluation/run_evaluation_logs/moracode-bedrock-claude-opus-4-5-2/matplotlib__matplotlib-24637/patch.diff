@@ -1,0 +1,87 @@
+diff --git a/lib/matplotlib/offsetbox.py b/lib/matplotlib/offsetbox.py
+index efa34dd078..a9ac26affa 100644
+--- a/lib/matplotlib/offsetbox.py
++++ b/lib/matplotlib/offsetbox.py
+@@ -1453,12 +1453,14 @@ or callable, default: value of *xycoords*
+         if not self.get_visible() or not self._check_xy(renderer):
+             return
+         self.update_positions(renderer)
++        renderer.open_group(self.__class__.__name__, gid=self.get_gid())
+         if self.arrow_patch is not None:
+             if self.arrow_patch.figure is None and self.figure is not None:
+                 self.arrow_patch.figure = self.figure
+             self.arrow_patch.draw(renderer)
+         self.patch.draw(renderer)
+         self.offsetbox.draw(renderer)
++        renderer.close_group(self.__class__.__name__)
+         self.stale = False
+ 
+ 
+diff --git a/lib/matplotlib/tests/test_backend_svg.py b/lib/matplotlib/tests/test_backend_svg.py
+index 78383904c4..bcc8a1a2b8 100644
+--- a/lib/matplotlib/tests/test_backend_svg.py
++++ b/lib/matplotlib/tests/test_backend_svg.py
+@@ -609,3 +609,63 @@ def test_svg_font_string(font_str, include_generic):
+ 
+         assert font_info == f"{size}px {font_str}"
+     assert text_count == len(ax.texts)
++
++
++class TestAnnotationBboxGid:
++    """Test that AnnotationBbox gid is passed to renderer."""
++
++    def test_annotationbbox_gid(self):
++        """Test that AnnotationBbox gid appears in the SVG output."""
++        import numpy as np
++        from matplotlib.offsetbox import AnnotationBbox, OffsetImage, TextArea
++
++        fig, ax = plt.subplots()
++
++        # Create an AnnotationBbox with a TextArea
++        xy = (0.5, 0.5)
++        text_box = TextArea("Test")
++        ab = AnnotationBbox(text_box, xy,
++                            xybox=(1.0, 1.0),
++                            xycoords='data',
++                            boxcoords='data')
++        ab.set_gid('my_annotation_box')
++        ax.add_artist(ab)
++
++        # Save to SVG and check that gid is in the output
++        with BytesIO() as fd:
++            fig.savefig(fd, format='svg')
++            buf = fd.getvalue().decode()
++
++        # The gid should appear in the SVG output
++        assert 'my_annotation_box' in buf
++
++    def test_annotationbbox_gid_with_image(self):
++        """Test AnnotationBbox with OffsetImage gid appears in SVG."""
++        import numpy as np
++        from matplotlib.offsetbox import AnnotationBbox, OffsetImage
++
++        fig, ax = plt.subplots()
++
++        # Create a simple image array
++        arr = np.arange(100).reshape((10, 10))
++
++        # Create an AnnotationBbox with an OffsetImage
++        xy = (0.3, 0.55)
++        imagebox = OffsetImage(arr, zoom=0.5)
++        imagebox.image.axes = ax
++
++        ab = AnnotationBbox(imagebox, xy,
++                            xybox=(120., -80.),
++                            xycoords='data',
++                            boxcoords="offset points",
++                            pad=0.5)
++        ab.set_gid('my_image_annotation')
++        ax.add_artist(ab)
++
++        # Save to SVG and check that gid is in the output
++        with BytesIO() as fd:
++            fig.savefig(fd, format='svg')
++            buf = fd.getvalue().decode()
++
++        # The gid should appear in the SVG output as a group id
++        assert 'my_image_annotation' in buf

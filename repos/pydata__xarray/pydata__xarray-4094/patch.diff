@@ -1,0 +1,95 @@
+diff --git a/xarray/core/dataarray.py b/xarray/core/dataarray.py
+index b0df8749..76314055 100644
+--- a/xarray/core/dataarray.py
++++ b/xarray/core/dataarray.py
+@@ -1962,6 +1962,11 @@ class DataArray(AbstractArray, DataWithCoords):
+         data_dict = {}
+         for k in variables:
+             data_dict[k] = self.sel({variable_dim: k}).squeeze(drop=True)
++            # Remove the stacking coordinate from each variable to avoid
++            # MergeError when creating the Dataset (since they have different
++            # values for the stacking coordinate after selection)
++            if dim in data_dict[k].coords:
++                data_dict[k] = data_dict[k].drop_vars(dim)
+ 
+         # unstacked dataset
+         return Dataset(data_dict)
+diff --git a/xarray/tests/test_to_unstacked_dataset.py b/xarray/tests/test_to_unstacked_dataset.py
+new file mode 100644
+index 00000000..3c845080
+--- /dev/null
++++ b/xarray/tests/test_to_unstacked_dataset.py
+@@ -0,0 +1,73 @@
++"""Tests for to_unstacked_dataset with single-dimension variables.
++
++This module tests the fix for the bug where to_unstacked_dataset failed
++when variables only have a single dimension.
++
++See: https://github.com/pydata/xarray/issues/4176
++"""
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray import DataArray, Dataset
++from xarray.tests import assert_identical
++
++
++class TestToUnstackedDatasetSingleDim:
++    """Test roundtrip of to_stacked_array and to_unstacked_dataset for single-dim variables."""
++
++    def test_to_unstacked_dataset_single_dim_roundtrip(self):
++        """Test that to_unstacked_dataset works for single-dim variables.
++        
++        Regression test for GH4176.
++        """
++        arr = xr.DataArray(
++            np.arange(3),
++            coords=[("x", [0, 1, 2])],
++        )
++        data = xr.Dataset({"a": arr, "b": arr})
++        stacked = data.to_stacked_array("y", sample_dims=["x"])
++        unstacked = stacked.to_unstacked_dataset("y")
++        
++        # The roundtrip should produce an identical dataset
++        assert_identical(data, unstacked)
++
++    def test_to_unstacked_dataset_single_dim_single_sample(self):
++        """Test on a single sample from stacked data."""
++        arr = xr.DataArray(
++            np.arange(3),
++            coords=[("x", [0, 1, 2])],
++        )
++        data = xr.Dataset({"a": arr, "b": arr})
++        stacked = data.to_stacked_array("y", sample_dims=["x"])
++        
++        # Test on a single sample (first row)
++        single_sample = stacked.isel(x=0)
++        unstacked_single = single_sample.to_unstacked_dataset("y")
++        expected_single = data.isel(x=0)
++        
++        assert_identical(expected_single, unstacked_single)
++
++    def test_to_unstacked_dataset_multi_dim_still_works(self):
++        """Ensure the fix doesn't break multi-dim variables."""
++        arr = xr.DataArray(
++            np.arange(6).reshape(2, 3),
++            coords=[("x", ["a", "b"]), ("y", [0, 1, 2])],
++        )
++        data = xr.Dataset({"a": arr, "b": arr.isel(y=0)})
++        stacked = data.to_stacked_array("z", sample_dims=["x"])
++        unstacked = stacked.to_unstacked_dataset("z")
++        
++        assert_identical(data, unstacked)
++
++    def test_to_unstacked_dataset_single_dim_three_vars(self):
++        """Test with three single-dim variables."""
++        arr = xr.DataArray(
++            np.arange(5),
++            coords=[("x", np.arange(5))],
++        )
++        data = xr.Dataset({"a": arr, "b": arr * 2, "c": arr * 3})
++        stacked = data.to_stacked_array("y", sample_dims=["x"])
++        unstacked = stacked.to_unstacked_dataset("y")
++        
++        assert_identical(data, unstacked)

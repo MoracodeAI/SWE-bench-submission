@@ -1,0 +1,35 @@
+2026-01-09 06:29:20,910 - INFO - Creating container for sphinx-doc__sphinx-9229...
+2026-01-09 06:29:20,972 - INFO - Container for sphinx-doc__sphinx-9229 created: 6957ca15df1ec676e68cdd3dce1c4fcfdd453aff0ebfbba8d3d700f9ab01bf0b
+2026-01-09 06:29:21,088 - INFO - Container for sphinx-doc__sphinx-9229 started: 6957ca15df1ec676e68cdd3dce1c4fcfdd453aff0ebfbba8d3d700f9ab01bf0b
+2026-01-09 06:29:21,088 - INFO - Intermediate patch for sphinx-doc__sphinx-9229 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9229/patch.diff, now applying to container...
+2026-01-09 06:29:21,204 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:58: trailing whitespace.
+    
+/tmp/patch.diff:76: trailing whitespace.
+    
+/tmp/patch.diff:81: trailing whitespace.
+        
+/tmp/patch.diff:88: trailing whitespace.
+    
+/tmp/patch.diff:92: trailing whitespace.
+        
+Checking patch tests/roots/test-ext-autodoc/target/typealias.py...
+Checking patch tests/test_ext_autodoc_typealias.py...
+Applied patch tests/roots/test-ext-autodoc/target/typealias.py cleanly.
+Applied patch tests/test_ext_autodoc_typealias.py cleanly.
+warning: squelched 6 whitespace errors
+warning: 11 lines add whitespace errors.
+
+2026-01-09 06:29:22,408 - INFO - Git diff before:
+
+2026-01-09 06:29:22,408 - INFO - Eval script for sphinx-doc__sphinx-9229 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9229/eval.sh; copying to container...
+2026-01-09 06:29:27,652 - INFO - Test runtime: 5.21 seconds
+2026-01-09 06:29:27,652 - INFO - Test output for sphinx-doc__sphinx-9229 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9229/test_output.txt
+2026-01-09 06:29:27,698 - INFO - Git diff after:
+
+2026-01-09 06:29:27,698 - INFO - Grading answer for sphinx-doc__sphinx-9229...
+2026-01-09 06:29:27,699 - INFO - report: {'sphinx-doc__sphinx-9229': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_ext_autodoc_autoclass.py::test_class_alias_having_doccomment']}, 'PASS_TO_PASS': {'success': ['tests/test_ext_autodoc_autoclass.py::test_classes', 'tests/test_ext_autodoc_autoclass.py::test_instance_variable', 'tests/test_ext_autodoc_autoclass.py::test_inherited_instance_variable', 'tests/test_ext_autodoc_autoclass.py::test_uninitialized_attributes', 'tests/test_ext_autodoc_autoclass.py::test_undocumented_uninitialized_attributes', 'tests/test_ext_autodoc_autoclass.py::test_decorators', 'tests/test_ext_autodoc_autoclass.py::test_properties', 'tests/test_ext_autodoc_autoclass.py::test_slots_attribute', 'tests/test_ext_autodoc_autoclass.py::test_show_inheritance_for_subclass_of_generic_type', 'tests/test_ext_autodoc_autoclass.py::test_class_doc_from_class', 'tests/test_ext_autodoc_autoclass.py::test_class_doc_from_init', 'tests/test_ext_autodoc_autoclass.py::test_class_doc_from_both', 'tests/test_ext_autodoc_autoclass.py::test_class_alias'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-9229: resolved: False
+2026-01-09 06:29:27,699 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-9229.moracode-run-007...
+2026-01-09 06:29:42,842 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-9229.moracode-run-007...
+2026-01-09 06:29:42,865 - INFO - Container sweb.eval.sphinx-doc__sphinx-9229.moracode-run-007 removed.

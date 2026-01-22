@@ -1,0 +1,126 @@
+2026-01-09 05:50:34,289 - INFO - Creating container for django__django-11099...
+2026-01-09 05:50:34,363 - INFO - Container for django__django-11099 created: 24f342e9ef07a1d80576a639cddde8bfa391ba01159ab21bc365c42d8ba221b9
+2026-01-09 05:50:34,505 - INFO - Container for django__django-11099 started: 24f342e9ef07a1d80576a639cddde8bfa391ba01159ab21bc365c42d8ba221b9
+2026-01-09 05:50:34,506 - INFO - Intermediate patch for django__django-11099 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11099/patch.diff, now applying to container...
+2026-01-09 05:50:34,630 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:36: trailing whitespace.
+    
+Checking patch django/contrib/auth/validators.py...
+Checking patch tests/auth_tests/test_validators.py...
+Applied patch django/contrib/auth/validators.py cleanly.
+Applied patch tests/auth_tests/test_validators.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 05:50:39,056 - INFO - Git diff before:
+diff --git a/django/contrib/auth/validators.py b/django/contrib/auth/validators.py
+index b4878cfd45..1304f20a60 100644
+--- a/django/contrib/auth/validators.py
++++ b/django/contrib/auth/validators.py
+@@ -7,7 +7,7 @@ from django.utils.translation import gettext_lazy as _
+ 
+ @deconstructible
+ class ASCIIUsernameValidator(validators.RegexValidator):
+-    regex = r'^[\w.@+-]+$'
++    regex = r'\A[\w.@+-]+\Z'
+     message = _(
+         'Enter a valid username. This value may contain only English letters, '
+         'numbers, and @/./+/-/_ characters.'
+@@ -17,7 +17,7 @@ class ASCIIUsernameValidator(validators.RegexValidator):
+ 
+ @deconstructible
+ class UnicodeUsernameValidator(validators.RegexValidator):
+-    regex = r'^[\w.@+-]+$'
++    regex = r'\A[\w.@+-]+\Z'
+     message = _(
+         'Enter a valid username. This value may contain only letters, '
+         'numbers, and @/./+/-/_ characters.'
+diff --git a/tests/auth_tests/test_validators.py b/tests/auth_tests/test_validators.py
+index 1c2c6b4aff..1fd1b8f43f 100644
+--- a/tests/auth_tests/test_validators.py
++++ b/tests/auth_tests/test_validators.py
+@@ -259,3 +259,52 @@ class UsernameValidatorsTests(SimpleTestCase):
+             with self.subTest(invalid=invalid):
+                 with self.assertRaises(ValidationError):
+                     v(invalid)
++
++
++class UsernameValidatorsTrailingNewlineTests(SimpleTestCase):
++    """
++    Test that username validators reject usernames with trailing newlines.
++    
++    Regression test for the issue where the regex r'^[\w.@+-]+$' would
++    incorrectly accept usernames ending with a newline because $ matches
++    before a trailing newline in Python regex. The fix uses \A and \Z
++    anchors instead.
++    """
++    def test_ascii_validator_rejects_trailing_newline(self):
++        v = validators.ASCIIUsernameValidator()
++        # Valid username without newline should pass
++        v('validusername')
++        # Username with trailing newline should be rejected
++        with self.assertRaises(ValidationError):
++            v('validusername\n')
++
++    def test_unicode_validator_rejects_trailing_newline(self):
++        v = validators.UnicodeUsernameValidator()
++        # Valid username without newline should pass
++        v('validusername')
++        v('validüsername')
++        # Username with trailing newline should be rejected
++        with self.assertRaises(ValidationError):
++            v('validusername\n')
++        with self.assertRaises(ValidationError):
++            v('validüsername\n')
++
++    def test_ascii_validator_rejects_leading_newline(self):
++        v = validators.ASCIIUsernameValidator()
++        with self.assertRaises(ValidationError):
++            v('\nvalidusername')
++
++    def test_unicode_validator_rejects_leading_newline(self):
++        v = validators.UnicodeUsernameValidator()
++        with self.assertRaises(ValidationError):
++            v('\nvalidusername')
++
++    def test_ascii_validator_rejects_embedded_newline(self):
++        v = validators.ASCIIUsernameValidator()
++        with self.assertRaises(ValidationError):
++            v('valid\nusername')
++
++    def test_unicode_validator_rejects_embedded_newline(self):
++        v = validators.UnicodeUsernameValidator()
++        with self.assertRaises(ValidationError):
++            v('valid\nusername')
+2026-01-09 05:50:39,056 - INFO - Eval script for django__django-11099 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11099/eval.sh; copying to container...
+2026-01-09 05:50:48,940 - INFO - Test runtime: 9.84 seconds
+2026-01-09 05:50:48,940 - INFO - Test output for django__django-11099 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11099/test_output.txt
+2026-01-09 05:50:48,983 - INFO - Git diff after:
+diff --git a/django/contrib/auth/validators.py b/django/contrib/auth/validators.py
+index b4878cfd45..1304f20a60 100644
+--- a/django/contrib/auth/validators.py
++++ b/django/contrib/auth/validators.py
+@@ -7,7 +7,7 @@ from django.utils.translation import gettext_lazy as _
+ 
+ @deconstructible
+ class ASCIIUsernameValidator(validators.RegexValidator):
+-    regex = r'^[\w.@+-]+$'
++    regex = r'\A[\w.@+-]+\Z'
+     message = _(
+         'Enter a valid username. This value may contain only English letters, '
+         'numbers, and @/./+/-/_ characters.'
+@@ -17,7 +17,7 @@ class ASCIIUsernameValidator(validators.RegexValidator):
+ 
+ @deconstructible
+ class UnicodeUsernameValidator(validators.RegexValidator):
+-    regex = r'^[\w.@+-]+$'
++    regex = r'\A[\w.@+-]+\Z'
+     message = _(
+         'Enter a valid username. This value may contain only letters, '
+         'numbers, and @/./+/-/_ characters.'
+2026-01-09 05:50:48,983 - INFO - Git diff changed after running eval script
+2026-01-09 05:50:48,983 - INFO - Grading answer for django__django-11099...
+2026-01-09 05:50:48,983 - INFO - report: {'django__django-11099': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_ascii_validator (auth_tests.test_validators.UsernameValidatorsTests)', 'test_unicode_validator (auth_tests.test_validators.UsernameValidatorsTests)', 'test_help_text (auth_tests.test_validators.UserAttributeSimilarityValidatorTest)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_help_text (auth_tests.test_validators.MinimumLengthValidatorTest)', 'test_validate (auth_tests.test_validators.MinimumLengthValidatorTest)', 'test_help_text (auth_tests.test_validators.NumericPasswordValidatorTest)', 'test_validate (auth_tests.test_validators.NumericPasswordValidatorTest)', 'test_validate (auth_tests.test_validators.UserAttributeSimilarityValidatorTest)', 'test_validate_property (auth_tests.test_validators.UserAttributeSimilarityValidatorTest)', 'test_empty_password_validator_help_text_html (auth_tests.test_validators.PasswordValidationTest)', 'test_get_default_password_validators (auth_tests.test_validators.PasswordValidationTest)', 'test_get_password_validators_custom (auth_tests.test_validators.PasswordValidationTest)', 'test_password_changed (auth_tests.test_validators.PasswordValidationTest)', 'test_password_changed_with_custom_validator (auth_tests.test_validators.PasswordValidationTest)', 'test_password_validators_help_text_html (auth_tests.test_validators.PasswordValidationTest)', 'test_password_validators_help_text_html_escaping (auth_tests.test_validators.PasswordValidationTest)', 'test_password_validators_help_texts (auth_tests.test_validators.PasswordValidationTest)', 'test_validate_password (auth_tests.test_validators.PasswordValidationTest)', 'test_help_text (auth_tests.test_validators.CommonPasswordValidatorTest)', 'test_validate (auth_tests.test_validators.CommonPasswordValidatorTest)', 'test_validate_custom_list (auth_tests.test_validators.CommonPasswordValidatorTest)', 'test_validate_django_supplied_file (auth_tests.test_validators.CommonPasswordValidatorTest)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11099: resolved: True
+2026-01-09 05:50:48,983 - INFO - Attempting to stop container sweb.eval.django__django-11099.moracode-run-007...
+2026-01-09 05:51:04,276 - INFO - Attempting to remove container sweb.eval.django__django-11099.moracode-run-007...
+2026-01-09 05:51:04,312 - INFO - Container sweb.eval.django__django-11099.moracode-run-007 removed.

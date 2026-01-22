@@ -1,0 +1,58 @@
+2026-01-09 06:27:52,821 - INFO - Creating container for sphinx-doc__sphinx-7440...
+2026-01-09 06:27:52,876 - INFO - Container for sphinx-doc__sphinx-7440 created: b0ab88970fdc4283d0413eb212bd6c0c6595249a7cc8952c7ac0bdedd0caf5d9
+2026-01-09 06:27:52,996 - INFO - Container for sphinx-doc__sphinx-7440 started: b0ab88970fdc4283d0413eb212bd6c0c6595249a7cc8952c7ac0bdedd0caf5d9
+2026-01-09 06:27:52,996 - INFO - Intermediate patch for sphinx-doc__sphinx-7440 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7440/patch.diff, now applying to container...
+2026-01-09 06:27:53,094 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:50: trailing whitespace.
+        
+/tmp/patch.diff:53: trailing whitespace.
+        
+/tmp/patch.diff:70: trailing whitespace.
+        
+/tmp/patch.diff:87: trailing whitespace.
+        
+/tmp/patch.diff:90: trailing whitespace.
+        
+Checking patch sphinx/domains/std.py...
+Checking patch tests/test_domain_std_glossary_case.py...
+Applied patch sphinx/domains/std.py cleanly.
+Applied patch tests/test_domain_std_glossary_case.py cleanly.
+warning: 5 lines add whitespace errors.
+
+2026-01-09 06:27:54,211 - INFO - Git diff before:
+diff --git a/sphinx/domains/std.py b/sphinx/domains/std.py
+index d820cfe5c..edc110d2a 100644
+--- a/sphinx/domains/std.py
++++ b/sphinx/domains/std.py
+@@ -305,7 +305,7 @@ def make_glossary_term(env: "BuildEnvironment", textnodes: Iterable[Node], index
+         term['ids'].append(node_id)
+ 
+     std = cast(StandardDomain, env.get_domain('std'))
+-    std.note_object('term', termtext.lower(), node_id, location=term)
++    std.note_object('term', termtext, node_id, location=term)
+ 
+     # add an index entry too
+     indexnode = addnodes.index()
+2026-01-09 06:27:54,212 - INFO - Eval script for sphinx-doc__sphinx-7440 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7440/eval.sh; copying to container...
+2026-01-09 06:27:59,464 - INFO - Test runtime: 5.21 seconds
+2026-01-09 06:27:59,464 - INFO - Test output for sphinx-doc__sphinx-7440 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7440/test_output.txt
+2026-01-09 06:27:59,505 - INFO - Git diff after:
+diff --git a/sphinx/domains/std.py b/sphinx/domains/std.py
+index d820cfe5c..edc110d2a 100644
+--- a/sphinx/domains/std.py
++++ b/sphinx/domains/std.py
+@@ -305,7 +305,7 @@ def make_glossary_term(env: "BuildEnvironment", textnodes: Iterable[Node], index
+         term['ids'].append(node_id)
+ 
+     std = cast(StandardDomain, env.get_domain('std'))
+-    std.note_object('term', termtext.lower(), node_id, location=term)
++    std.note_object('term', termtext, node_id, location=term)
+ 
+     # add an index entry too
+     indexnode = addnodes.index()
+2026-01-09 06:27:59,505 - INFO - Grading answer for sphinx-doc__sphinx-7440...
+2026-01-09 06:27:59,508 - INFO - report: {'sphinx-doc__sphinx-7440': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_domain_std.py::test_glossary'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_domain_std.py::test_process_doc_handle_figure_caption', 'tests/test_domain_std.py::test_process_doc_handle_table_title', 'tests/test_domain_std.py::test_get_full_qualified_name', 'tests/test_domain_std.py::test_glossary_warning', 'tests/test_domain_std.py::test_glossary_comment', 'tests/test_domain_std.py::test_glossary_comment2', 'tests/test_domain_std.py::test_glossary_sorted', 'tests/test_domain_std.py::test_glossary_alphanumeric', 'tests/test_domain_std.py::test_glossary_conflicted_labels', 'tests/test_domain_std.py::test_cmdoption', 'tests/test_domain_std.py::test_multiple_cmdoptions', 'tests/test_domain_std.py::test_disabled_docref'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-7440: resolved: True
+2026-01-09 06:27:59,509 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-7440.moracode-run-007...
+2026-01-09 06:28:14,648 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-7440.moracode-run-007...
+2026-01-09 06:28:14,668 - INFO - Container sweb.eval.sphinx-doc__sphinx-7440.moracode-run-007 removed.

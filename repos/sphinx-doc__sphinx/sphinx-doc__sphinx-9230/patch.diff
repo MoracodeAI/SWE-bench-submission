@@ -1,0 +1,166 @@
+diff --git a/sphinx/util/docfields.py b/sphinx/util/docfields.py
+index 3a3367ebe..ac96a7933 100644
+--- a/sphinx/util/docfields.py
++++ b/sphinx/util/docfields.py
+@@ -22,6 +22,39 @@ if TYPE_CHECKING:
+     from sphinx.directive import ObjectDescription
+ 
+ 
++def _split_type_and_name(fieldarg: str) -> Tuple[str, str]:
++    """Split a type specification and a name from a field argument.
++
++    This handles cases like "dict(str, str) opc_meta" where a simple whitespace
++    split would incorrectly split on the space inside the parentheses.
++
++    Returns a tuple of (type, name).
++    Raises ValueError if no split is possible.
++    """
++    # Track nesting depth for parentheses and brackets
++    paren_depth = 0
++    bracket_depth = 0
++
++    for i, char in enumerate(fieldarg):
++        if char == '(':
++            paren_depth += 1
++        elif char == ')':
++            paren_depth -= 1
++        elif char == '[':
++            bracket_depth += 1
++        elif char == ']':
++            bracket_depth -= 1
++        elif char.isspace() and paren_depth == 0 and bracket_depth == 0:
++            # Found a space at the top level - this is where we split
++            argtype = fieldarg[:i].strip()
++            argname = fieldarg[i:].strip()
++            if argtype and argname:
++                return (argtype, argname)
++
++    # No valid split found
++    raise ValueError('No type/name split found')
++
++
+ def _is_single_paragraph(node: nodes.field_body) -> bool:
+     """True if the node only contains one paragraph (and system messages)."""
+     if len(node) == 0:
+@@ -298,7 +331,7 @@ class DocFieldTransformer:
+             # also support syntax like ``:param type name:``
+             if typedesc.is_typed:
+                 try:
+-                    argtype, argname = fieldarg.split(None, 1)
++                    argtype, argname = _split_type_and_name(fieldarg)
+                 except ValueError:
+                     pass
+                 else:
+diff --git a/tests/test_util_docfields.py b/tests/test_util_docfields.py
+new file mode 100644
+index 000000000..4b3021fe6
+--- /dev/null
++++ b/tests/test_util_docfields.py
+@@ -0,0 +1,107 @@
++"""
++    Tests for sphinx.util.docfields
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    :copyright: Copyright 2007-2021 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++from sphinx.util.docfields import _split_type_and_name
++
++
++class TestSplitTypeAndName:
++    """Test the _split_type_and_name helper function.
++    
++    This addresses the bug where :param dict(str, str) opc_meta: was being
++    incorrectly parsed, splitting on the space inside the parentheses.
++    """
++
++    def test_simple_type_and_name(self):
++        """Test simple type like 'str name'."""
++        assert _split_type_and_name('str name') == ('str', 'name')
++
++    def test_dict_with_parentheses(self):
++        """Test dict(str, str) which contains a comma and space inside parens."""
++        assert _split_type_and_name('dict(str, str) opc_meta') == ('dict(str, str)', 'opc_meta')
++
++    def test_dict_with_spaces_inside_parens(self):
++        """Test dict with spaces inside parentheses."""
++        assert _split_type_and_name('dict(str,  str) my_param') == ('dict(str,  str)', 'my_param')
++
++    def test_nested_brackets(self):
++        """Test types with nested brackets like List[Dict[str, int]]."""
++        assert _split_type_and_name('List[Dict[str, int]] items') == ('List[Dict[str, int]]', 'items')
++
++    def test_callable_type(self):
++        """Test Callable type with arguments."""
++        assert _split_type_and_name('Callable[[int, str], bool] func') == ('Callable[[int, str], bool]', 'func')
++
++    def test_tuple_type(self):
++        """Test Tuple type with multiple arguments."""
++        assert _split_type_and_name('Tuple[int, str, float] data') == ('Tuple[int, str, float]', 'data')
++
++    def test_mixed_brackets_and_parens(self):
++        """Test types with both brackets and parentheses."""
++        assert _split_type_and_name('Optional[dict(str, int)] config') == ('Optional[dict(str, int)]', 'config')
++
++    def test_no_split_possible_raises_value_error(self):
++        """Test that ValueError is raised when no split is possible."""
++        with pytest.raises(ValueError):
++            _split_type_and_name('no_space_here')
++
++    def test_only_type_no_name_raises_value_error(self):
++        """Test that ValueError is raised when there's no name after the type."""
++        with pytest.raises(ValueError):
++            _split_type_and_name('dict(str, str)')
++
++    def test_union_type(self):
++        """Test Union type."""
++        assert _split_type_and_name('Union[str, int] value') == ('Union[str, int]', 'value')
++
++    def test_optional_type(self):
++        """Test Optional type."""
++        assert _split_type_and_name('Optional[str] name') == ('Optional[str]', 'name')
++
++    def test_complex_nested_type(self):
++        """Test complex nested type with multiple levels."""
++        result = _split_type_and_name('Dict[str, List[Tuple[int, str]]] mapping')
++        assert result == ('Dict[str, List[Tuple[int, str]]]', 'mapping')
++
++
++@pytest.mark.sphinx('html', testroot='root')
++def test_info_field_list_with_dict_type(app):
++    """
++    Test that :param dict(str, str) name: is correctly rendered.
++    
++    This is the exact bug reported in the issue - the type dict(str, str)
++    contains a space after the comma, which was incorrectly being used as
++    the split point between type and name, resulting in:
++    - Incorrect: str) opc_meta (dict(str,) instead of
++    - Correct: opc_meta (dict(str, str))
++    """
++    from sphinx.testing import restructuredtext
++    from sphinx.addnodes import literal_strong, literal_emphasis
++
++    text = (".. py:module:: example\n"
++            ".. py:class:: Class\n"
++            "\n"
++            "   :param dict(str, str) opc_meta: metadata\n")
++    
++    doctree = restructuredtext.parse(app, text)
++    
++    # Find the parameter name node - it should be 'opc_meta' not 'str) opc_meta'
++    # Navigate to the parameter section
++    field_body = doctree.traverse(lambda n: n.tagname == 'field_body')[0]
++    
++    # Get the literal_strong (parameter name) - should be 'opc_meta'
++    param_name = field_body.traverse(literal_strong)[0]
++    assert param_name.astext() == 'opc_meta', f"Expected 'opc_meta', got '{param_name.astext()}'"
++    
++    # Get the literal_emphasis nodes (type parts) 
++    # The type should contain 'dict', '(', 'str', ',', ' ', 'str', ')' or similar
++    # but the key thing is it should NOT start with 'str)' which was the bug
++    emphases = field_body.traverse(literal_emphasis)
++    if emphases:
++        first_type_text = emphases[0].astext()
++        assert first_type_text != 'str)', f"Bug still present: type starts with 'str)' - got '{first_type_text}'"

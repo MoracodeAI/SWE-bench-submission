@@ -1,0 +1,170 @@
+diff --git a/sklearn/cluster/k_means_.py b/sklearn/cluster/k_means_.py
+index b7fbdf7da3..e0dfff2f22 100644
+--- a/sklearn/cluster/k_means_.py
++++ b/sklearn/cluster/k_means_.py
+@@ -360,16 +360,20 @@ def k_means(X, n_clusters, sample_weight=None, init='k-means++',
+     else:
+         raise ValueError("Algorithm must be 'auto', 'full' or 'elkan', got"
+                          " %s" % str(algorithm))
++
++    # seeds for the initializations of the kmeans runs.
++    seeds = random_state.randint(np.iinfo(np.int32).max, size=n_init)
++
+     if effective_n_jobs(n_jobs) == 1:
+         # For a single thread, less memory is needed if we just store one set
+         # of the best results (as opposed to one set per run per thread).
+-        for it in range(n_init):
++        for seed in seeds:
+             # run a k-means once
+             labels, inertia, centers, n_iter_ = kmeans_single(
+                 X, sample_weight, n_clusters, max_iter=max_iter, init=init,
+                 verbose=verbose, precompute_distances=precompute_distances,
+                 tol=tol, x_squared_norms=x_squared_norms,
+-                random_state=random_state)
++                random_state=seed)
+             # determine if these results are the best so far
+             if best_inertia is None or inertia < best_inertia:
+                 best_labels = labels.copy()
+@@ -378,7 +382,6 @@ def k_means(X, n_clusters, sample_weight=None, init='k-means++',
+                 best_n_iter = n_iter_
+     else:
+         # parallelisation of k-means runs
+-        seeds = random_state.randint(np.iinfo(np.int32).max, size=n_init)
+         results = Parallel(n_jobs=n_jobs, verbose=0)(
+             delayed(kmeans_single)(X, sample_weight, n_clusters,
+                                    max_iter=max_iter, init=init,
+diff --git a/sklearn/cluster/tests/test_k_means_n_jobs.py b/sklearn/cluster/tests/test_k_means_n_jobs.py
+new file mode 100644
+index 0000000000..1a0c66d588
+--- /dev/null
++++ b/sklearn/cluster/tests/test_k_means_n_jobs.py
+@@ -0,0 +1,129 @@
++"""
++Test that KMeans gives the same result regardless of n_jobs.
++
++This is a regression test for:
++https://github.com/scikit-learn/scikit-learn/issues/XXXX
++"""
++
++import numpy as np
++import pytest
++
++from sklearn.cluster import KMeans
++from sklearn.datasets import make_blobs
++from sklearn.utils.testing import assert_array_equal, assert_allclose
++
++
++class TestKMeansNJobsConsistency:
++    """Test that KMeans results are consistent between n_jobs=1 and n_jobs>1."""
++
++    @pytest.fixture
++    def data(self):
++        """Generate test data."""
++        X, y = make_blobs(n_samples=1000, centers=10, n_features=2, 
++                          random_state=2)
++        return X
++
++    def test_kmeans_inertia_consistent_with_n_jobs(self, data):
++        """Test that KMeans inertia is the same for different n_jobs values."""
++        X = data
++        random_state = 2
++        
++        # Fit with n_jobs=1
++        kmeans_1 = KMeans(n_clusters=10, random_state=random_state, n_jobs=1)
++        kmeans_1.fit(X)
++        
++        # Fit with n_jobs=2
++        kmeans_2 = KMeans(n_clusters=10, random_state=random_state, n_jobs=2)
++        kmeans_2.fit(X)
++        
++        # The inertia should be exactly the same
++        assert kmeans_1.inertia_ == kmeans_2.inertia_, (
++            f"Inertia differs between n_jobs=1 ({kmeans_1.inertia_}) and "
++            f"n_jobs=2 ({kmeans_2.inertia_})"
++        )
++
++    def test_kmeans_labels_consistent_with_n_jobs(self, data):
++        """Test that KMeans labels are the same for different n_jobs values."""
++        X = data
++        random_state = 42
++        
++        # Fit with n_jobs=1
++        kmeans_1 = KMeans(n_clusters=10, random_state=random_state, n_jobs=1)
++        kmeans_1.fit(X)
++        
++        # Fit with n_jobs=2
++        kmeans_2 = KMeans(n_clusters=10, random_state=random_state, n_jobs=2)
++        kmeans_2.fit(X)
++        
++        # The labels should be exactly the same
++        assert_array_equal(kmeans_1.labels_, kmeans_2.labels_)
++
++    def test_kmeans_centers_consistent_with_n_jobs(self, data):
++        """Test that KMeans cluster centers are the same for different n_jobs."""
++        X = data
++        random_state = 42
++        
++        # Fit with n_jobs=1
++        kmeans_1 = KMeans(n_clusters=10, random_state=random_state, n_jobs=1)
++        kmeans_1.fit(X)
++        
++        # Fit with n_jobs=2
++        kmeans_2 = KMeans(n_clusters=10, random_state=random_state, n_jobs=2)
++        kmeans_2.fit(X)
++        
++        # The cluster centers should be exactly the same
++        assert_allclose(kmeans_1.cluster_centers_, kmeans_2.cluster_centers_)
++
++    def test_kmeans_n_iter_consistent_with_n_jobs(self, data):
++        """Test that KMeans n_iter_ is the same for different n_jobs values."""
++        X = data
++        random_state = 42
++        
++        # Fit with n_jobs=1
++        kmeans_1 = KMeans(n_clusters=10, random_state=random_state, n_jobs=1)
++        kmeans_1.fit(X)
++        
++        # Fit with n_jobs=2
++        kmeans_2 = KMeans(n_clusters=10, random_state=random_state, n_jobs=2)
++        kmeans_2.fit(X)
++        
++        # The number of iterations should be the same
++        assert kmeans_1.n_iter_ == kmeans_2.n_iter_, (
++            f"n_iter_ differs between n_jobs=1 ({kmeans_1.n_iter_}) and "
++            f"n_jobs=2 ({kmeans_2.n_iter_})"
++        )
++
++    @pytest.mark.parametrize("n_jobs", [1, 2, 3, 4])
++    def test_kmeans_all_n_jobs_give_same_result(self, data, n_jobs):
++        """Test that KMeans results are identical for all n_jobs values."""
++        X = data
++        random_state = 0
++        
++        # Reference fit with n_jobs=1
++        kmeans_ref = KMeans(n_clusters=10, random_state=random_state, n_jobs=1)
++        kmeans_ref.fit(X)
++        
++        # Fit with varying n_jobs
++        kmeans = KMeans(n_clusters=10, random_state=random_state, n_jobs=n_jobs)
++        kmeans.fit(X)
++        
++        assert kmeans.inertia_ == kmeans_ref.inertia_
++        assert_array_equal(kmeans.labels_, kmeans_ref.labels_)
++        assert_allclose(kmeans.cluster_centers_, kmeans_ref.cluster_centers_)
++
++    @pytest.mark.parametrize("algorithm", ["full", "elkan"])
++    def test_kmeans_algorithms_consistent_with_n_jobs(self, data, algorithm):
++        """Test that both algorithms give consistent results with n_jobs."""
++        X = data
++        random_state = 123
++        
++        kmeans_1 = KMeans(n_clusters=10, random_state=random_state, n_jobs=1,
++                         algorithm=algorithm)
++        kmeans_1.fit(X)
++        
++        kmeans_2 = KMeans(n_clusters=10, random_state=random_state, n_jobs=2,
++                         algorithm=algorithm)
++        kmeans_2.fit(X)
++        
++        assert kmeans_1.inertia_ == kmeans_2.inertia_
++        assert_array_equal(kmeans_1.labels_, kmeans_2.labels_)

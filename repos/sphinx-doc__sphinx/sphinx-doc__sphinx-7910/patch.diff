@@ -1,0 +1,111 @@
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..4b0936fe7 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -430,15 +430,12 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+             cls_path, _, _ = qualname.rpartition('.')
+             if cls_path:
+                 try:
+-                    if '.' in cls_path:
+-                        import importlib
+-                        import functools
+-
+-                        mod = importlib.import_module(obj.__module__)
+-                        mod_path = cls_path.split('.')
+-                        cls = functools.reduce(getattr, mod_path, mod)
+-                    else:
+-                        cls = obj.__globals__[cls_path]
++                    import importlib
++                    import functools
++
++                    mod = importlib.import_module(obj.__module__)
++                    mod_path = cls_path.split('.')
++                    cls = functools.reduce(getattr, mod_path, mod)
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+diff --git a/tests/test_ext_napoleon.py b/tests/test_ext_napoleon.py
+index 7c3379757..1ef27f36e 100644
+--- a/tests/test_ext_napoleon.py
++++ b/tests/test_ext_napoleon.py
+@@ -9,6 +9,7 @@
+     :license: BSD, see LICENSE for details.
+ """
+ 
++import functools
+ import sys
+ from collections import namedtuple
+ from unittest import TestCase, mock
+@@ -17,6 +18,14 @@ from sphinx.application import Sphinx
+ from sphinx.ext.napoleon import _process_docstring, _skip_member, Config, setup
+ 
+ 
++def _my_decorator(func):
++    """A simple decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
+ def _private_doc():
+     """module._private_doc.DOCSTRING"""
+     pass
+@@ -67,6 +76,14 @@ class SampleError(Exception):
+         pass
+ 
+ 
++class SampleClassWithDecoratedInit:
++    """Sample class with a decorated __init__ method."""
++    @_my_decorator
++    def __init__(self):
++        """SampleClassWithDecoratedInit.__init__.DOCSTRING"""
++        pass
++
++
+ SampleNamedTuple = namedtuple('SampleNamedTuple', 'user_id block_type def_id')
+ 
+ 
+@@ -205,3 +222,42 @@ class SkipMemberTest(TestCase):
+     def test_module_special_undoc(self):
+         self.assertSkip('module', '__special_undoc__', __special_undoc__, True,
+                         'napoleon_include_special_with_doc')
++
++
++class DecoratedInitSkipMemberTest(TestCase):
++    """Test class for decorated __init__ methods.
++    
++    This test validates the fix for the issue where decorated __init__ methods
++    with functools.wraps were not being documented even with 
++    napoleon_include_init_with_doc = True.
++    """
++    
++    def test_decorated_init_with_doc(self):
++        """Test that decorated __init__ with docstring is included in docs."""
++        skip = True
++        app = mock.Mock()
++        app.config = Config()
++        app.config.napoleon_include_init_with_doc = True
++        
++        # _skip_member should return False to include __init__ in docs
++        result = _skip_member(
++            app, 'class', '__init__',
++            SampleClassWithDecoratedInit.__init__,
++            skip, mock.Mock()
++        )
++        self.assertFalse(result)
++
++    def test_decorated_init_without_config(self):
++        """Test that decorated __init__ is skipped when config is False."""
++        skip = True
++        app = mock.Mock()
++        app.config = Config()
++        app.config.napoleon_include_init_with_doc = False
++        
++        # _skip_member should return None (default behavior) when config is False
++        result = _skip_member(
++            app, 'class', '__init__',
++            SampleClassWithDecoratedInit.__init__,
++            skip, mock.Mock()
++        )
++        self.assertEqual(None, result)

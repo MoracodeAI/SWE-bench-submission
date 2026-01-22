@@ -1,0 +1,138 @@
+2026-01-09 06:04:53,015 - INFO - Creating container for django__django-14787...
+2026-01-09 06:04:53,064 - INFO - Container for django__django-14787 created: 7da1064bab2fe953269eccf106e61585236037c5ad06295877e452657692e62a
+2026-01-09 06:04:53,187 - INFO - Container for django__django-14787 started: 7da1064bab2fe953269eccf106e61585236037c5ad06295877e452657692e62a
+2026-01-09 06:04:53,187 - INFO - Intermediate patch for django__django-14787 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14787/patch.diff, now applying to container...
+2026-01-09 06:04:53,307 - INFO - >>>>> Applied Patch:
+Checking patch django/utils/decorators.py...
+Checking patch tests/decorators/tests.py...
+Applied patch django/utils/decorators.py cleanly.
+Applied patch tests/decorators/tests.py cleanly.
+
+2026-01-09 06:04:59,571 - INFO - Git diff before:
+diff --git a/django/utils/decorators.py b/django/utils/decorators.py
+index 5c9a5d01c7..b2aad92566 100644
+--- a/django/utils/decorators.py
++++ b/django/utils/decorators.py
+@@ -38,6 +38,9 @@ def _multi_decorate(decorators, method):
+         # 'func'. Also, wrap method.__get__() in a function because new
+         # attributes can't be set on bound method objects, only on functions.
+         bound_method = partial(method.__get__(self, type(self)))
++        # Copy wrapper assignments like __name__, __module__, etc. from
++        # method to bound_method so that decorators using @wraps work.
++        update_wrapper(bound_method, method)
+         for dec in decorators:
+             bound_method = dec(bound_method)
+         return bound_method(*args, **kwargs)
+diff --git a/tests/decorators/tests.py b/tests/decorators/tests.py
+index 46b01c1852..d9b8253dd2 100644
+--- a/tests/decorators/tests.py
++++ b/tests/decorators/tests.py
+@@ -507,3 +507,83 @@ class CacheControlDecoratorTest(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(TypeError, msg):
+             MyClass().a_view(HttpRequest())
++
++
++class MethodDecoratorWrapsTests(SimpleTestCase):
++    """
++    Tests that method_decorator preserves wrapper assignments so that
++    decorators using @wraps(func) work correctly.
++    """
++
++    def test_decorator_with_wraps_on_method_decorator(self):
++        """
++        A decorator that uses @wraps(func) should work with method_decorator
++        without raising AttributeError on accessing func.__name__.
++        """
++        def logger_decorator(func):
++            @wraps(func)
++            def inner(*args, **kwargs):
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(logger_decorator)
++            def hello_world(self):
++                return "hello"
++
++        # This should not raise AttributeError: 'functools.partial' object
++        # has no attribute '__name__'
++        result = Test().hello_world()
++        self.assertEqual(result, "hello")
++
++    def test_wrapper_assignments_preserved(self):
++        """
++        Test that __name__, __module__, __doc__, etc. are preserved
++        when a decorator uses @wraps on the partial object.
++        """
++        recorded_values = {}
++
++        def recording_decorator(func):
++            """Decorator that records func attributes accessed via wraps."""
++            @wraps(func)
++            def inner(*args, **kwargs):
++                recorded_values['name'] = func.__name__
++                recorded_values['module'] = func.__module__
++                recorded_values['doc'] = func.__doc__
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(recording_decorator)
++            def documented_method(self):
++                """This is a documented method."""
++                return "result"
++
++        obj = Test()
++        result = obj.documented_method()
++
++        self.assertEqual(result, "result")
++        # Verify that the decorator was able to access func.__name__ etc.
++        self.assertEqual(recorded_values['name'], "documented_method")
++        self.assertEqual(recorded_values['doc'], "This is a documented method.")
++
++    def test_decorator_accessing_func_name_in_body(self):
++        """
++        A decorator that accesses func.__name__ inside its body should work.
++        """
++        call_log = []
++
++        def logging_decorator(func):
++            @wraps(func)
++            def inner(*args, **kwargs):
++                call_log.append(f"Called {func.__name__}")
++                return func(*args, **kwargs)
++            return inner
++
++        class Test:
++            @method_decorator(logging_decorator)
++            def my_method(self):
++                return "done"
++
++        Test().my_method()
++        self.assertEqual(call_log, ["Called my_method"])
+2026-01-09 06:04:59,572 - INFO - Eval script for django__django-14787 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14787/eval.sh; copying to container...
+2026-01-09 06:05:04,315 - INFO - Test runtime: 4.70 seconds
+2026-01-09 06:05:04,316 - INFO - Test output for django__django-14787 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14787/test_output.txt
+2026-01-09 06:05:04,363 - INFO - Git diff after:
+diff --git a/django/utils/decorators.py b/django/utils/decorators.py
+index 5c9a5d01c7..b2aad92566 100644
+--- a/django/utils/decorators.py
++++ b/django/utils/decorators.py
+@@ -38,6 +38,9 @@ def _multi_decorate(decorators, method):
+         # 'func'. Also, wrap method.__get__() in a function because new
+         # attributes can't be set on bound method objects, only on functions.
+         bound_method = partial(method.__get__(self, type(self)))
++        # Copy wrapper assignments like __name__, __module__, etc. from
++        # method to bound_method so that decorators using @wraps work.
++        update_wrapper(bound_method, method)
+         for dec in decorators:
+             bound_method = dec(bound_method)
+         return bound_method(*args, **kwargs)
+2026-01-09 06:05:04,363 - INFO - Git diff changed after running eval script
+2026-01-09 06:05:04,363 - INFO - Grading answer for django__django-14787...
+2026-01-09 06:05:04,364 - INFO - report: {'django__django-14787': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['@method_decorator preserves wrapper assignments.'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_cache_control_decorator_http_request (decorators.tests.CacheControlDecoratorTest)', 'Ensures @xframe_options_deny properly sets the X-Frame-Options header.', 'Ensures @xframe_options_exempt properly instructs the', 'Ensures @xframe_options_sameorigin properly sets the X-Frame-Options', 'Built-in decorators set certain attributes of the wrapped function.', 'test_cache_page (decorators.tests.DecoratorsTest)', 'Test for the require_safe decorator.', 'The user_passes_test decorator can be applied multiple times (#9474).', 'test_never_cache_decorator (decorators.tests.NeverCacheDecoratorTest)', 'test_never_cache_decorator_http_request (decorators.tests.NeverCacheDecoratorTest)', 'test_argumented (decorators.tests.MethodDecoratorTests)', 'test_bad_iterable (decorators.tests.MethodDecoratorTests)', '@method_decorator can be used to decorate a class and its methods.', 'test_descriptors (decorators.tests.MethodDecoratorTests)', '@method_decorator on a nonexistent method raises an error.', '@method_decorator on a non-callable attribute raises an error.', 'A decorator that sets a new attribute on the method.', 'test_preserve_attributes (decorators.tests.MethodDecoratorTests)', 'test_preserve_signature (decorators.tests.MethodDecoratorTests)', '@method_decorator can accept a tuple of decorators.'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14787: resolved: True
+2026-01-09 06:05:04,364 - INFO - Attempting to stop container sweb.eval.django__django-14787.moracode-run-007...
+2026-01-09 06:05:19,543 - INFO - Attempting to remove container sweb.eval.django__django-14787.moracode-run-007...
+2026-01-09 06:05:19,569 - INFO - Container sweb.eval.django__django-14787.moracode-run-007 removed.

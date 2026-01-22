@@ -1,0 +1,46 @@
+diff --git a/django/http/response.py b/django/http/response.py
+index f62dec8ce9..3b611e78f5 100644
+--- a/django/http/response.py
++++ b/django/http/response.py
+@@ -609,7 +609,9 @@ class FileResponse(StreamingHttpResponse):
+                 # Encoding isn't set to prevent browsers from automatically
+                 # uncompressing files.
+                 content_type = {
++                    "br": "application/x-brotli",
+                     "bzip2": "application/x-bzip",
++                    "compress": "application/x-compress",
+                     "gzip": "application/gzip",
+                     "xz": "application/x-xz",
+                 }.get(encoding, content_type)
+diff --git a/tests/responses/test_fileresponse.py b/tests/responses/test_fileresponse.py
+index 952fe4dd7c..b34c8b3673 100644
+--- a/tests/responses/test_fileresponse.py
++++ b/tests/responses/test_fileresponse.py
+@@ -284,3 +284,27 @@ class FileResponseTests(SimpleTestCase):
+             repr(response),
+             '<FileResponse status_code=200, "application/octet-stream">',
+         )
++
++
++class FileResponseBrotliAndCompressTests(SimpleTestCase):
++    """
++    Tests for FileResponse MIME type detection for brotli (.br) and
++    Unix compress (.Z) file extensions.
++    """
++
++    def test_brotli_and_compress_response(self):
++        """
++        Brotli (.br) and Unix compress (.Z) files should be served with their
++        respective compressed MIME types, not the MIME type of the underlying
++        file.
++        """
++        test_tuples = (
++            (".html.br", "application/x-brotli"),
++            (".html.Z", "application/x-compress"),
++        )
++        for extension, mimetype in test_tuples:
++            with self.subTest(ext=extension):
++                with tempfile.NamedTemporaryFile(suffix=extension) as tmp:
++                    response = FileResponse(tmp)
++                self.assertEqual(response.headers["Content-Type"], mimetype)
++                self.assertFalse(response.has_header("Content-Encoding"))

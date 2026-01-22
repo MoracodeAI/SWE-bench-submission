@@ -1,0 +1,83 @@
+diff --git a/sympy/physics/quantum/tensorproduct.py b/sympy/physics/quantum/tensorproduct.py
+index 9dd10d219e..789db3a6e3 100644
+--- a/sympy/physics/quantum/tensorproduct.py
++++ b/sympy/physics/quantum/tensorproduct.py
+@@ -382,7 +382,21 @@ def tensor_product_simp(e, **hints):
+     if isinstance(e, Add):
+         return Add(*[tensor_product_simp(arg) for arg in e.args])
+     elif isinstance(e, Pow):
+-        return tensor_product_simp(e.base) ** e.exp
++        base = tensor_product_simp(e.base)
++        exp = e.exp
++        if isinstance(base, TensorProduct) and exp.is_Integer and exp > 0:
++            # For positive integer powers of a TensorProduct, expand component-wise
++            # using multiplication. TensorProduct(a, b)**n = TensorProduct(a*a*..., b*b*...)
++            # This properly handles cases like Pauli matrices where sigma**2 = 1
++            new_args = []
++            for arg in base.args:
++                # Compute arg * arg * ... (exp times)
++                product = arg
++                for _ in range(exp - 1):
++                    product = product * arg
++                new_args.append(product)
++            return TensorProduct(*new_args)
++        return base ** exp
+     elif isinstance(e, Mul):
+         return tensor_product_simp_Mul(e)
+     elif isinstance(e, Commutator):
+diff --git a/sympy/physics/quantum/tests/test_tensorproduct.py b/sympy/physics/quantum/tests/test_tensorproduct.py
+index 9f65844c85..16c4f76167 100644
+--- a/sympy/physics/quantum/tests/test_tensorproduct.py
++++ b/sympy/physics/quantum/tests/test_tensorproduct.py
+@@ -105,3 +105,51 @@ def test_eval_trace():
+                         1.0*A*Dagger(C)*Tr(B*Dagger(D)) +
+                         1.0*C*Dagger(A)*Tr(D*Dagger(B)) +
+                         1.0*C*Dagger(C)*Tr(D*Dagger(D)))
++
++
++class TestTensorProductPowerSimplification:
++    """Test tensor product power simplification.
++
++    Tests for the issue where powers of TensorProduct expressions
++    were not being properly evaluated with tensor_product_simp.
++    """
++
++    def test_tensor_product_simp_powers_basic(self):
++        """Test basic power simplification of TensorProducts."""
++        # Test that tp(1,1)**2 simplifies to tp(1,1)
++        t1 = TP(1, 1) * TP(1, 1)
++        assert tensor_product_simp(t1) == TP(1, 1)
++
++        # Test explicit power
++        t2 = TP(1, 1)**2
++        assert tensor_product_simp(t2) == TP(1, 1)
++
++        # Test higher powers
++        t3 = TP(1, 1)**3
++        assert tensor_product_simp(t3) == TP(1, 1)
++
++    def test_tensor_product_simp_powers_with_symbols(self):
++        """Test power simplification with non-commutative symbols."""
++        # Test that tp(A,B)**2 simplifies to tp(A*A, B*B) = tp(A**2, B**2)
++        t1 = TP(A, B)**2
++        result = tensor_product_simp(t1)
++        assert result == TP(A*A, B*B)
++
++        # For multiplication of two tensor products
++        t2 = TP(A, B) * TP(A, B)
++        result2 = tensor_product_simp(t2)
++        assert result2 == TP(A*A, B*B)
++
++    def test_tensor_product_simp_powers_symbolic_exponent(self):
++        """Test that symbolic exponents are not expanded."""
++        # Symbolic exponents should remain as powers
++        n = symbols('n')
++        t1 = TP(A, B)**n
++        result = tensor_product_simp(t1)
++        assert result == TP(A, B)**n
++
++    def test_tensor_product_simp_powers_one(self):
++        """Test that power of 1 works correctly."""
++        t1 = TP(A, B)**1
++        result = tensor_product_simp(t1)
++        assert result == TP(A, B)

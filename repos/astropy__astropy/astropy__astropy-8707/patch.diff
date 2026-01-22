@@ -1,0 +1,209 @@
+diff --git a/astropy/io/fits/card.py b/astropy/io/fits/card.py
+index 8c1ac5d738..36d77f5a28 100644
+--- a/astropy/io/fits/card.py
++++ b/astropy/io/fits/card.py
+@@ -5,7 +5,7 @@ import warnings
+ 
+ import numpy as np
+ 
+-from .util import _str_to_num, _is_int, translate, _words_group
++from .util import _str_to_num, _is_int, translate, _words_group, decode_ascii
+ from .verify import _Verify, _ErrList, VerifyError, VerifyWarning
+ 
+ from . import conf
+@@ -554,6 +554,8 @@ class Card(_Verify):
+         """
+ 
+         card = cls()
++        if isinstance(image, bytes):
++            image = decode_ascii(image)
+         card._image = _pad(image)
+         card._verified = False
+         return card
+diff --git a/astropy/io/fits/header.py b/astropy/io/fits/header.py
+index ad07e6d52d..ac57bd9a92 100644
+--- a/astropy/io/fits/header.py
++++ b/astropy/io/fits/header.py
+@@ -357,6 +357,10 @@ class Header:
+         # immediately at the separator
+         require_full_cardlength = set(sep).issubset(VALID_HEADER_CHARS)
+ 
++        # If bytes, decode to ASCII
++        if isinstance(data, bytes):
++            data = decode_ascii(data)
++
+         # Split the header into individual cards
+         idx = 0
+         image = []
+diff --git a/astropy/io/fits/tests/test_fromstring_bytes.py b/astropy/io/fits/tests/test_fromstring_bytes.py
+new file mode 100644
+index 0000000000..a909ffd0fd
+--- /dev/null
++++ b/astropy/io/fits/tests/test_fromstring_bytes.py
+@@ -0,0 +1,166 @@
++# Licensed under a 3-clause BSD style license - see PYFITS.rst
++"""
++Tests for the bytes input support in Card.fromstring() and Header.fromstring().
++
++This test module ensures that both methods accept Python 3 bytes in addition
++to str (unicode strings).
++"""
++
++import pytest
++
++from astropy.io import fits
++from astropy.io.fits.card import _pad
++
++
++class TestFromstringBytesSupport:
++    """Test that Card.fromstring and Header.fromstring accept bytes input."""
++
++    def test_card_fromstring_bytes(self):
++        """Test Card.fromstring with bytes input."""
++        # Create a simple card string
++        card_str = "SIMPLE  =                    T / conforms to FITS standard"
++        card_bytes = card_str.encode('ascii')
++        
++        # Test that both str and bytes produce the same result
++        card_from_str = fits.Card.fromstring(card_str)
++        card_from_bytes = fits.Card.fromstring(card_bytes)
++        
++        assert card_from_str.keyword == card_from_bytes.keyword
++        assert card_from_str.value == card_from_bytes.value
++        assert card_from_str.comment == card_from_bytes.comment
++        
++        # Verify the parsed values are correct
++        assert card_from_bytes.keyword == 'SIMPLE'
++        assert card_from_bytes.value is True
++        assert 'FITS standard' in card_from_bytes.comment
++
++    def test_card_fromstring_bytes_with_string_value(self):
++        """Test Card.fromstring with bytes containing a string value."""
++        card_str = "OBJECT  = 'NGC 1234'           / Target name"
++        card_bytes = card_str.encode('ascii')
++        
++        card_from_str = fits.Card.fromstring(card_str)
++        card_from_bytes = fits.Card.fromstring(card_bytes)
++        
++        assert card_from_str.keyword == card_from_bytes.keyword
++        assert card_from_str.value == card_from_bytes.value
++        assert card_from_bytes.keyword == 'OBJECT'
++        assert card_from_bytes.value == 'NGC 1234'
++
++    def test_card_fromstring_bytes_with_numeric_value(self):
++        """Test Card.fromstring with bytes containing a numeric value."""
++        card_str = "NAXIS   =                    2 / Number of axes"
++        card_bytes = card_str.encode('ascii')
++        
++        card_from_bytes = fits.Card.fromstring(card_bytes)
++        
++        assert card_from_bytes.keyword == 'NAXIS'
++        assert card_from_bytes.value == 2
++
++    def test_header_fromstring_bytes(self):
++        """Test Header.fromstring with bytes input."""
++        # Create a simple header string
++        header_str = (
++            "SIMPLE  =                    T / conforms to FITS standard                      "
++            "BITPIX  =                   16 / array data type                                "
++            "NAXIS   =                    0 / number of array dimensions                     "
++            "END                                                                             "
++        )
++        header_bytes = header_str.encode('ascii')
++        
++        # Test that both str and bytes produce the same result
++        header_from_str = fits.Header.fromstring(header_str)
++        header_from_bytes = fits.Header.fromstring(header_bytes)
++        
++        assert len(header_from_str) == len(header_from_bytes)
++        assert header_from_str['SIMPLE'] == header_from_bytes['SIMPLE']
++        assert header_from_str['BITPIX'] == header_from_bytes['BITPIX']
++        assert header_from_str['NAXIS'] == header_from_bytes['NAXIS']
++        
++        # Verify the parsed values are correct
++        assert header_from_bytes['SIMPLE'] is True
++        assert header_from_bytes['BITPIX'] == 16
++        assert header_from_bytes['NAXIS'] == 0
++
++    def test_header_fromstring_bytes_with_separator(self):
++        """Test Header.fromstring with bytes input and newline separator."""
++        header_str = (
++            "SIMPLE  =                    T / conforms to FITS standard\n"
++            "BITPIX  =                   16 / array data type\n"
++            "NAXIS   =                    0 / number of array dimensions\n"
++            "END"
++        )
++        header_bytes = header_str.encode('ascii')
++        
++        # Test with newline separator
++        header_from_str = fits.Header.fromstring(header_str, sep='\n')
++        header_from_bytes = fits.Header.fromstring(header_bytes, sep='\n')
++        
++        assert len(header_from_str) == len(header_from_bytes)
++        assert header_from_bytes['SIMPLE'] is True
++        assert header_from_bytes['BITPIX'] == 16
++        assert header_from_bytes['NAXIS'] == 0
++
++    def test_header_fromstring_bytes_multiple_cards(self):
++        """Test Header.fromstring with bytes containing multiple cards."""
++        # Build a proper 80-character padded header
++        cards = [
++            _pad("SIMPLE  =                    T / conforms to FITS standard"),
++            _pad("BITPIX  =                  -32 / array data type"),
++            _pad("NAXIS   =                    2 / number of array dimensions"),
++            _pad("NAXIS1  =                  100 / length of data axis 1"),
++            _pad("NAXIS2  =                  200 / length of data axis 2"),
++            _pad("END"),
++        ]
++        header_str = ''.join(cards)
++        header_bytes = header_str.encode('ascii')
++        
++        header = fits.Header.fromstring(header_bytes)
++        
++        assert header['SIMPLE'] is True
++        assert header['BITPIX'] == -32
++        assert header['NAXIS'] == 2
++        assert header['NAXIS1'] == 100
++        assert header['NAXIS2'] == 200
++
++    def test_card_fromstring_bytes_preserves_image(self):
++        """Test that Card.fromstring with bytes correctly preserves the card image."""
++        card_str = _pad("TEST    = 'value   '")
++        card_bytes = card_str.encode('ascii')
++        
++        card = fits.Card.fromstring(card_bytes)
++        
++        # The image should be a string (decoded from bytes)
++        assert isinstance(card.image, str)
++        assert card.keyword == 'TEST'
++        assert card.value == 'value'
++
++    def test_header_fromstring_bytes_empty(self):
++        """Test Header.fromstring with bytes containing only END card."""
++        header_str = _pad("END")
++        header_bytes = header_str.encode('ascii')
++        
++        header = fits.Header.fromstring(header_bytes)
++        
++        assert len(header) == 0
++
++    def test_card_fromstring_unicode_still_works(self):
++        """Ensure str (unicode) input still works as before."""
++        card_str = "TESTKEY = 'unicode value'     / unicode comment"
++        
++        card = fits.Card.fromstring(card_str)
++        
++        assert card.keyword == 'TESTKEY'
++        assert card.value == 'unicode value'
++        assert 'unicode' in card.comment
++
++    def test_header_fromstring_unicode_still_works(self):
++        """Ensure str (unicode) input still works as before."""
++        header_str = (
++            _pad("SIMPLE  =                    T") +
++            _pad("END")
++        )
++        
++        header = fits.Header.fromstring(header_str)
++        
++        assert header['SIMPLE'] is True

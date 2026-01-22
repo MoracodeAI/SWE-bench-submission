@@ -1,0 +1,68 @@
+diff --git a/django/db/migrations/loader.py b/django/db/migrations/loader.py
+index 95a5062ec9..1e41f8792c 100644
+--- a/django/db/migrations/loader.py
++++ b/django/db/migrations/loader.py
+@@ -88,9 +88,8 @@ class MigrationLoader:
+                     continue
+                 raise
+             else:
+-                # Empty directories are namespaces.
+-                # getattr() needed on PY36 and older (replace w/attribute access).
+-                if getattr(module, '__file__', None) is None:
++                # PEP-420 namespace packages have no __file__.
++                if getattr(module, '__file__', None) is None and not isinstance(module.__path__, list):
+                     self.unmigrated_apps.add(app_config.label)
+                     continue
+                 # Module is not a package (e.g. migrations.py).
+diff --git a/tests/migrations/test_loader.py b/tests/migrations/test_loader.py
+index 27a052ddac..4c66033f9d 100644
+--- a/tests/migrations/test_loader.py
++++ b/tests/migrations/test_loader.py
+@@ -513,6 +513,47 @@ class LoaderTests(TestCase):
+         self.assertEqual(migrations, [])
+ 
+ 
++class FakeBackendModuleLoaderTests(LoaderTests):
++    """
++    Tests loading migrations where the migrations package has no __file__.
++
++    This simulates frozen environments (like PyOxidizer) where regular packages
++    don't have __file__ set. PEP-420 namespace packages are still correctly
++    identified because their __path__ is not a list.
++    """
++
++    @override_settings(MIGRATION_MODULES={'migrations': 'migrations.test_migrations'})
++    def test_load_module_without_file(self):
++        """
++        Test that migrations can be loaded even when a module doesn't have
++        __file__ set (like in frozen environments), as long as __path__ is a
++        list (which indicates it's NOT a PEP-420 namespace package).
++        """
++        from importlib import import_module
++        from unittest import mock
++
++        # Import the migrations module
++        module = import_module('migrations.test_migrations')
++        # Create a mock module without __file__ but with __path__ as a list
++        original_file = module.__file__
++        try:
++            # Simulate a frozen environment by removing __file__
++            module.__file__ = None
++            # Ensure __path__ is a list (it should be by default)
++            self.assertIsInstance(module.__path__, list)
++
++            loader = MigrationLoader(connection)
++            # The migrations app should be in migrated_apps, not unmigrated_apps
++            self.assertIn('migrations', loader.migrated_apps)
++            self.assertNotIn('migrations', loader.unmigrated_apps)
++            # Migrations should be loaded
++            migrations = [name for app, name in loader.disk_migrations if app == 'migrations']
++            self.assertIn('0001_initial', migrations)
++        finally:
++            # Restore the original __file__
++            module.__file__ = original_file
++
++
+ class PycLoaderTests(MigrationTestBase):
+ 
+     def test_valid(self):

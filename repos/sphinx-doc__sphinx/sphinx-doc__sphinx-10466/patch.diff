@@ -1,0 +1,145 @@
+diff --git a/sphinx/builders/gettext.py b/sphinx/builders/gettext.py
+index e8bc547b7..83c8e08e4 100644
+--- a/sphinx/builders/gettext.py
++++ b/sphinx/builders/gettext.py
+@@ -59,7 +59,7 @@ class Catalog:
+         for message in self.messages:
+             positions = [(source, line) for source, line, uuid in self.metadata[message]]
+             uuids = [uuid for source, line, uuid in self.metadata[message]]
+-            yield Message(message, positions, uuids)
++            yield Message(message, list(OrderedDict.fromkeys(positions)), uuids)
+ 
+ 
+ class MsgOrigin:
+diff --git a/tests/test_build_gettext_duplicate_locations.py b/tests/test_build_gettext_duplicate_locations.py
+new file mode 100644
+index 000000000..0149c5b98
+--- /dev/null
++++ b/tests/test_build_gettext_duplicate_locations.py
+@@ -0,0 +1,126 @@
++"""Test for duplicate locations removal in gettext builder.
++
++Regression test for https://github.com/sphinx-doc/sphinx/issues/10119
++"""
++
++import pytest
++
++from sphinx.builders.gettext import Catalog, MsgOrigin
++
++
++class TestCatalogDuplicateLocations:
++    """Test that Catalog removes duplicate locations from Message.locations."""
++
++    def test_catalog_duplicate_locations_removed(self):
++        """Test that duplicate (source, line) locations are removed.
++
++        When the same message appears multiple times at the same location
++        (same source file and line number), the locations should be
++        deduplicated in the resulting Message.
++        """
++        catalog = Catalog()
++        
++        # Add the same message with the same source and line but different uids
++        # This simulates what happens when multiple nodes at the same location
++        # produce the same translatable message
++        msg = "duplicated message"
++        
++        origin1 = MsgOrigin("source.rst", 10)
++        origin2 = MsgOrigin("source.rst", 10)  # Same location, different uid
++        origin3 = MsgOrigin("source.rst", 10)  # Same location, different uid
++        origin4 = MsgOrigin("other.rst", 20)   # Different location
++        
++        catalog.add(msg, origin1)
++        catalog.add(msg, origin2)
++        catalog.add(msg, origin3)
++        catalog.add(msg, origin4)
++        
++        # Get the Message from the catalog
++        messages = list(catalog)
++        assert len(messages) == 1
++        
++        message = messages[0]
++        assert message.text == msg
++        
++        # Locations should be deduplicated
++        # We should have only 2 unique locations: (source.rst, 10) and (other.rst, 20)
++        assert len(message.locations) == 2
++        assert ("source.rst", 10) in message.locations
++        assert ("other.rst", 20) in message.locations
++        
++        # UUIDs should NOT be deduplicated (they track individual occurrences)
++        assert len(message.uuids) == 4
++
++    def test_catalog_preserves_location_order(self):
++        """Test that location order is preserved when deduplicating."""
++        catalog = Catalog()
++        
++        msg = "test message"
++        
++        # Add messages in a specific order
++        origin1 = MsgOrigin("a.rst", 1)
++        origin2 = MsgOrigin("b.rst", 2)
++        origin3 = MsgOrigin("a.rst", 1)  # Duplicate
++        origin4 = MsgOrigin("c.rst", 3)
++        origin5 = MsgOrigin("b.rst", 2)  # Duplicate
++        
++        catalog.add(msg, origin1)
++        catalog.add(msg, origin2)
++        catalog.add(msg, origin3)
++        catalog.add(msg, origin4)
++        catalog.add(msg, origin5)
++        
++        messages = list(catalog)
++        message = messages[0]
++        
++        # Should have 3 unique locations in order: a.rst:1, b.rst:2, c.rst:3
++        assert len(message.locations) == 3
++        assert message.locations[0] == ("a.rst", 1)
++        assert message.locations[1] == ("b.rst", 2)
++        assert message.locations[2] == ("c.rst", 3)
++
++    def test_catalog_no_duplicates_single_location(self):
++        """Test catalog with a single location (no duplicates to remove)."""
++        catalog = Catalog()
++        
++        msg = "single location message"
++        origin = MsgOrigin("file.rst", 5)
++        
++        catalog.add(msg, origin)
++        
++        messages = list(catalog)
++        message = messages[0]
++        
++        assert len(message.locations) == 1
++        assert message.locations[0] == ("file.rst", 5)
++        assert len(message.uuids) == 1
++
++    def test_catalog_multiple_messages(self):
++        """Test catalog with multiple different messages."""
++        catalog = Catalog()
++        
++        # First message with duplicates
++        origin1 = MsgOrigin("file.rst", 1)
++        origin2 = MsgOrigin("file.rst", 1)  # Duplicate
++        catalog.add("message1", origin1)
++        catalog.add("message1", origin2)
++        
++        # Second message without duplicates
++        origin3 = MsgOrigin("file.rst", 10)
++        origin4 = MsgOrigin("other.rst", 20)
++        catalog.add("message2", origin3)
++        catalog.add("message2", origin4)
++        
++        messages = list(catalog)
++        assert len(messages) == 2
++        
++        # First message should have 1 location (deduplicated)
++        msg1 = messages[0]
++        assert msg1.text == "message1"
++        assert len(msg1.locations) == 1
++        assert msg1.locations[0] == ("file.rst", 1)
++        
++        # Second message should have 2 locations (no duplicates)
++        msg2 = messages[1]
++        assert msg2.text == "message2"
++        assert len(msg2.locations) == 2

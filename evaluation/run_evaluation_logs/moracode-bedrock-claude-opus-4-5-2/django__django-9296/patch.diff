@@ -1,0 +1,84 @@
+diff --git a/django/core/paginator.py b/django/core/paginator.py
+index 1f92da5d4f..a4c85a241c 100644
+--- a/django/core/paginator.py
++++ b/django/core/paginator.py
+@@ -106,6 +106,11 @@ class Paginator:
+         """
+         return range(1, self.num_pages + 1)
+ 
++    def __iter__(self):
++        """Iterate over Page objects for each page in the paginator."""
++        for page_num in self.page_range:
++            yield self.page(page_num)
++
+     def _check_object_list_is_ordered(self):
+         """
+         Warn if self.object_list is unordered (typically a QuerySet).
+diff --git a/tests/pagination/tests.py b/tests/pagination/tests.py
+index ef6e355e8d..329a4de3dd 100644
+--- a/tests/pagination/tests.py
++++ b/tests/pagination/tests.py
+@@ -405,3 +405,63 @@ class ModelPaginationTests(TestCase):
+         )
+         with self.assertWarnsMessage(UnorderedObjectListWarning, msg):
+             Paginator(object_list, 5)
++
++
++class PaginatorIteratorTests(SimpleTestCase):
++    """
++    Tests for Paginator.__iter__ method.
++    """
++
++    def test_paginator_iteration(self):
++        """
++        Paginator can be iterated over to yield Page objects.
++        """
++        paginator = Paginator([1, 2, 3, 4, 5, 6, 7, 8, 9], 3)
++        pages = list(paginator)
++        self.assertEqual(len(pages), 3)
++        # Check that each yielded item is a Page object with correct number
++        self.assertEqual(pages[0].number, 1)
++        self.assertEqual(pages[1].number, 2)
++        self.assertEqual(pages[2].number, 3)
++        # Verify page contents
++        self.assertEqual(list(pages[0].object_list), [1, 2, 3])
++        self.assertEqual(list(pages[1].object_list), [4, 5, 6])
++        self.assertEqual(list(pages[2].object_list), [7, 8, 9])
++
++    def test_paginator_iteration_single_page(self):
++        """
++        Paginator iteration with single page.
++        """
++        paginator = Paginator([1, 2, 3], 10)
++        pages = list(paginator)
++        self.assertEqual(len(pages), 1)
++        self.assertEqual(pages[0].number, 1)
++        self.assertEqual(list(pages[0].object_list), [1, 2, 3])
++
++    def test_paginator_iteration_empty_with_allow_empty_first_page(self):
++        """
++        Paginator iteration with empty object_list and allow_empty_first_page=True.
++        """
++        paginator = Paginator([], 2, allow_empty_first_page=True)
++        pages = list(paginator)
++        self.assertEqual(len(pages), 1)
++        self.assertEqual(pages[0].number, 1)
++        self.assertEqual(list(pages[0].object_list), [])
++
++    def test_paginator_iteration_empty_without_allow_empty_first_page(self):
++        """
++        Paginator iteration with empty object_list and allow_empty_first_page=False.
++        """
++        paginator = Paginator([], 2, allow_empty_first_page=False)
++        pages = list(paginator)
++        self.assertEqual(len(pages), 0)
++
++    def test_paginator_iteration_for_loop(self):
++        """
++        Paginator can be used directly in a for loop.
++        """
++        paginator = Paginator([1, 2, 3, 4, 5], 2)
++        page_numbers = []
++        for page in paginator:
++            page_numbers.append(page.number)
++        self.assertEqual(page_numbers, [1, 2, 3])

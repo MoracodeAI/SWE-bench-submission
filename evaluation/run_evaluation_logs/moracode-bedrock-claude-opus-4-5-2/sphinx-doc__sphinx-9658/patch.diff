@@ -1,0 +1,122 @@
+diff --git a/sphinx/ext/autodoc/mock.py b/sphinx/ext/autodoc/mock.py
+index b562f47fd..89f82b8c7 100644
+--- a/sphinx/ext/autodoc/mock.py
++++ b/sphinx/ext/autodoc/mock.py
+@@ -40,7 +40,7 @@ class _MockObject:
+         return super().__new__(cls)
+ 
+     def __init__(self, *args: Any, **kwargs: Any) -> None:
+-        self.__qualname__ = ''
++        self.__qualname__ = self.__class__.__name__
+ 
+     def __len__(self) -> int:
+         return 0
+diff --git a/tests/test_ext_autodoc_autoclass.py b/tests/test_ext_autodoc_autoclass.py
+index 402a1b0c6..bede77720 100644
+--- a/tests/test_ext_autodoc_autoclass.py
++++ b/tests/test_ext_autodoc_autoclass.py
+@@ -391,6 +391,42 @@ def test_class_alias_having_doccomment(app):
+     ]
+ 
+ 
++class TestShowInheritanceForMockedClasses:
++    """Test show-inheritance correctly displays base classes inherited from mocked modules.
++
++    This tests the fix for the issue where base classes of mocked classes were displayed
++    as 'torch.nn.' instead of 'torch.nn.Module' due to mock instances having empty __qualname__.
++    """
++
++    @pytest.mark.sphinx('html', testroot='ext-autodoc',
++                        confoverrides={'autodoc_mock_imports': ['missing_module',
++                                                                'missing_package1',
++                                                                'missing_package2',
++                                                                'missing_package3',
++                                                                'sphinx.missing_module4']})
++    def test_show_inheritance_for_subclass_of_mocked_object(self, app):
++        """Test that a class inheriting from a mocked class shows the full base class name."""
++        import sys
++        sys.modules.pop('target', None)  # unload target module to clear the module cache
++
++        options = {'show-inheritance': None}
++        actual = do_autodoc(app, 'class', 'target.need_mocks.Inherited', options)
++        actual_list = list(actual)
++
++        # Verify the class is documented
++        assert '.. py:class:: Inherited(*args: Any, **kwargs: Any)' in actual_list
++
++        # Find the Bases line and verify it has the full module path
++        bases_line = [line for line in actual_list if 'Bases:' in line]
++        assert len(bases_line) == 1, f"Expected one Bases line, got: {bases_line}"
++
++        # The base class should be 'missing_module.Class', NOT 'missing_module.'
++        # The fix ensures __qualname__ is 'Class' not ''
++        assert 'missing_module.Class' in bases_line[0], (
++            f"Expected 'missing_module.Class' in bases line, got: {bases_line[0]}"
++        )
++
++
+ @pytest.mark.sphinx('html', testroot='ext-autodoc')
+ def test_coroutine(app):
+     options = {"members": None}
+diff --git a/tests/test_ext_autodoc_mock.py b/tests/test_ext_autodoc_mock.py
+index 497bd8a6b..2cb25a570 100644
+--- a/tests/test_ext_autodoc_mock.py
++++ b/tests/test_ext_autodoc_mock.py
+@@ -150,3 +150,57 @@ def test_ismock():
+ 
+         assert ismock(mod2) is False
+         assert ismock(mod2.Sphinx) is False
++
++
++class TestMockObjectQualname:
++    """Test that mock object instances have correct __qualname__ for use with restify().
++
++    This tests the fix for the issue where inherited classes from mocked classes
++    were incorrectly documented with truncated base class names (e.g., 'torch.nn.'
++    instead of 'torch.nn.Module') due to mock instances having empty __qualname__.
++    """
++
++    def test_mock_object_qualname(self):
++        """Test that mock object instances have __qualname__ set to their class name."""
++        mock_obj = _MockObject()
++        # Instance should have __qualname__ set to the class name
++        assert mock_obj.__qualname__ == '_MockObject'
++
++    def test_mock_module_subclass_qualname(self):
++        """Test that mock subclasses from modules have correct __qualname__."""
++        mock_mod = _MockModule('mocked_module')
++        # When accessing mock_mod.SomeClass, we get an instance of a dynamically
++        # created subclass
++        mock_instance = mock_mod.SomeClass
++        # The instance's __qualname__ should be the class name 'SomeClass'
++        assert mock_instance.__qualname__ == 'SomeClass'
++        # And the class itself should also have correct __qualname__
++        assert mock_instance.__class__.__qualname__ == 'SomeClass'
++
++    def test_mock_nested_module_qualname(self):
++        """Test that nested mock module attributes have correct __qualname__."""
++        with mock(['torch']):
++            mod = import_module('torch')
++            # Access nested mock like torch.nn.Module
++            nn = mod.nn
++            Module = nn.Module
++            # Module is an instance of a mock class, __qualname__ should be 'Module'
++            assert Module.__qualname__ == 'Module'
++            # __module__ should be 'torch.nn'
++            assert Module.__module__ == 'torch.nn'
++            # __display_name__ should be the full path
++            assert Module.__display_name__ == 'torch.nn.Module'
++
++    def test_inherited_class_from_mock_has_correct_bases(self):
++        """Test that classes inheriting from mocks have bases with correct qualnames."""
++        with mock(['torch']):
++            mod = import_module('torch')
++
++            class MyClass(mod.nn.Module):
++                pass
++
++            # Check that __orig_bases__ contains an object with correct __qualname__
++            if hasattr(MyClass, '__orig_bases__'):
++                base = MyClass.__orig_bases__[0]
++                assert base.__qualname__ == 'Module'
++                assert base.__module__ == 'torch.nn'

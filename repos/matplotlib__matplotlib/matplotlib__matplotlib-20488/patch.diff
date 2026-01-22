@@ -1,0 +1,113 @@
+diff --git a/lib/matplotlib/image.py b/lib/matplotlib/image.py
+index 95bb42d75c..8722a442ea 100644
+--- a/lib/matplotlib/image.py
++++ b/lib/matplotlib/image.py
+@@ -533,8 +533,8 @@ class _ImageBase(martist.Artist, cm.ScalarMappable):
+                 # that may have moved input values in/out of range
+                 s_vmin, s_vmax = vrange
+                 if isinstance(self.norm, mcolors.LogNorm):
+-                    if s_vmin < 0:
+-                        s_vmin = max(s_vmin, np.finfo(scaled_dtype).eps)
++                    if s_vmin <= 0:
++                        s_vmin = np.finfo(scaled_dtype).eps
+                 with cbook._setattr_cm(self.norm,
+                                        vmin=s_vmin,
+                                        vmax=s_vmax,
+diff --git a/lib/matplotlib/tests/test_image_lognorm_fix.py b/lib/matplotlib/tests/test_image_lognorm_fix.py
+new file mode 100644
+index 0000000000..517d4da93e
+--- /dev/null
++++ b/lib/matplotlib/tests/test_image_lognorm_fix.py
+@@ -0,0 +1,92 @@
++"""
++Test for the LogNorm fix where s_vmin <= 0 should use eps.
++This test validates the fix for the issue where test_huge_range_log
++was failing with "ValueError: Invalid vmin or vmax" because
++log(0) = -inf when s_vmin becomes exactly 0 due to numerical scaling.
++"""
++import numpy as np
++import pytest
++import matplotlib.pyplot as plt
++import matplotlib.colors as colors
++
++
++class TestLogNormImageFix:
++    """Test class for the LogNorm image fix."""
++
++    def test_lognorm_with_zero_scaled_vmin(self):
++        """
++        Test that imshow with LogNorm handles data where scaled vmin
++        becomes exactly 0.
++
++        This is a regression test for the bug where LogNorm would fail with
++        "Invalid vmin or vmax" because log(0) = -inf when the scaled vmin
++        value reached exactly 0 during the internal scaling process.
++        """
++        # Create data that triggers the bug: negative values (masked by LogNorm)
++        # and large positive values
++        data = np.full((5, 5), -1, dtype=np.float64)
++        data[0:2, :] = 1E20
++
++        fig, ax = plt.subplots()
++        # This should not raise ValueError: Invalid vmin or vmax
++        im = ax.imshow(data, norm=colors.LogNorm(vmin=100, vmax=data.max()),
++                       interpolation='nearest', cmap='viridis')
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_lognorm_all_negative_data(self):
++        """
++        Test LogNorm with all negative data (all values become masked).
++        """
++        data = np.full((5, 5), -1, dtype=np.float64)
++
++        fig, ax = plt.subplots()
++        # All negative data with explicit positive vmin/vmax should work
++        im = ax.imshow(data, norm=colors.LogNorm(vmin=1, vmax=100),
++                       interpolation='nearest', cmap='viridis')
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_lognorm_with_zeros_in_data(self):
++        """
++        Test LogNorm when data contains zeros (which are invalid for log scale).
++        """
++        data = np.zeros((5, 5), dtype=np.float64)
++        data[0:2, :] = 100
++
++        fig, ax = plt.subplots()
++        # Zeros should be masked and the image should render
++        im = ax.imshow(data, norm=colors.LogNorm(vmin=1, vmax=100),
++                       interpolation='nearest', cmap='viridis')
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_lognorm_huge_dynamic_range(self):
++        """
++        Test LogNorm with huge dynamic range in data.
++        """
++        data = np.array([[1e-10, 1e-5, 1],
++                         [1e5, 1e10, 1e15],
++                         [1e20, 1e25, 1e30]], dtype=np.float64)
++
++        fig, ax = plt.subplots()
++        im = ax.imshow(data, norm=colors.LogNorm(vmin=1e-10, vmax=1e30),
++                       interpolation='nearest', cmap='viridis')
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_lognorm_mixed_positive_negative_large(self):
++        """
++        Test LogNorm with mixed positive, negative and large values.
++        This was the exact scenario that caused the original bug.
++        """
++        data = np.full((10, 10), -1, dtype=np.float64)
++        data[0:3, :] = 1E20  # Very large values
++        data[4:6, :] = 1E10  # Large values
++        data[7:9, :] = 1000  # Medium values
++
++        fig, ax = plt.subplots()
++        im = ax.imshow(data, norm=colors.LogNorm(vmin=100, vmax=data.max()),
++                       interpolation='nearest', cmap='viridis')
++        fig.canvas.draw()
++        plt.close(fig)

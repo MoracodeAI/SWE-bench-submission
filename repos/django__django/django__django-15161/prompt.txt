@@ -1,0 +1,21 @@
+Please solve this issue:
+
+Use simplified paths for deconstruct of expressions
+Description
+	
+Previously F() deconstructed to: django.db.models.expressions.F(). But since it can also be imported from django.db.models, ​PR #14047 changed it to deconstruct to django.db.models.F(). This simplifies generated migration code where it will be referenced only as from django.db import models / models.F().
+As Mariusz pointed out on the PR, the same technique can be applied to other expressions, further simplifying generated migrations.
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

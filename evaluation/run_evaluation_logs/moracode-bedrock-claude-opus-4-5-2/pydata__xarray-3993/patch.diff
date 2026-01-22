@@ -1,0 +1,184 @@
+diff --git a/xarray/core/dataarray.py b/xarray/core/dataarray.py
+index 2fef3edb..dd2b3441 100644
+--- a/xarray/core/dataarray.py
++++ b/xarray/core/dataarray.py
+@@ -3481,17 +3481,21 @@ class DataArray(AbstractArray, DataWithCoords):
+         return self._from_temp_dataset(ds)
+ 
+     def integrate(
+-        self, dim: Union[Hashable, Sequence[Hashable]], datetime_unit: str = None
++        self,
++        coord: Union[Hashable, Sequence[Hashable]] = None,
++        datetime_unit: str = None,
++        *,
++        dim: Union[Hashable, Sequence[Hashable]] = None,
+     ) -> "DataArray":
+         """ integrate the array with the trapezoidal rule.
+ 
+         .. note::
+-            This feature is limited to simple cartesian geometry, i.e. dim
++            This feature is limited to simple cartesian geometry, i.e. coord
+             must be one dimensional.
+ 
+         Parameters
+         ----------
+-        dim : hashable, or sequence of hashable
++        coord : hashable, or sequence of hashable
+             Coordinate(s) used for the integration.
+         datetime_unit : {"Y", "M", "W", "D", "h", "m", "s", "ms", "us", "ns", \
+                          "ps", "fs", "as"}, optional
+@@ -3503,6 +3507,7 @@ class DataArray(AbstractArray, DataWithCoords):
+ 
+         See also
+         --------
++        Dataset.integrate
+         numpy.trapz: corresponding numpy function
+ 
+         Examples
+@@ -3523,12 +3528,29 @@ class DataArray(AbstractArray, DataWithCoords):
+           * x        (x) float64 0.0 0.1 1.1 1.2
+         Dimensions without coordinates: y
+         >>>
+-        >>> da.integrate("x")
++        >>> da.integrate(coord="x")
+         <xarray.DataArray (y: 3)>
+         array([5.4, 6.6, 7.8])
+         Dimensions without coordinates: y
+         """
+-        ds = self._to_temp_dataset().integrate(dim, datetime_unit)
++        if dim is not None and coord is not None:
++            raise ValueError(
++                "Cannot pass both 'dim' and 'coord'. Please use 'coord' only."
++            )
++
++        if dim is not None:
++            coord = dim
++            warnings.warn(
++                "The `dim` argument to `DataArray.integrate` is being renamed to `coord`. "
++                "Please pass `coord` instead. "
++                "`dim` will be removed in version 0.19.0.",
++                FutureWarning,
++            )
++
++        if coord is None:
++            raise ValueError("Must supply 'coord' argument.")
++
++        ds = self._to_temp_dataset().integrate(coord, datetime_unit)
+         return self._from_temp_dataset(ds)
+ 
+     def unify_chunks(self) -> "DataArray":
+diff --git a/xarray/tests/test_dataarray.py b/xarray/tests/test_dataarray.py
+index fc846875..ee8e858f 100644
+--- a/xarray/tests/test_dataarray.py
++++ b/xarray/tests/test_dataarray.py
+@@ -7099,3 +7099,110 @@ def test_deepcopy_obj_array():
+     x0 = DataArray(np.array([object()]))
+     x1 = deepcopy(x0)
+     assert x0.values[0] is not x1.values[0]
++
++
++class TestIntegrateCoordArgument:
++    """Test that DataArray.integrate uses 'coord' argument consistently with Dataset.integrate.
++
++    This addresses the API inconsistency where DataArray.integrate used 'dim'
++    while Dataset.integrate, DataArray.differentiate, and Dataset.differentiate
++    all use 'coord'.
++    """
++
++    def test_integrate_with_coord_argument(self):
++        """Test that integrate works with the new 'coord' argument."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++        )
++        # Using coord= keyword argument
++        result = da.integrate(coord="x")
++        expected = DataArray(
++            np.trapz(da.values, da["x"], axis=0),
++            dims=["y"],
++        )
++        assert_allclose(result, expected)
++
++    def test_integrate_with_coord_positional_argument(self):
++        """Test that integrate works with coord as positional argument."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++        )
++        # Using positional argument for coord
++        result = da.integrate("x")
++        expected = DataArray(
++            np.trapz(da.values, da["x"], axis=0),
++            dims=["y"],
++        )
++        assert_allclose(result, expected)
++
++    def test_integrate_dim_argument_deprecated(self):
++        """Test that using 'dim' argument raises a FutureWarning."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++        )
++        with pytest.warns(
++            FutureWarning,
++            match="The `dim` argument to `DataArray.integrate` is being renamed to `coord`",
++        ):
++            result = da.integrate(dim="x")
++
++        # Ensure it still computes the correct result
++        expected = DataArray(
++            np.trapz(da.values, da["x"], axis=0),
++            dims=["y"],
++        )
++        assert_allclose(result, expected)
++
++    def test_integrate_both_dim_and_coord_raises(self):
++        """Test that passing both 'dim' and 'coord' raises ValueError."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++        )
++        with pytest.raises(
++            ValueError, match="Cannot pass both 'dim' and 'coord'"
++        ):
++            da.integrate(coord="x", dim="x")
++
++    def test_integrate_no_argument_raises(self):
++        """Test that calling integrate without coord raises ValueError."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++        )
++        with pytest.raises(ValueError, match="Must supply 'coord' argument"):
++            da.integrate()
++
++    def test_integrate_api_consistency_with_dataset(self):
++        """Test that DataArray.integrate and Dataset.integrate have consistent APIs."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2]},
++            name="var",
++        )
++        ds = da.to_dataset()
++
++        # Both should work with coord= keyword argument
++        da_result = da.integrate(coord="x")
++        ds_result = ds.integrate(coord="x")
++
++        assert_allclose(da_result, ds_result["var"])
++
++    def test_integrate_sequence_of_coords(self):
++        """Test that integrate works with a sequence of coordinates."""
++        da = DataArray(
++            np.arange(12).reshape(4, 3),
++            dims=["x", "y"],
++            coords={"x": [0, 0.1, 1.1, 1.2], "y": [0, 1, 2]},
++        )
++        result = da.integrate(coord=("x", "y"))
++        assert result.ndim == 0

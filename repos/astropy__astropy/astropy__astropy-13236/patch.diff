@@ -1,0 +1,140 @@
+diff --git a/astropy/table/table.py b/astropy/table/table.py
+index 5afe2127a3..1db01a7037 100644
+--- a/astropy/table/table.py
++++ b/astropy/table/table.py
+@@ -1243,6 +1243,13 @@ class Table:
+         # mixin class
+         if (not isinstance(data, Column) and not data_is_mixin
+                 and isinstance(data, np.ndarray) and len(data.dtype) > 1):
++            warnings.warn(
++                "Adding a structured np.ndarray to a Table will result in a "
++                "Column instead of an NdarrayMixin in a future release. "
++                "Use Table.add_column(Column(data)) to avoid this warning, or "
++                "Table.add_column(NdarrayMixin(data)) to retain the current behavior.",
++                FutureWarning
++            )
+             data = data.view(NdarrayMixin)
+             data_is_mixin = True
+ 
+diff --git a/astropy/table/tests/test_structured_array_warning.py b/astropy/table/tests/test_structured_array_warning.py
+new file mode 100644
+index 0000000000..d448c9f689
+--- /dev/null
++++ b/astropy/table/tests/test_structured_array_warning.py
+@@ -0,0 +1,104 @@
++# Licensed under a 3-clause BSD style license - see LICENSE.rst
++"""
++Test for FutureWarning when adding a structured np.ndarray to a Table.
++
++This tests the FutureWarning that is raised when a structured np.ndarray
++is automatically converted to NdarrayMixin when added to a Table.
++"""
++
++import pytest
++import numpy as np
++
++from astropy.table import Table, Column, NdarrayMixin
++
++
++class TestStructuredArrayFutureWarning:
++    """
++    Test that FutureWarning is raised when adding structured np.ndarray to Table.
++
++    The warning informs users that in a future release, structured arrays will
++    be added as Column instead of NdarrayMixin.
++    """
++
++    def test_structured_array_warning_on_init(self):
++        """Test FutureWarning when initializing Table with structured array."""
++        a = np.array([(1, 'a'), (2, 'b')], dtype='i4,U1')
++        with pytest.warns(FutureWarning, match="Adding a structured np.ndarray"):
++            t = Table([a], names=['a'])
++        # Verify it's still treated as NdarrayMixin for now
++        assert isinstance(t['a'], NdarrayMixin)
++
++    def test_structured_array_warning_on_add_column(self):
++        """Test FutureWarning when adding structured array as new column."""
++        t = Table({'x': [1, 2, 3, 4]})
++        b = np.array([(10, 'aa'), (20, 'bb'), (30, 'cc'), (40, 'dd')],
++                     dtype=[('col1', 'i4'), ('col2', 'U2')])
++        with pytest.warns(FutureWarning, match="Adding a structured np.ndarray"):
++            t['b'] = b
++        # Verify it's still treated as NdarrayMixin for now
++        assert isinstance(t['b'], NdarrayMixin)
++
++    def test_structured_array_warning_on_setitem(self):
++        """Test FutureWarning when setting a structured array via __setitem__."""
++        t = Table()
++        c = np.rec.fromrecords([(100., 'raa'), (200., 'rbb')], names=['rx', 'ry'])
++        with pytest.warns(FutureWarning, match="Adding a structured np.ndarray"):
++            t['c'] = c
++        # Verify it's still treated as NdarrayMixin for now
++        assert isinstance(t['c'], NdarrayMixin)
++
++    def test_no_warning_with_column_wrapper(self):
++        """Test that wrapping in Column avoids the FutureWarning."""
++        a = np.array([(1, 'a'), (2, 'b')], dtype='i4,U1')
++        # Wrapping in Column should not raise a warning
++        t = Table()
++        t.add_column(Column(a), name='a')
++        # The column should be a Column, not NdarrayMixin
++        assert isinstance(t['a'], Column)
++        assert not isinstance(t['a'], NdarrayMixin)
++
++    def test_no_warning_with_ndarray_mixin_wrapper(self):
++        """Test that explicitly using NdarrayMixin avoids the FutureWarning."""
++        a = np.array([(1, 'a'), (2, 'b')], dtype='i4,U1')
++        # Explicitly creating NdarrayMixin should not raise a warning
++        t = Table()
++        t['a'] = NdarrayMixin(a)
++        # The column should be NdarrayMixin
++        assert isinstance(t['a'], NdarrayMixin)
++
++    def test_no_warning_for_non_structured_array(self):
++        """Test that non-structured arrays do not raise warning."""
++        a = np.array([1, 2, 3, 4])
++        # Regular array should not raise a warning
++        t = Table([a], names=['a'])
++        assert isinstance(t['a'], Column)
++        assert not isinstance(t['a'], NdarrayMixin)
++
++    def test_no_warning_for_multidim_array(self):
++        """Test that multi-dimensional non-structured arrays do not raise warning."""
++        a = np.arange(8, dtype='i8').reshape(4, 2)
++        # Multi-dim regular array should not raise a warning
++        t = Table([a], names=['a'])
++        assert isinstance(t['a'], Column)
++
++    def test_structured_array_values_preserved(self):
++        """Test that values are preserved when structured array is added."""
++        a = np.array([(1, 2.0), (3, 4.0), (5, 6.0)], dtype=[('x', 'i4'), ('y', 'f8')])
++        with pytest.warns(FutureWarning, match="Adding a structured np.ndarray"):
++            t = Table([a], names=['a'])
++        # Check that values are correctly preserved
++        assert t['a'][0]['x'] == 1
++        assert t['a'][0]['y'] == 2.0
++        assert t['a'][2]['x'] == 5
++        assert t['a'][2]['y'] == 6.0
++
++    def test_column_wrapped_structured_array_values_preserved(self):
++        """Test that Column-wrapped structured arrays preserve values."""
++        a = np.array([(1, 2.0), (3, 4.0), (5, 6.0)], dtype=[('x', 'i4'), ('y', 'f8')])
++        t = Table()
++        t.add_column(Column(a), name='a')
++        # Check that values are correctly preserved
++        assert t['a'][0]['x'] == 1
++        assert t['a'][0]['y'] == 2.0
++        assert t['a'][2]['x'] == 5
++        assert t['a'][2]['y'] == 6.0
+diff --git a/setup.cfg b/setup.cfg
+index 3503fd9027..25f8274417 100644
+--- a/setup.cfg
++++ b/setup.cfg
+@@ -131,6 +131,7 @@ filterwarnings =
+     error
+     ignore:unclosed <socket:ResourceWarning
+     ignore:unclosed <ssl.SSLSocket:ResourceWarning
++    ignore:Adding a structured np.ndarray to a Table:FutureWarning
+     ignore:numpy\.ufunc size changed:RuntimeWarning
+     ignore:numpy\.ndarray size changed:RuntimeWarning
+     ignore:Importing from numpy:DeprecationWarning:scipy

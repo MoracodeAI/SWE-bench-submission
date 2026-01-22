@@ -1,0 +1,105 @@
+diff --git a/sklearn/metrics/_ranking.py b/sklearn/metrics/_ranking.py
+index 0cdead9233..04a7238809 100644
+--- a/sklearn/metrics/_ranking.py
++++ b/sklearn/metrics/_ranking.py
+@@ -1083,7 +1083,12 @@ def roc_curve(
+     # to make sure that the curve starts at (0, 0)
+     tps = np.r_[0, tps]
+     fps = np.r_[0, fps]
++    # Arbitrarily set the first threshold to max(y_score) + 1.
++    # However, if y_score appears to be probability estimates (i.e., max <= 1),
++    # we clip the threshold to 1 to avoid returning thresholds > 1.
+     thresholds = np.r_[thresholds[0] + 1, thresholds]
++    if thresholds[0] > 1 and thresholds[1] <= 1:
++        thresholds[0] = 1
+ 
+     if fps[-1] <= 0:
+         warnings.warn(
+diff --git a/sklearn/metrics/tests/test_ranking.py b/sklearn/metrics/tests/test_ranking.py
+index f38f118c38..838f4167be 100644
+--- a/sklearn/metrics/tests/test_ranking.py
++++ b/sklearn/metrics/tests/test_ranking.py
+@@ -418,13 +418,17 @@ def test_roc_curve_drop_intermediate():
+     y_true = [0, 0, 0, 0, 1, 1]
+     y_score = [0.0, 0.2, 0.5, 0.6, 0.7, 1.0]
+     tpr, fpr, thresholds = roc_curve(y_true, y_score, drop_intermediate=True)
+-    assert_array_almost_equal(thresholds, [2.0, 1.0, 0.7, 0.0])
++    # Note: first threshold is clipped to 1.0 since y_score is in [0, 1]
++    # (probability estimates). See issue #26313.
++    assert_array_almost_equal(thresholds, [1.0, 1.0, 0.7, 0.0])
+ 
+     # Test dropping thresholds with repeating scores
+     y_true = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]
+     y_score = [0.0, 0.1, 0.6, 0.6, 0.7, 0.8, 0.9, 0.6, 0.7, 0.8, 0.9, 0.9, 1.0]
+     tpr, fpr, thresholds = roc_curve(y_true, y_score, drop_intermediate=True)
+-    assert_array_almost_equal(thresholds, [2.0, 1.0, 0.9, 0.7, 0.6, 0.0])
++    # Note: first threshold is clipped to 1.0 since y_score is in [0, 1]
++    # (probability estimates). See issue #26313.
++    assert_array_almost_equal(thresholds, [1.0, 1.0, 0.9, 0.7, 0.6, 0.0])
+ 
+ 
+ def test_roc_curve_fpr_tpr_increasing():
+@@ -2199,3 +2203,63 @@ def test_ranking_metric_pos_label_types(metric, classes):
+         assert not np.isnan(metric_1).any()
+         assert not np.isnan(metric_2).any()
+         assert not np.isnan(thresholds).any()
++
++
++class TestRocCurveThresholdProbabilityEstimates:
++    """Test class for roc_curve threshold behavior with probability estimates.
++
++    Non-regression tests for:
++    https://github.com/scikit-learn/scikit-learn/issues/26313
++    """
++
++    def test_roc_curve_with_probability_estimates(self):
++        """Check that thresholds don't exceed 1 when y_score is probability estimate."""
++        rng = np.random.RandomState(42)
++        y_true = rng.randint(0, 2, size=10)
++        y_score = rng.rand(10)
++        _, _, thresholds = roc_curve(y_true, y_score)
++        assert np.all(thresholds <= 1)
++        assert np.all(thresholds >= 0)
++
++    def test_roc_curve_with_probability_estimates_edge_cases(self):
++        """Check thresholds with various probability estimate edge cases."""
++        # Test case with y_score values exactly in [0, 1]
++        y_true = np.array([0, 0, 1, 1, 1])
++        y_score = np.array([0.1, 0.4, 0.35, 0.8, 0.9])
++        _, _, thresholds = roc_curve(y_true, y_score)
++        assert np.all(thresholds <= 1)
++        assert np.all(thresholds >= 0)
++
++        # Test with perfect score boundaries
++        y_score_boundary = np.array([0.0, 0.0, 1.0, 1.0, 1.0])
++        _, _, thresholds = roc_curve(y_true, y_score_boundary)
++        assert np.all(thresholds <= 1)
++        assert np.all(thresholds >= 0)
++
++    def test_roc_curve_with_non_probability_scores(self):
++        """Check that thresholds can exceed 1 when y_score is not a probability."""
++        # When y_score values exceed 1, thresholds should still be able to exceed 1
++        y_true = np.array([0, 0, 1, 1])
++        y_score = np.array([0.5, 1.5, 2.0, 3.0])
++        _, _, thresholds = roc_curve(y_true, y_score)
++        # First threshold should be max(y_score) + 1 = 4.0
++        assert thresholds[0] == 4.0
++
++    def test_roc_curve_threshold_first_value_clipped(self):
++        """Check that first threshold is clipped to 1 for probability estimates."""
++        # Specific test to verify the first threshold is exactly 1
++        # when max(y_score) < 1 (probability estimates)
++        y_true = np.array([0, 1])
++        y_score = np.array([0.3, 0.7])
++        _, _, thresholds = roc_curve(y_true, y_score)
++        # The first threshold should be clipped to 1 (not 0.7 + 1 = 1.7)
++        assert thresholds[0] == 1.0
++
++    def test_roc_curve_threshold_exact_one(self):
++        """Check behavior when max y_score is exactly 1."""
++        y_true = np.array([0, 0, 1, 1])
++        y_score = np.array([0.0, 0.5, 0.8, 1.0])
++        _, _, thresholds = roc_curve(y_true, y_score)
++        # The first threshold should remain valid (1 + 1 = 2 is > 1 but
++        # max(y_score) = 1 so it should be clipped)
++        assert thresholds[0] == 1.0

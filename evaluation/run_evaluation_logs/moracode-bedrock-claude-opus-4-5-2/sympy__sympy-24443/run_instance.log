@@ -1,0 +1,225 @@
+2026-01-09 06:35:56,539 - INFO - Creating container for sympy__sympy-24443...
+2026-01-09 06:35:56,602 - INFO - Container for sympy__sympy-24443 created: 4c7d1d4b59c6c4a5638470b844a0c5995f78e789f0c67ed152a6dc2305f1e7e0
+2026-01-09 06:35:56,728 - INFO - Container for sympy__sympy-24443 started: 4c7d1d4b59c6c4a5638470b844a0c5995f78e789f0c67ed152a6dc2305f1e7e0
+2026-01-09 06:35:56,728 - INFO - Intermediate patch for sympy__sympy-24443 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-24443/patch.diff, now applying to container...
+2026-01-09 06:35:56,826 - INFO - >>>>> Applied Patch:
+Checking patch sympy/combinatorics/homomorphisms.py...
+Checking patch sympy/combinatorics/tests/test_homomorphisms.py...
+Applied patch sympy/combinatorics/homomorphisms.py cleanly.
+Applied patch sympy/combinatorics/tests/test_homomorphisms.py cleanly.
+
+2026-01-09 06:35:58,568 - INFO - Git diff before:
+diff --git a/sympy/combinatorics/homomorphisms.py b/sympy/combinatorics/homomorphisms.py
+index bb7bdf32ba..67c8234902 100644
+--- a/sympy/combinatorics/homomorphisms.py
++++ b/sympy/combinatorics/homomorphisms.py
+@@ -311,39 +311,34 @@ def _check_homomorphism(domain, codomain, images):
+     if hasattr(domain, 'relators'):
+         rels = domain.relators
+     else:
+-        gens = domain.presentation().generators
+         rels = domain.presentation().relators
+     identity = codomain.identity
+ 
+     def _image(r):
+         if r.is_identity:
+             return identity
+-        else:
+-            w = identity
+-            r_arr = r.array_form
+-            i = 0
+-            j = 0
+-            # i is the index for r and j is for
+-            # r_arr. r_arr[j] is the tuple (sym, p)
+-            # where sym is the generator symbol
+-            # and p is the power to which it is
+-            # raised while r[i] is a generator
+-            # (not just its symbol) or the inverse of
+-            # a generator - hence the need for
+-            # both indices
+-            while i < len(r):
+-                power = r_arr[j][1]
+-                if isinstance(domain, PermutationGroup) and r[i] in gens:
+-                    s = domain.generators[gens.index(r[i])]
+-                else:
+-                    s = r[i]
+-                if s in images:
+-                    w = w*images[s]**power
+-                elif s**-1 in images:
+-                    w = w*images[s**-1]**power
+-                i += abs(power)
+-                j += 1
+-            return w
++        w = identity
++        r_arr = r.array_form
++        # r_arr is the array form of r, consisting of tuples (symbol, power)
++        # where symbol is the generator symbol and power is the exponent
++        # We iterate through r_arr to build the image of r
++        for symbol, power in r_arr:
++            if isinstance(domain, PermutationGroup):
++                # For PermutationGroups, we need to match the symbol from the
++                # presentation generators to the domain generators
++                # The symbol is from the free group presentation, we need to
++                # find the corresponding domain generator by matching positions
++                gens = domain.presentation().generators
++                s = domain.generators[[g.array_form[0][0] for g in gens].index(symbol)]
++            else:
++                # For FpGroup/FreeGroup, domain.generators are already the
++                # free group generators, so we can match by symbol directly
++                s = domain.generators[[g.array_form[0][0] for g in domain.generators].index(symbol)]
++            if s in images:
++                w = w*images[s]**power
++            elif s**-1 in images:
++                w = w*images[s**-1]**(-power)
++        return w
+ 
+     for r in rels:
+         if isinstance(codomain, FpGroup):
+diff --git a/sympy/combinatorics/tests/test_homomorphisms.py b/sympy/combinatorics/tests/test_homomorphisms.py
+index 800dfeeb1e..751e7dc9c4 100644
+--- a/sympy/combinatorics/tests/test_homomorphisms.py
++++ b/sympy/combinatorics/tests/test_homomorphisms.py
+@@ -107,3 +107,66 @@ def test_check_homomorphism():
+     b = Permutation(1,3)
+     G = PermutationGroup([a, b])
+     raises(ValueError, lambda: homomorphism(G, G, [a], [a]))
++
++
++class TestPermutationGroupHomomorphism:
++    """Test class for homomorphism on PermutationGroups.
++
++    This class tests the fix for the bug where _check_homomorphism was broken
++    on PermutationGroups when inverted generators appeared in relators.
++    """
++
++    def test_identity_homomorphism_dihedral(self):
++        """Test identity homomorphism on DihedralGroup(3).
++
++        This was the original bug report: creating an identity homomorphism
++        from D3 to D3 raised ValueError.
++        """
++        D3 = DihedralGroup(3)
++        T = homomorphism(D3, D3, D3.generators, D3.generators)
++        # Verify it is an isomorphism (identity map)
++        assert T.is_isomorphism()
++        # Verify generators map to themselves
++        for g in D3.generators:
++            assert T(g) == g
++
++    def test_identity_homomorphism_various_groups(self):
++        """Test identity homomorphism on various PermutationGroups."""
++        # Test on DihedralGroup of different sizes
++        for n in [4, 5, 6]:
++            D = DihedralGroup(n)
++            T = homomorphism(D, D, D.generators, D.generators)
++            assert T.is_isomorphism()
++
++        # Test on CyclicGroup
++        C = CyclicGroup(6)
++        T = homomorphism(C, C, C.generators, C.generators)
++        assert T.is_isomorphism()
++
++        # Test on AlternatingGroup
++        A = AlternatingGroup(4)
++        T = homomorphism(A, A, A.generators, A.generators)
++        assert T.is_isomorphism()
++
++    def test_permutation_group_to_permutation_group(self):
++        """Test homomorphism between different PermutationGroups."""
++        # Homomorphism from cyclic subgroup to larger group
++        D = DihedralGroup(8)
++        p = Permutation(0, 1, 2, 3, 4, 5, 6, 7)
++        P = PermutationGroup(p)
++        T = homomorphism(P, D, [p], [p])
++        assert T.is_injective()
++        assert not T.is_isomorphism()
++
++    def test_homomorphism_with_inverted_gens_in_relators(self):
++        """Test that homomorphism check works when relators contain inverted generators."""
++        # DihedralGroup relators typically involve inverted generators
++        D4 = DihedralGroup(4)
++        # Create a non-trivial homomorphism
++        T = homomorphism(D4, D4, D4.generators, D4.generators)
++        assert T.is_isomorphism()
++        # Verify the homomorphism property: T(g*h) = T(g)*T(h)
++        gens = D4.generators
++        if len(gens) >= 2:
++            g, h = gens[0], gens[1]
++            assert T(g*h) == T(g)*T(h)
+2026-01-09 06:35:58,568 - INFO - Eval script for sympy__sympy-24443 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-24443/eval.sh; copying to container...
+2026-01-09 06:36:01,714 - INFO - Test runtime: 3.10 seconds
+2026-01-09 06:36:01,715 - INFO - Test output for sympy__sympy-24443 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-24443/test_output.txt
+2026-01-09 06:36:01,760 - INFO - Git diff after:
+diff --git a/sympy/combinatorics/homomorphisms.py b/sympy/combinatorics/homomorphisms.py
+index bb7bdf32ba..67c8234902 100644
+--- a/sympy/combinatorics/homomorphisms.py
++++ b/sympy/combinatorics/homomorphisms.py
+@@ -311,39 +311,34 @@ def _check_homomorphism(domain, codomain, images):
+     if hasattr(domain, 'relators'):
+         rels = domain.relators
+     else:
+-        gens = domain.presentation().generators
+         rels = domain.presentation().relators
+     identity = codomain.identity
+ 
+     def _image(r):
+         if r.is_identity:
+             return identity
+-        else:
+-            w = identity
+-            r_arr = r.array_form
+-            i = 0
+-            j = 0
+-            # i is the index for r and j is for
+-            # r_arr. r_arr[j] is the tuple (sym, p)
+-            # where sym is the generator symbol
+-            # and p is the power to which it is
+-            # raised while r[i] is a generator
+-            # (not just its symbol) or the inverse of
+-            # a generator - hence the need for
+-            # both indices
+-            while i < len(r):
+-                power = r_arr[j][1]
+-                if isinstance(domain, PermutationGroup) and r[i] in gens:
+-                    s = domain.generators[gens.index(r[i])]
+-                else:
+-                    s = r[i]
+-                if s in images:
+-                    w = w*images[s]**power
+-                elif s**-1 in images:
+-                    w = w*images[s**-1]**power
+-                i += abs(power)
+-                j += 1
+-            return w
++        w = identity
++        r_arr = r.array_form
++        # r_arr is the array form of r, consisting of tuples (symbol, power)
++        # where symbol is the generator symbol and power is the exponent
++        # We iterate through r_arr to build the image of r
++        for symbol, power in r_arr:
++            if isinstance(domain, PermutationGroup):
++                # For PermutationGroups, we need to match the symbol from the
++                # presentation generators to the domain generators
++                # The symbol is from the free group presentation, we need to
++                # find the corresponding domain generator by matching positions
++                gens = domain.presentation().generators
++                s = domain.generators[[g.array_form[0][0] for g in gens].index(symbol)]
++            else:
++                # For FpGroup/FreeGroup, domain.generators are already the
++                # free group generators, so we can match by symbol directly
++                s = domain.generators[[g.array_form[0][0] for g in domain.generators].index(symbol)]
++            if s in images:
++                w = w*images[s]**power
++            elif s**-1 in images:
++                w = w*images[s**-1]**(-power)
++        return w
+ 
+     for r in rels:
+         if isinstance(codomain, FpGroup):
+2026-01-09 06:36:01,760 - INFO - Git diff changed after running eval script
+2026-01-09 06:36:01,760 - INFO - Grading answer for sympy__sympy-24443...
+2026-01-09 06:36:01,760 - INFO - report: {'sympy__sympy-24443': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_homomorphism'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_isomorphisms'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-24443: resolved: True
+2026-01-09 06:36:01,760 - INFO - Attempting to stop container sweb.eval.sympy__sympy-24443.moracode-run-007...
+2026-01-09 06:36:16,908 - INFO - Attempting to remove container sweb.eval.sympy__sympy-24443.moracode-run-007...
+2026-01-09 06:36:16,942 - INFO - Container sweb.eval.sympy__sympy-24443.moracode-run-007 removed.

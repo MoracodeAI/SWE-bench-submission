@@ -1,0 +1,144 @@
+diff --git a/pylint/config/argument.py b/pylint/config/argument.py
+index 30a5fd175..42f060f04 100644
+--- a/pylint/config/argument.py
++++ b/pylint/config/argument.py
+@@ -13,7 +13,8 @@ import argparse
+ import os
+ import pathlib
+ import re
+-from collections.abc import Callable
++import shlex
++from collections.abc import Callable, Iterable
+ from glob import glob
+ from typing import Any, Literal, Pattern, Sequence, Tuple, Union
+ 
+@@ -112,13 +113,29 @@ def _regex_transformer(value: str) -> Pattern[str]:
+ 
+ 
+ def _regexp_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+-    """Transforms a comma separated list of regular expressions."""
++    """Transforms a comma separated list of regular expressions.
++
++    This uses shlex to properly handle commas within quoted strings,
++    allowing regexes with commas like `(foo{1,3})` to be used when quoted.
++    """
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
++    for pattern in _regexp_csv_split(value):
+         patterns.append(_regex_transformer(pattern))
+     return patterns
+ 
+ 
++def _regexp_csv_split(value: str) -> Iterable[str]:
++    """Split a comma-separated string of regular expressions.
++
++    This uses shlex to properly handle commas within quoted strings,
++    supporting regular expressions that contain commas (e.g., `(foo{1,3})`).
++    """
++    lexer = shlex.shlex(value, posix=True)
++    lexer.whitespace = ","
++    lexer.whitespace_split = True
++    return (item.strip() for item in lexer if item.strip())
++
++
+ def _regexp_paths_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+     """Transforms a comma separated list of regular expressions paths."""
+     patterns: list[Pattern[str]] = []
+diff --git a/tests/config/test_regexp_csv_regex_comma.py b/tests/config/test_regexp_csv_regex_comma.py
+new file mode 100644
+index 000000000..0e44a11e5
+--- /dev/null
++++ b/tests/config/test_regexp_csv_regex_comma.py
+@@ -0,0 +1,92 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Tests for the fix of bad-names-rgxs mangling regular expressions with commas.
++
++Regression tests for https://github.com/pylint-dev/pylint/issues/7196
++"""
++
++from __future__ import annotations
++
++import re
++from pathlib import Path
++
++import pytest
++
++from pylint.config.argument import _regexp_csv_transfomer
++from pylint.testutils._run import _Run as Run
++
++HERE = Path(__file__).parent.absolute()
++REGRTEST_DATA_DIR = HERE / ".." / "regrtest_data"
++EMPTY_MODULE = REGRTEST_DATA_DIR / "empty.py"
++
++
++class TestRegexpCsvRegexComma:
++    """Test class for regex CSV parsing with commas in regexes.
++
++    This tests the fix for https://github.com/pylint-dev/pylint/issues/7196
++    where bad-names-rgxs would mangle regular expressions containing commas.
++    """
++
++    def test_regexp_csv_transfomer_with_quoted_regex_containing_comma(self) -> None:
++        """Test that quoted regexes with commas are parsed correctly."""
++        # A regex with a comma inside, properly quoted
++        result = _regexp_csv_transfomer('"(foo{1,3})"')
++        assert len(result) == 1
++        assert result[0].pattern == "(foo{1,3})"
++
++    def test_regexp_csv_transfomer_with_multiple_quoted_regexes(self) -> None:
++        """Test that multiple quoted regexes are parsed correctly."""
++        result = _regexp_csv_transfomer('"(foo{1,3})","bar{2,4}"')
++        assert len(result) == 2
++        assert result[0].pattern == "(foo{1,3})"
++        assert result[1].pattern == "bar{2,4}"
++
++    def test_regexp_csv_transfomer_with_simple_regex(self) -> None:
++        """Test that simple regexes without commas work correctly."""
++        result = _regexp_csv_transfomer("foo|bar")
++        assert len(result) == 1
++        assert result[0].pattern == "foo|bar"
++
++    def test_regexp_csv_transfomer_with_multiple_simple_regexes(self) -> None:
++        """Test that multiple simple regexes work correctly."""
++        result = _regexp_csv_transfomer("foo,bar,baz")
++        assert len(result) == 3
++        assert result[0].pattern == "foo"
++        assert result[1].pattern == "bar"
++        assert result[2].pattern == "baz"
++
++    def test_regexp_csv_transfomer_mixed_quoted_and_unquoted(self) -> None:
++        """Test mixing quoted regexes (with commas) and unquoted ones."""
++        result = _regexp_csv_transfomer('foo,"(bar{1,2})",baz')
++        assert len(result) == 3
++        assert result[0].pattern == "foo"
++        assert result[1].pattern == "(bar{1,2})"
++        assert result[2].pattern == "baz"
++
++    def test_regexp_csv_transfomer_empty_string(self) -> None:
++        """Test that empty string returns empty list."""
++        result = _regexp_csv_transfomer("")
++        assert len(result) == 0
++
++    def test_bad_names_rgxs_with_quoted_comma_regex_via_commandline(self) -> None:
++        """Test that bad-names-rgxs works with quoted regex containing comma on CLI."""
++        # This should not raise an error - the regex should be properly parsed
++        runner = Run(
++            [str(EMPTY_MODULE), r'--bad-names-rgxs="(foo{1,3})"'],
++            exit=False,
++        )
++        # Check that the regex was parsed correctly
++        assert len(runner.linter.config.bad_names_rgxs) == 1
++        assert runner.linter.config.bad_names_rgxs[0].pattern == "(foo{1,3})"
++
++    def test_good_names_rgxs_with_quoted_comma_regex_via_commandline(self) -> None:
++        """Test that good-names-rgxs works with quoted regex containing comma on CLI."""
++        runner = Run(
++            [str(EMPTY_MODULE), r'--good-names-rgxs="[a-z]{1,3}"'],
++            exit=False,
++        )
++        # Check that the regex was parsed correctly
++        assert len(runner.linter.config.good_names_rgxs) == 1
++        assert runner.linter.config.good_names_rgxs[0].pattern == "[a-z]{1,3}"

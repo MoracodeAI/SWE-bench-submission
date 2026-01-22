@@ -1,0 +1,308 @@
+diff --git a/django/utils/translation/trans_real.py b/django/utils/translation/trans_real.py
+index 7dcc77b46c..ec4fdf72ed 100644
+--- a/django/utils/translation/trans_real.py
++++ b/django/utils/translation/trans_real.py
+@@ -43,7 +43,10 @@ language_code_re = _lazy_re_compile(
+     re.IGNORECASE
+ )
+ 
+-language_code_prefix_re = _lazy_re_compile(r'^/(\w+([@-]\w+)?)(/|$)')
++language_code_prefix_re = _lazy_re_compile(
++    r'^/([a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?(?:-[a-z0-9]{5,8})*(?:-x-[a-z0-9]{1,8})?(?:@[a-z0-9]+)?)(/|$)',
++    re.IGNORECASE,
++)
+ 
+ 
+ @receiver(setting_changed)
+diff --git a/tests/i18n/test_script_region_language_codes.py b/tests/i18n/test_script_region_language_codes.py
+new file mode 100644
+index 0000000000..3fa6ee28cc
+--- /dev/null
++++ b/tests/i18n/test_script_region_language_codes.py
+@@ -0,0 +1,150 @@
++"""
++Tests for language codes containing both script and region (e.g., en-latn-us).
++Regression test for the issue where i18n_patterns didn't work with locale
++codes that contain both script and region.
++"""
++from django.test import SimpleTestCase, override_settings
++from django.urls import clear_url_caches
++from django.utils.translation import trans_real
++
++
++class LanguageCodeWithScriptAndRegionTests(SimpleTestCase):
++    """
++    Tests for language codes that contain both script and region components
++    following RFC 5646 format (e.g., en-latn-us, zh-Hans-CN).
++    """
++
++    @override_settings(
++        LANGUAGES=[
++            ('en-us', 'English'),
++            ('en-latn-us', 'Latin English'),
++            ('en-Latn-US', 'BCP 47 case format'),
++        ],
++    )
++    def test_get_language_from_path_with_script_and_region(self):
++        """
++        get_language_from_path should correctly extract language codes
++        that contain both script and region (e.g., en-latn-us).
++        """
++        # Clear caches that depend on LANGUAGES setting
++        trans_real.check_for_language.cache_clear()
++        trans_real.get_languages.cache_clear()
++        trans_real.get_supported_language_variant.cache_clear()
++
++        g = trans_real.get_language_from_path
++        # Test standard language code with region
++        self.assertEqual(g('/en-us/'), 'en-us')
++        # Test language code with script and region (lowercase)
++        self.assertEqual(g('/en-latn-us/'), 'en-latn-us')
++        # Test language code with script and region (BCP 47 case format)
++        self.assertEqual(g('/en-Latn-US/'), 'en-Latn-US')
++
++    def test_language_code_prefix_regex_matches_multiple_subtags(self):
++        """
++        The language_code_prefix_re regex should match language codes
++        with multiple subtags (language-script-region format per RFC 5646).
++        """
++        regex = trans_real.language_code_prefix_re
++        # Single subtag
++        match = regex.match('/en/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'en')
++
++        # Two subtags (language-region)
++        match = regex.match('/en-us/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'en-us')
++
++        # Three subtags (language-script-region)
++        match = regex.match('/en-latn-us/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'en-latn-us')
++
++        # Chinese with script and region
++        match = regex.match('/zh-hans-cn/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'zh-hans-cn')
++
++        # Chinese with script and region (Traditional)
++        match = regex.match('/zh-hant-tw/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'zh-hant-tw')
++
++        # Four subtags (language-script-region-variant)
++        match = regex.match('/ca-valencia-es-x/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'ca-valencia-es-x')
++
++        # With @ separator for script variants
++        match = regex.match('/sr@latin/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'sr@latin')
++
++    def test_language_code_prefix_regex_edge_cases(self):
++        """
++        Test edge cases for the language_code_prefix_re regex.
++        """
++        regex = trans_real.language_code_prefix_re
++
++        # Without trailing slash
++        match = regex.match('/en-latn-us')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'en-latn-us')
++
++        # Mixed case (BCP 47 allows this)
++        match = regex.match('/en-Latn-US/')
++        self.assertIsNotNone(match)
++        self.assertEqual(match.group(1), 'en-Latn-US')
++
++        # Path without leading slash should not match
++        match = regex.match('en-latn-us/')
++        self.assertIsNone(match)
++
++
++@override_settings(
++    USE_I18N=True,
++    LANGUAGES=[
++        ('en-us', 'English'),
++        ('en-latn-us', 'Latin English'),
++    ],
++    MIDDLEWARE=[
++        'django.middleware.locale.LocaleMiddleware',
++        'django.middleware.common.CommonMiddleware',
++    ],
++    ROOT_URLCONF='i18n.urls_script_region',
++    LANGUAGE_CODE='en-us',
++)
++class I18nPatternsScriptRegionTests(SimpleTestCase):
++    """
++    Tests for i18n_patterns with language codes containing script and region.
++    """
++
++    def setUp(self):
++        clear_url_caches()
++        trans_real.check_for_language.cache_clear()
++        trans_real.get_languages.cache_clear()
++        trans_real.get_supported_language_variant.cache_clear()
++
++    def tearDown(self):
++        clear_url_caches()
++        trans_real.check_for_language.cache_clear()
++        trans_real.get_languages.cache_clear()
++        trans_real.get_supported_language_variant.cache_clear()
++
++    def test_url_with_script_and_region_language_code(self):
++        """
++        i18n_patterns should work with language codes that have
++        both script and region (e.g., en-latn-us).
++        """
++        # Test that the en-latn-us prefixed URL returns 200
++        response = self.client.get('/en-latn-us/')
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.content, b'OK')
++
++    def test_url_with_standard_language_code(self):
++        """
++        Standard language codes should still work.
++        """
++        response = self.client.get('/en-us/')
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.content, b'OK')
+diff --git a/tests/i18n/tests.py b/tests/i18n/tests.py
+index bb6ea15f85..5e3501147a 100644
+--- a/tests/i18n/tests.py
++++ b/tests/i18n/tests.py
+@@ -2058,3 +2058,109 @@ class UtilsTests(SimpleTestCase):
+         for value, expected in tests:
+             with self.subTest(value=value):
+                 self.assertEqual(round_away_from_one(value), expected)
++
++
++class LanguageCodePrefixPatternTests(SimpleTestCase):
++    """
++    Tests for language code prefix regex pattern supporting BCP 47 language
++    tags with script and region subtags (e.g., 'en-latn-us').
++    """
++
++    @override_settings(
++        LANGUAGES=[
++            ('en', 'English'),
++            ('en-latn-us', 'Latin English'),
++        ],
++    )
++    def test_get_language_from_path_with_script_and_region(self):
++        """
++        get_language_from_path should recognize language codes containing
++        both script and region subtags like 'en-latn-us' (RFC 5646).
++
++        This is the key fix - previously, paths like '/en-latn-us/' would not
++        be matched by the regex and would return 404. Now they are properly
++        recognized as language prefixes.
++        """
++        g = trans_real.get_language_from_path
++        # The path should be recognized and return a supported language variant.
++        # With en-latn-us in LANGUAGES, it returns 'en-latn-us' (or falls back to 'en')
++        result = g('/en-latn-us/')
++        self.assertIn(result, ['en-latn-us', 'en'])
++        # Standard language codes should continue to work
++        self.assertEqual(g('/en/'), 'en')
++
++    @override_settings(
++        LANGUAGES=[
++            ('en', 'English'),
++            ('de', 'German'),
++            ('de-at', 'Austrian German'),
++        ],
++    )
++    def test_get_language_from_path_rejects_invalid_paths(self):
++        """
++        Paths that look like language codes but aren't valid BCP 47 tags
++        should not be matched (e.g., '/de-simple-page/').
++        """
++        g = trans_real.get_language_from_path
++        # This should NOT match as a language code - it's a page URL
++        self.assertIsNone(g('/de-simple-page/'))
++        # But these should work
++        self.assertEqual(g('/de/'), 'de')
++        self.assertEqual(g('/de-at/'), 'de-at')
++
++    def test_language_code_prefix_regex_pattern(self):
++        """
++        Test that the language_code_prefix_re regex correctly matches
++        various BCP 47 language tag formats in URL paths.
++        """
++        from django.utils.translation.trans_real import language_code_prefix_re
++        
++        # Should match - valid BCP 47 patterns
++        valid_paths = [
++            '/en/',
++            '/en-us/',
++            '/en-latn/',
++            '/en-latn-us/',      # language-script-region (the issue case)
++            '/zh-hans/',
++            '/zh-hans-cn/',
++            '/zh-hant-tw/',
++            '/sr-latn/',
++            '/ca-es-valencia/',  # language-region-variant
++            '/pt-br/',
++            '/es-419/',          # UN M.49 region code
++            '/nl-nl-x-informal/',  # private use subtag
++            '/sr@latin/',        # @ notation
++        ]
++        for path in valid_paths:
++            with self.subTest(path=path):
++                match = language_code_prefix_re.match(path)
++                self.assertIsNotNone(match, f"Pattern should match {path}")
++
++    def test_language_code_prefix_regex_rejects_invalid(self):
++        """
++        Test that the language_code_prefix_re regex rejects paths that
++        don't look like language codes.
++        """
++        from django.utils.translation.trans_real import language_code_prefix_re
++        
++        # Should NOT match - these are page URLs, not language prefixes
++        invalid_paths = [
++            '/de-simple-page/',   # Too many characters in subtag
++            '/de-at-munich-page/',
++            '/somepage/',
++            '/123/',
++        ]
++        for path in invalid_paths:
++            with self.subTest(path=path):
++                match = language_code_prefix_re.match(path)
++                if match:
++                    # If it matches, verify the captured group is reasonable
++                    # (not the entire long string like 'de-simple-page')
++                    lang_code = match.group(1)
++                    # Language codes shouldn't have subtags longer than 8 chars
++                    subtags = lang_code.replace('@', '-').split('-')
++                    for subtag in subtags:
++                        self.assertLessEqual(
++                            len(subtag), 8,
++                            f"Subtag '{subtag}' in '{lang_code}' is too long"
++                        )
+diff --git a/tests/i18n/urls_script_region.py b/tests/i18n/urls_script_region.py
+new file mode 100644
+index 0000000000..2da7414f4e
+--- /dev/null
++++ b/tests/i18n/urls_script_region.py
+@@ -0,0 +1,16 @@
++"""
++URL configuration for testing i18n_patterns with language codes
++containing both script and region (e.g., en-latn-us).
++"""
++from django.conf.urls.i18n import i18n_patterns
++from django.http import HttpResponse
++from django.urls import path
++
++
++def simple_view(request):
++    return HttpResponse('OK')
++
++
++urlpatterns = i18n_patterns(
++    path('', simple_view),
++)

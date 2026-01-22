@@ -1,0 +1,98 @@
+diff --git a/lib/mpl_toolkits/mplot3d/axes3d.py b/lib/mpl_toolkits/mplot3d/axes3d.py
+index 9db44b7994..5479bc1af0 100644
+--- a/lib/mpl_toolkits/mplot3d/axes3d.py
++++ b/lib/mpl_toolkits/mplot3d/axes3d.py
+@@ -387,6 +387,8 @@ class Axes3D(Axes):
+ 
+     @martist.allow_rasterization
+     def draw(self, renderer):
++        if not self.get_visible():
++            return
+         self._unstale_viewLim()
+ 
+         # draw the background patch
+diff --git a/lib/mpl_toolkits/tests/test_axes3d_set_visible.py b/lib/mpl_toolkits/tests/test_axes3d_set_visible.py
+new file mode 100644
+index 0000000000..56f21fccec
+--- /dev/null
++++ b/lib/mpl_toolkits/tests/test_axes3d_set_visible.py
+@@ -0,0 +1,79 @@
++"""
++Tests for Axes3D set_visible() functionality.
++"""
++import numpy as np
++import pytest
++
++import matplotlib.pyplot as plt
++from matplotlib.testing.decorators import check_figures_equal
++
++
++class TestAxes3DSetVisible:
++    """Test class for Axes3D.set_visible() functionality."""
++
++    def test_set_visible_false_hides_axes(self):
++        """Test that set_visible(False) prevents the 3D axes from being drawn."""
++        fig, (ax1, ax2) = plt.subplots(1, 2, subplot_kw={'projection': '3d'})
++        ax1.scatter(1, 1, 1)
++        ax2.scatter(1, 1, 1, c='r')
++        ax1.set_visible(False)
++
++        # Verify visibility state
++        assert ax1.get_visible() is False
++        assert ax2.get_visible() is True
++
++        # Drawing should succeed without errors
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_set_visible_true_shows_axes(self):
++        """Test that set_visible(True) allows the 3D axes to be drawn."""
++        fig = plt.figure()
++        ax = fig.add_subplot(projection='3d')
++        ax.scatter(1, 1, 1)
++        ax.set_visible(False)
++        ax.set_visible(True)
++
++        assert ax.get_visible() is True
++        fig.canvas.draw()
++        plt.close(fig)
++
++    def test_set_visible_toggle(self):
++        """Test toggling visibility on and off for 3D axes."""
++        fig = plt.figure()
++        ax = fig.add_subplot(projection='3d')
++        ax.plot([0, 1], [0, 1], [0, 1])
++
++        # Initially visible
++        assert ax.get_visible() is True
++        fig.canvas.draw()
++
++        # Hide
++        ax.set_visible(False)
++        assert ax.get_visible() is False
++        fig.canvas.draw()
++
++        # Show again
++        ax.set_visible(True)
++        assert ax.get_visible() is True
++        fig.canvas.draw()
++
++        plt.close(fig)
++
++    @check_figures_equal(extensions=['png'])
++    def test_set_visible_false_result(self, fig_test, fig_ref):
++        """Test that invisible 3D axes don't contribute to the rendered output."""
++        # Reference figure: only one visible subplot
++        ax_ref = fig_ref.add_subplot(1, 2, 2, projection='3d')
++        ax_ref.scatter(1, 1, 1, c='r')
++        # Add invisible axes placeholder
++        ax_ref_hidden = fig_ref.add_subplot(1, 2, 1, projection='3d')
++        ax_ref_hidden.set_visible(False)
++
++        # Test figure: two subplots, one set to invisible
++        ax_test1 = fig_test.add_subplot(1, 2, 1, projection='3d')
++        ax_test1.scatter(1, 1, 1, c='b')
++        ax_test1.set_visible(False)
++
++        ax_test2 = fig_test.add_subplot(1, 2, 2, projection='3d')
++        ax_test2.scatter(1, 1, 1, c='r')

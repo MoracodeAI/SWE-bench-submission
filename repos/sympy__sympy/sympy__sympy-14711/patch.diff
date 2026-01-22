@@ -1,0 +1,114 @@
+diff --git a/sympy/physics/vector/tests/test_vector_add_zero.py b/sympy/physics/vector/tests/test_vector_add_zero.py
+new file mode 100644
+index 0000000000..5db3de13ec
+--- /dev/null
++++ b/sympy/physics/vector/tests/test_vector_add_zero.py
+@@ -0,0 +1,95 @@
++"""Tests for Vector addition with zero.
++
++This test file validates the fix for the issue where sum() on a list of
++vectors would fail because Python's sum() starts with 0 as the initial
++value.
++
++Issue: vector add 0 error when using sum([N.x, (0 * N.x)])
++"""
++
++from sympy import S
++from sympy.physics.vector import ReferenceFrame, Vector
++
++
++def test_vector_add_zero():
++    """Test that Vector + 0 returns the Vector."""
++    N = ReferenceFrame('N')
++    v = N.x + N.y
++
++    # Test Vector + 0 (integer)
++    assert v + 0 == v
++    # Test Vector + 0 (sympy zero)
++    assert v + S.Zero == v
++
++
++def test_zero_add_vector():
++    """Test that 0 + Vector returns the Vector (uses __radd__)."""
++    N = ReferenceFrame('N')
++    v = N.x + N.y
++
++    # Test 0 + Vector (integer)
++    assert 0 + v == v
++    # Test S.Zero + Vector (sympy zero)
++    assert S.Zero + v == v
++
++
++def test_sum_of_vectors():
++    """Test that sum() works on a list of vectors.
++
++    This is the main use case that was failing before the fix.
++    Python's built-in sum() starts with 0 as the initial value,
++    so it computes: 0 + v1 + v2 + ...
++    """
++    N = ReferenceFrame('N')
++
++    # Test sum with multiple vectors
++    result = sum([N.x, N.y, N.z])
++    expected = N.x + N.y + N.z
++    assert result == expected
++
++    # Test sum with a zero vector (the original failing case)
++    result = sum([N.x, 0 * N.x])
++    assert result == N.x
++
++    # Test sum with multiple vectors including zero vectors
++    result = sum([N.x, 0 * N.x, N.y, 0 * N.y])
++    assert result == N.x + N.y
++
++
++def test_sum_with_single_vector():
++    """Test sum with a single vector."""
++    N = ReferenceFrame('N')
++    result = sum([N.x])
++    assert result == N.x
++
++
++def test_sum_with_zero_vector_only():
++    """Test sum with only zero vectors."""
++    N = ReferenceFrame('N')
++    zerov = Vector(0)
++
++    # Sum of zero vectors should be zero vector
++    result = sum([zerov, zerov])
++    assert result == zerov
++    assert result == Vector(0)
++
++
++def test_vector_add_zero_returns_same_vector():
++    """Test that adding zero returns a vector equal to the original."""
++    N = ReferenceFrame('N')
++    v = 3 * N.x + 4 * N.y + 5 * N.z
++
++    result = v + 0
++    assert result == v
++    assert (result - v) == Vector(0)
++
++
++def test_zero_vector_add_zero():
++    """Test that zero vector + 0 returns zero vector."""
++    zerov = Vector(0)
++
++    result = zerov + 0
++    assert result == zerov
++
++    result = 0 + zerov
++    assert result == zerov
+diff --git a/sympy/physics/vector/vector.py b/sympy/physics/vector/vector.py
+index a048ee57f1..8849119218 100644
+--- a/sympy/physics/vector/vector.py
++++ b/sympy/physics/vector/vector.py
+@@ -57,6 +57,8 @@ def __hash__(self):
+ 
+     def __add__(self, other):
+         """The add operator for Vector. """
++        if other == 0:
++            return self
+         other = _check_vector(other)
+         return Vector(self.args + other.args)
+ 

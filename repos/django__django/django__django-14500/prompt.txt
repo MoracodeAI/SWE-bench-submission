@@ -1,0 +1,22 @@
+Please solve this issue:
+
+Squashed migration is not marked as unapplied
+Description
+	 
+		(last modified by Markus Holtermann)
+	 
+When unapplying a squashed migration and the replaced migration files are still around, the MigrationExecutor mark the squash migration as unapplied, too, not only the replaced migrations.
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

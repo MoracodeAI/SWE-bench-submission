@@ -1,0 +1,8 @@
+{"ts": "2026-01-07T20:00:51.628573+00:00", "approval_id": "cd1e5eb0-43eb-465e-810d-a41df2626b86", "type": 2, "title": "Execute: find tests/regrtest_data/directory -type f -name \"...", "description": "Risk level: low"}
+{"ts": "2026-01-07T20:01:12.823648+00:00", "approval_id": "42a47f14-6905-483d-914c-01e1ec02f92c", "type": 1, "title": "Modify pylinter.py", "description": "+6 -0 lines"}
+{"ts": "2026-01-07T20:01:54.572643+00:00", "approval_id": "16f4f7d6-524e-484a-a224-6bc3336be78d", "type": 0, "title": "Create test_ignore_paths_recursive.py", "description": "Create: 218 lines"}
+{"ts": "2026-01-07T20:02:05.198616+00:00", "approval_id": "28254beb-c90d-44ed-806b-9bbe71503e4a", "type": 2, "title": "Execute: python -m pytest tests/lint/test_ignore_paths_recu...", "description": "Risk level: low"}
+{"ts": "2026-01-07T20:02:10.694628+00:00", "approval_id": "9b4ac893-2aa6-4c38-836e-926f6bfa26b5", "type": 2, "title": "Execute: python -m pytest tests/lint/unittest_lint.py::test...", "description": "Risk level: low"}
+{"ts": "2026-01-07T20:02:17.518221+00:00", "approval_id": "8146830b-9ac9-479e-b90b-5e85db6abd89", "type": 2, "title": "Execute: python -m pytest tests/test_self.py::TestRunTC::te...", "description": "Risk level: low"}
+{"ts": "2026-01-07T20:02:23.192922+00:00", "approval_id": "31ff7344-5b7b-4c70-8e96-59aec646e899", "type": 2, "title": "Execute: python -m pytest tests/lint/unittest_expand_module...", "description": "Risk level: low"}
+{"ts": "2026-01-07T20:02:35.087929+00:00", "approval_id": "97bd115f-0d7d-47a4-9fc8-2e7ee16713bb", "type": 2, "title": "Execute: python -m pytest tests/test_self.py::TestRunTC::te...", "description": "Risk level: low"}

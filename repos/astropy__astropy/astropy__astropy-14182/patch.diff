@@ -1,0 +1,127 @@
+diff --git a/astropy/io/ascii/rst.py b/astropy/io/ascii/rst.py
+index abdeba8efb..e5f7a7f4d9 100644
+--- a/astropy/io/ascii/rst.py
++++ b/astropy/io/ascii/rst.py
+@@ -39,12 +39,29 @@ class RST(FixedWidth):
+ 
+     Example::
+ 
+-        ==== ===== ======
+-        Col1  Col2  Col3
+-        ==== ===== ======
+-          1    2.3  Hello
+-          2    4.5  Worlds
+-        ==== ===== ======
++      >>> from astropy.table import QTable
++      >>> import astropy.units as u
++      >>> import sys
++      >>> tbl = QTable({"wave": [350, 950] * u.nm, "response": [0.7, 1.2] * u.count})
++      >>> tbl.write(sys.stdout,  format="ascii.rst")
++      ===== ========
++       wave response
++      ===== ========
++      350.0      0.7
++      950.0      1.2
++      ===== ========
++
++    Like other fixed-width formats, when writing a table you can provide ``header_rows``
++    to specify a list of table rows to output as the header.  For example::
++
++      >>> tbl.write(sys.stdout,  format="ascii.rst", header_rows=['name', 'unit'])
++      ===== ========
++       wave response
++         nm       ct
++      ===== ========
++      350.0      0.7
++      950.0      1.2
++      ===== ========
+ 
+     Currently there is no support for reading tables which utilize continuation lines,
+     or for ones which define column spans through the use of an additional
+@@ -57,10 +74,15 @@ class RST(FixedWidth):
+     data_class = SimpleRSTData
+     header_class = SimpleRSTHeader
+ 
+-    def __init__(self):
+-        super().__init__(delimiter_pad=None, bookend=False)
++    def __init__(self, header_rows=None):
++        super().__init__(delimiter_pad=None, bookend=False, header_rows=header_rows)
+ 
+     def write(self, lines):
+         lines = super().write(lines)
+-        lines = [lines[1]] + lines + [lines[1]]
++        idx = len(self.header.header_rows)
++        lines = [lines[idx]] + lines + [lines[idx]]
+         return lines
++
++    def read(self, table):
++        self.data.start_line = 2 + len(self.header.header_rows)
++        return super().read(table)
+diff --git a/astropy/io/ascii/tests/test_rst.py b/astropy/io/ascii/tests/test_rst.py
+index 84d6fed401..58e78b70d2 100644
+--- a/astropy/io/ascii/tests/test_rst.py
++++ b/astropy/io/ascii/tests/test_rst.py
+@@ -185,3 +185,63 @@ Col1      Col2 Col3 Col4
+ ==== ========= ==== ====
+ """,
+     )
++
++
++class TestRSTHeaderRows:
++    """Test RST writer with header_rows parameter for multiple header rows."""
++
++    def test_header_rows_basic(self):
++        """Test writing RST table with header_rows=['name', 'unit']."""
++        from astropy.table import QTable
++        import astropy.units as u
++
++        tbl = QTable({"wave": [350, 950] * u.nm, "response": [0.7, 1.2] * u.count})
++        out = StringIO()
++        ascii.write(tbl, out, format="ascii.rst", header_rows=["name", "unit"])
++        expected = """\
++===== ========
++ wave response
++   nm       ct
++===== ========
++350.0      0.7
++950.0      1.2
++===== ========
++"""
++        assert out.getvalue().splitlines() == expected.splitlines()
++
++    def test_header_rows_name_only(self):
++        """Test that default behavior (header_rows=['name']) still works."""
++        from astropy.table import QTable
++        import astropy.units as u
++
++        tbl = QTable({"wave": [350, 950] * u.nm, "response": [0.7, 1.2] * u.count})
++        out = StringIO()
++        ascii.write(tbl, out, format="ascii.rst")
++        expected = """\
++===== ========
++ wave response
++===== ========
++350.0      0.7
++950.0      1.2
++===== ========
++"""
++        assert out.getvalue().splitlines() == expected.splitlines()
++
++    def test_header_rows_with_Writer(self):
++        """Test writing with Writer=ascii.RST and header_rows parameter."""
++        from astropy.table import QTable
++        import astropy.units as u
++
++        tbl = QTable({"wave": [350, 950] * u.nm, "response": [0.7, 1.2] * u.count})
++        out = StringIO()
++        ascii.write(tbl, out, Writer=ascii.RST, header_rows=["name", "unit"])
++        expected = """\
++===== ========
++ wave response
++   nm       ct
++===== ========
++350.0      0.7
++950.0      1.2
++===== ========
++"""
++        assert out.getvalue().splitlines() == expected.splitlines()

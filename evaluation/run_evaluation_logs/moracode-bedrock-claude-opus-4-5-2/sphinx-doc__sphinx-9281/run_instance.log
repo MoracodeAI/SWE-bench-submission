@@ -1,0 +1,109 @@
+2026-01-09 06:29:37,697 - INFO - Creating container for sphinx-doc__sphinx-9281...
+2026-01-09 06:29:37,746 - INFO - Container for sphinx-doc__sphinx-9281 created: 5c8440985ac40ea0cd7bbc5df50d3c28ad118ae0117d40fde6a18b57b647409d
+2026-01-09 06:29:37,869 - INFO - Container for sphinx-doc__sphinx-9281 started: 5c8440985ac40ea0cd7bbc5df50d3c28ad118ae0117d40fde6a18b57b647409d
+2026-01-09 06:29:37,869 - INFO - Intermediate patch for sphinx-doc__sphinx-9281 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9281/patch.diff, now applying to container...
+2026-01-09 06:29:37,953 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/util/inspect.py...
+Checking patch tests/test_util_inspect.py...
+Applied patch sphinx/util/inspect.py cleanly.
+Applied patch tests/test_util_inspect.py cleanly.
+
+2026-01-09 06:29:39,144 - INFO - Git diff before:
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index a415a7074..95a7d534d 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -432,6 +432,8 @@ def safe_getattr(obj: Any, name: str, *defargs: Any) -> Any:
+ 
+ def object_description(object: Any) -> str:
+     """A repr() implementation that returns text safe to use in reST context."""
++    if isinstance(object, enum.Enum):
++        return "%s.%s" % (object.__class__.__name__, object.name)
+     if isinstance(object, dict):
+         try:
+             sorted_keys = sorted(object)
+diff --git a/tests/test_util_inspect.py b/tests/test_util_inspect.py
+index de4ad9236..af6b1ee4b 100644
+--- a/tests/test_util_inspect.py
++++ b/tests/test_util_inspect.py
+@@ -705,3 +705,56 @@ def test_is_builtin_class_method():
+             self.__mro__ = mro_attr
+ 
+     assert not inspect.is_builtin_class_method(ObjectWithMroAttr([1, 2, 3]), 'still does not crash')
++
++
++class TestObjectDescriptionEnum:
++    """Tests for object_description handling of enum members."""
++
++    def test_enum_member(self):
++        import enum
++
++        class MyEnum(enum.Enum):
++            ValueA = 10
++            ValueB = 20
++
++        # Test that enum members are rendered cleanly without the value
++        description = inspect.object_description(MyEnum.ValueA)
++        assert description == 'MyEnum.ValueA'
++
++        description = inspect.object_description(MyEnum.ValueB)
++        assert description == 'MyEnum.ValueB'
++
++    def test_enum_member_in_signature(self):
++        import enum
++
++        class MyEnum(enum.Enum):
++            ValueA = 10
++
++        def func(e: MyEnum = MyEnum.ValueA) -> None:
++            pass
++
++        sig = inspect.signature(func)
++        sig_str = stringify_signature(sig)
++        # The signature should show the enum as MyEnum.ValueA, not <MyEnum.ValueA: 10>
++        assert 'MyEnum.ValueA' in sig_str
++        assert '<MyEnum.ValueA: 10>' not in sig_str
++
++    def test_int_enum_member(self):
++        import enum
++
++        class MyIntEnum(enum.IntEnum):
++            Value1 = 1
++            Value2 = 2
++
++        description = inspect.object_description(MyIntEnum.Value1)
++        assert description == 'MyIntEnum.Value1'
++
++    def test_flag_enum_member(self):
++        import enum
++
++        class MyFlag(enum.Flag):
++            FlagA = 1
++            FlagB = 2
++
++        description = inspect.object_description(MyFlag.FlagA)
++        assert description == 'MyFlag.FlagA'
+2026-01-09 06:29:39,144 - INFO - Eval script for sphinx-doc__sphinx-9281 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9281/eval.sh; copying to container...
+2026-01-09 06:29:42,714 - INFO - Test runtime: 3.54 seconds
+2026-01-09 06:29:42,717 - INFO - Test output for sphinx-doc__sphinx-9281 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9281/test_output.txt
+2026-01-09 06:29:42,760 - INFO - Git diff after:
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index a415a7074..95a7d534d 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -432,6 +432,8 @@ def safe_getattr(obj: Any, name: str, *defargs: Any) -> Any:
+ 
+ def object_description(object: Any) -> str:
+     """A repr() implementation that returns text safe to use in reST context."""
++    if isinstance(object, enum.Enum):
++        return "%s.%s" % (object.__class__.__name__, object.name)
+     if isinstance(object, dict):
+         try:
+             sorted_keys = sorted(object)
+2026-01-09 06:29:42,760 - INFO - Git diff changed after running eval script
+2026-01-09 06:29:42,760 - INFO - Grading answer for sphinx-doc__sphinx-9281...
+2026-01-09 06:29:42,762 - INFO - report: {'sphinx-doc__sphinx-9281': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_util_inspect.py::test_object_description_enum'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_util_inspect.py::test_TypeAliasNamespace', 'tests/test_util_inspect.py::test_signature', 'tests/test_util_inspect.py::test_signature_partial', 'tests/test_util_inspect.py::test_signature_methods', 'tests/test_util_inspect.py::test_signature_partialmethod', 'tests/test_util_inspect.py::test_signature_annotations', 'tests/test_util_inspect.py::test_signature_annotations_py38', 'tests/test_util_inspect.py::test_signature_from_str_basic', 'tests/test_util_inspect.py::test_signature_from_str_default_values', 'tests/test_util_inspect.py::test_signature_from_str_annotations', 'tests/test_util_inspect.py::test_signature_from_str_complex_annotations', 'tests/test_util_inspect.py::test_signature_from_str_kwonly_args', 'tests/test_util_inspect.py::test_signature_from_str_positionaly_only_args', 'tests/test_util_inspect.py::test_signature_from_str_invalid', 'tests/test_util_inspect.py::test_signature_from_ast', 'tests/test_util_inspect.py::test_safe_getattr_with_default', 'tests/test_util_inspect.py::test_safe_getattr_with_exception', 'tests/test_util_inspect.py::test_safe_getattr_with_property_exception', 'tests/test_util_inspect.py::test_safe_getattr_with___dict___override', 'tests/test_util_inspect.py::test_dictionary_sorting', 'tests/test_util_inspect.py::test_set_sorting', 'tests/test_util_inspect.py::test_set_sorting_fallback', 'tests/test_util_inspect.py::test_frozenset_sorting', 'tests/test_util_inspect.py::test_frozenset_sorting_fallback', 'tests/test_util_inspect.py::test_dict_customtype', 'tests/test_util_inspect.py::test_getslots', 'tests/test_util_inspect.py::test_isclassmethod', 'tests/test_util_inspect.py::test_isstaticmethod', 'tests/test_util_inspect.py::test_iscoroutinefunction', 'tests/test_util_inspect.py::test_isfunction', 'tests/test_util_inspect.py::test_isbuiltin', 'tests/test_util_inspect.py::test_isdescriptor', 'tests/test_util_inspect.py::test_isattributedescriptor', 'tests/test_util_inspect.py::test_isproperty', 'tests/test_util_inspect.py::test_isgenericalias', 'tests/test_util_inspect.py::test_unpartial', 'tests/test_util_inspect.py::test_getdoc_inherited_decorated_method', 'tests/test_util_inspect.py::test_is_builtin_class_method'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-9281: resolved: True
+2026-01-09 06:29:42,762 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-9281.moracode-run-007...
+2026-01-09 06:29:57,891 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-9281.moracode-run-007...
+2026-01-09 06:29:57,913 - INFO - Container sweb.eval.sphinx-doc__sphinx-9281.moracode-run-007 removed.

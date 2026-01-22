@@ -1,0 +1,161 @@
+diff --git a/sympy/sets/sets.py b/sympy/sets/sets.py
+index 917717bb74..0eeed67617 100644
+--- a/sympy/sets/sets.py
++++ b/sympy/sets/sets.py
+@@ -217,7 +217,30 @@ def _complement(self, other):
+             return S.EmptySet
+ 
+         elif isinstance(other, FiniteSet):
+-            return FiniteSet(*[el for el in other if self.contains(el) != True])
++            from sympy.core.sympify import sympify
++            unk = []
++            other_not_in_self = []
++            for el in other:
++                c = sympify(self.contains(el))
++                if c is S.true:
++                    pass  # el is definitely in self, so not in other - self
++                elif c is S.false:
++                    other_not_in_self.append(el)  # el is definitely not in self
++                else:
++                    unk.append(el)  # unknown containment
++            
++            if unk:
++                unk_set = FiniteSet(*unk)
++                if other_not_in_self:
++                    return Union(FiniteSet(*other_not_in_self), 
++                                Complement(unk_set, self, evaluate=False))
++                else:
++                    return Complement(unk_set, self, evaluate=False)
++            else:
++                if other_not_in_self:
++                    return FiniteSet(*other_not_in_self)
++                else:
++                    return S.EmptySet
+ 
+     def symmetric_difference(self, other):
+         """
+diff --git a/sympy/sets/tests/test_complement_mixed_symbols.py b/sympy/sets/tests/test_complement_mixed_symbols.py
+new file mode 100644
+index 0000000000..9c3cea2639
+--- /dev/null
++++ b/sympy/sets/tests/test_complement_mixed_symbols.py
+@@ -0,0 +1,119 @@
++"""
++Tests for Complement behavior with mixed symbols and numbers.
++
++This test module addresses the issue where Complement incorrectly
++simplified {x, y, 2} \ [-10, 10] to {x, y} instead of keeping the
++unevaluated form {x, y} \ [-10, 10].
++"""
++
++from sympy import (Symbol, FiniteSet, Interval, Complement, Union, S, oo)
++
++
++def test_complement_finiteset_mixed_with_interval():
++    """Test that Complement handles FiniteSet with symbols and numbers correctly."""
++    x = Symbol('x')
++    y = Symbol('y')
++    
++    # The original issue: {x, y, 2} \ [-10, 10] should give {x, y} \ [-10, 10]
++    # NOT just {x, y}
++    a = FiniteSet(x, y, 2)
++    b = Interval(-10, 10)
++    result = Complement(a, b)
++    
++    # The number 2 is in [-10, 10], so it's removed
++    # But x and y have unknown containment, so we get an unevaluated Complement
++    assert result == Complement(FiniteSet(x, y), Interval(-10, 10), evaluate=False)
++    
++
++def test_complement_finiteset_all_symbolic_with_interval():
++    """Test Complement with only symbolic elements."""
++    x = Symbol('x')
++    y = Symbol('y')
++    
++    a = FiniteSet(x, y)
++    b = Interval(-10, 10)
++    result = Complement(a, b)
++    
++    # All elements have unknown containment
++    assert result == Complement(FiniteSet(x, y), Interval(-10, 10), evaluate=False)
++
++
++def test_complement_finiteset_all_numeric_in_interval():
++    """Test Complement when all numeric elements are in the interval."""
++    a = FiniteSet(1, 2, 3)
++    b = Interval(0, 10)
++    result = Complement(a, b)
++    
++    # All elements are definitely in [0, 10], so result is empty
++    assert result == S.EmptySet
++
++
++def test_complement_finiteset_all_numeric_outside_interval():
++    """Test Complement when all numeric elements are outside the interval."""
++    a = FiniteSet(100, 200, 300)
++    b = Interval(0, 10)
++    result = Complement(a, b)
++    
++    # All elements are definitely not in [0, 10]
++    assert result == FiniteSet(100, 200, 300)
++
++
++def test_complement_finiteset_mixed_numeric_with_interval():
++    """Test Complement with some numeric inside and some outside interval."""
++    a = FiniteSet(1, 2, 100, 200)
++    b = Interval(0, 10)
++    result = Complement(a, b)
++    
++    # 1 and 2 are in [0, 10], but 100 and 200 are not
++    assert result == FiniteSet(100, 200)
++
++
++def test_complement_finiteset_mixed_with_reals():
++    """Test Complement of mixed FiniteSet with Reals."""
++    x = Symbol('x')
++    
++    a = FiniteSet(x, 1, 2)
++    result = Complement(a, S.Reals)
++    
++    # Numbers are definitely in Reals, x has unknown containment
++    assert result == Complement(FiniteSet(x), S.Reals, evaluate=False)
++
++
++def test_complement_single_symbol_with_interval():
++    """Test Complement with a single symbolic element."""
++    x = Symbol('x')
++    
++    a = FiniteSet(x)
++    b = Interval(-10, 10)
++    result = Complement(a, b)
++    
++    # x has unknown containment
++    assert result == Complement(FiniteSet(x), Interval(-10, 10), evaluate=False)
++
++
++def test_complement_symbol_with_number_outside_interval():
++    """Test Complement where symbol has unknown containment but numbers are outside."""
++    x = Symbol('x')
++    
++    a = FiniteSet(x, 100)
++    b = Interval(-10, 10)
++    result = Complement(a, b)
++    
++    # 100 is not in [-10, 10], x has unknown containment
++    # Should be {100} ∪ ({x} \ [-10, 10])
++    expected = Union(FiniteSet(100), Complement(FiniteSet(x), Interval(-10, 10), evaluate=False))
++    assert result == expected
++
++
++def test_complement_symbol_real_with_interval():
++    """Test Complement with a real-valued symbol and interval."""
++    x = Symbol('x', real=True)
++    
++    # Even for real symbols, if we can't determine containment, 
++    # we should get an unevaluated form
++    a = FiniteSet(x, 5)
++    b = Interval(0, 10)
++    result = Complement(a, b)
++    
++    # 5 is in [0, 10], but x might or might not be
++    assert result == Complement(FiniteSet(x), Interval(0, 10), evaluate=False)

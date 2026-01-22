@@ -1,0 +1,141 @@
+diff --git a/sphinx/pycode/ast.py b/sphinx/pycode/ast.py
+index 9bafff11c..5da0b012c 100644
+--- a/sphinx/pycode/ast.py
++++ b/sphinx/pycode/ast.py
+@@ -166,16 +166,23 @@ class _UnparseVisitor(ast.NodeVisitor):
+         return "{" + ", ".join(self.visit(e) for e in node.elts) + "}"
+ 
+     def visit_Subscript(self, node: ast.Subscript) -> str:
+-        return "%s[%s]" % (self.visit(node.value), self.visit(node.slice))
++        if isinstance(node.slice, ast.Tuple):
++            # Handle tuple subscripts without adding parentheses (e.g., Tuple[int, int])
++            slice_str = ", ".join(self.visit(e) for e in node.slice.elts)
++        else:
++            slice_str = self.visit(node.slice)
++        return "%s[%s]" % (self.visit(node.value), slice_str)
+ 
+     def visit_UnaryOp(self, node: ast.UnaryOp) -> str:
+         return "%s %s" % (self.visit(node.op), self.visit(node.operand))
+ 
+     def visit_Tuple(self, node: ast.Tuple) -> str:
+-        if node.elts:
+-            return ", ".join(self.visit(e) for e in node.elts)
+-        else:
++        if len(node.elts) == 0:
+             return "()"
++        elif len(node.elts) == 1:
++            return "(" + self.visit(node.elts[0]) + ",)"
++        else:
++            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+ 
+     if sys.version_info >= (3, 6):
+         def visit_Constant(self, node: ast.Constant) -> str:
+diff --git a/tests/test_pycode_ast.py b/tests/test_pycode_ast.py
+index 9b12d24d5..61f6c5b8d 100644
+--- a/tests/test_pycode_ast.py
++++ b/tests/test_pycode_ast.py
+@@ -53,7 +53,7 @@ from sphinx.pycode import ast
+     ("+ a", "+ a"),                             # UAdd
+     ("- 1", "- 1"),                             # UnaryOp
+     ("- a", "- a"),                             # USub
+-    ("(1, 2, 3)", "1, 2, 3"),                   # Tuple
++    ("(1, 2, 3)", "(1, 2, 3)"),                 # Tuple
+     ("()", "()"),                               # Tuple (empty)
+ ])
+ def test_unparse(source, expected):
+diff --git a/tests/test_pycode_ast_tuple_default.py b/tests/test_pycode_ast_tuple_default.py
+new file mode 100644
+index 000000000..f08839ee9
+--- /dev/null
++++ b/tests/test_pycode_ast_tuple_default.py
+@@ -0,0 +1,90 @@
++"""
++    test_pycode_ast_tuple_default
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Test for tuple default argument values in function signatures.
++    This is a regression test for the bug where tuple default arguments
++    like `color=(1, 1, 1)` were rendered as `color=1, 1, 1` without parentheses.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx.pycode import ast
++
++
++class TestTupleDefaultArguments:
++    """Test class for tuple default arguments in function signatures.
++    
++    Regression test for issue: docstring default arg is broken.
++    When a method has a tuple as a default argument value like:
++        def add_lines(self, lines, color=(1, 1, 1), width=5):
++    It should be rendered with parentheses:
++        add_lines(lines, color=(1, 1, 1), width=5)
++    NOT without parentheses:
++        add_lines(lines, color=1, 1, 1, width=5)
++    """
++
++    def test_tuple_default_in_function_signature(self):
++        """Test that tuple defaults in function signatures preserve parentheses."""
++        source = "def func(x, color=(1, 1, 1), width=5): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "x, color=(1, 1, 1), width=5"
++
++    def test_tuple_default_single_element(self):
++        """Test tuple default with single element preserves parentheses."""
++        source = "def func(x=(1,)): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "x=(1,)"
++
++    def test_tuple_default_nested(self):
++        """Test nested tuple default preserves parentheses."""
++        source = "def func(x=((1, 2), (3, 4))): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "x=((1, 2), (3, 4))"
++
++    def test_tuple_default_empty(self):
++        """Test empty tuple default preserves parentheses."""
++        source = "def func(x=()): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "x=()"
++
++    def test_tuple_default_with_annotation(self):
++        """Test tuple default with type annotation preserves parentheses."""
++        source = "def func(color: tuple = (1, 1, 1)): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "color: tuple = (1, 1, 1)"
++
++    def test_tuple_default_mixed_args(self):
++        """Test function with multiple args including tuple defaults."""
++        source = "def add_lines(lines, color=(1, 1, 1), width=5, label=None, name=None): pass"
++        module = ast.parse(source)
++        func_def = module.body[0]
++        args_str = ast.unparse(func_def.args)
++        assert args_str == "lines, color=(1, 1, 1), width=5, label=None, name=None"
++
++    def test_standalone_tuple_unparse(self):
++        """Test that standalone tuple unparsing includes parentheses."""
++        source = "(1, 2, 3)"
++        module = ast.parse(source)
++        result = ast.unparse(module.body[0].value)
++        assert result == "(1, 2, 3)"
++
++    def test_standalone_empty_tuple_unparse(self):
++        """Test that empty tuple unparsing includes parentheses."""
++        source = "()"
++        module = ast.parse(source)
++        result = ast.unparse(module.body[0].value)
++        assert result == "()"

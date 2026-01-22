@@ -1,0 +1,80 @@
+diff --git a/django/contrib/admindocs/utils.py b/django/contrib/admindocs/utils.py
+index 1ce4594501..06fd361644 100644
+--- a/django/contrib/admindocs/utils.py
++++ b/django/contrib/admindocs/utils.py
+@@ -180,6 +180,11 @@ def replace_named_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_pattern_and_name.append((pattern[start:], group_name))
+ 
+     # Replace the string for named capture groups with their group names.
+     for group_pattern, group_name in group_pattern_and_name:
+@@ -212,6 +217,11 @@ def replace_unnamed_groups(pattern):
+             elif val == ')' and prev_char != '\\':
+                 unmatched_open_brackets -= 1
+             prev_char = val
++        else:
++            # If the for loop completes without a break (i.e., the pattern
++            # ends with a trailing group), check if brackets are balanced.
++            if unmatched_open_brackets == 0:
++                group_indices.append((start, len(pattern)))
+ 
+     # Remove unnamed group matches inside other unnamed capture groups.
+     group_start_end_indices = []
+diff --git a/tests/admin_docs/test_views.py b/tests/admin_docs/test_views.py
+index 144517ab0a..d7ba58432b 100644
+--- a/tests/admin_docs/test_views.py
++++ b/tests/admin_docs/test_views.py
+@@ -358,3 +358,47 @@ class AdminDocViewFunctionsTests(SimpleTestCase):
+         for pattern, output in tests:
+             with self.subTest(pattern=pattern):
+                 self.assertEqual(simplify_regex(pattern), output)
++
++
++class TestTrailingGroupsReplacement(SimpleTestCase):
++    """
++    Tests for simplify_regex() handling patterns with trailing groups
++    that don't have a trailing character after the closing parenthesis.
++    Regression tests for #30536.
++    """
++
++    def test_trailing_named_group(self):
++        """
++        Named groups at the end of the pattern (without trailing '/') should
++        be replaced.
++        """
++        tests = (
++            # Pattern from the reported issue
++            (r'entries/(?P<pk>[^/.]+)/relationships/(?P<related_field>\w+)', '/entries/<pk>/relationships/<related_field>'),
++            # Simple trailing named group
++            (r'^(?P<a>\w+)$', '/<a>'),
++            # Named group with nested parentheses at the end
++            (r'^(?P<a>(x|y))$', '/<a>'),
++            # Multiple named groups, last one at the end
++            (r'^(?P<a>\w+)/(?P<b>\w+)$', '/<a>/<b>'),
++        )
++        for pattern, expected in tests:
++            with self.subTest(pattern=pattern):
++                self.assertEqual(simplify_regex(pattern), expected)
++
++    def test_trailing_unnamed_group(self):
++        """
++        Unnamed groups at the end of the pattern (without trailing '/') should
++        be replaced.
++        """
++        tests = (
++            # Simple trailing unnamed group
++            (r'^(\w+)$', '/<var>'),
++            # Unnamed group with nested parentheses at the end
++            (r'^((x|y)\w+)$', '/<var>'),
++            # Named group followed by unnamed group at the end
++            (r'^(?P<a>\w+)/(\w+)$', '/<a>/<var>'),
++        )
++        for pattern, expected in tests:
++            with self.subTest(pattern=pattern):
++                self.assertEqual(simplify_regex(pattern), expected)

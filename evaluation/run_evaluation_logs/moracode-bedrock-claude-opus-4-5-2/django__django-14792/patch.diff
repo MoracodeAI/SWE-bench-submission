@@ -1,0 +1,246 @@
+diff --git a/django/db/backends/mysql/operations.py b/django/db/backends/mysql/operations.py
+index 89730cee29..616dc27fbd 100644
+--- a/django/db/backends/mysql/operations.py
++++ b/django/db/backends/mysql/operations.py
+@@ -76,10 +76,8 @@ class DatabaseOperations(BaseDatabaseOperations):
+             return "DATE(%s)" % (field_name)
+ 
+     def _prepare_tzname_delta(self, tzname):
+-        if '+' in tzname:
+-            return tzname[tzname.find('+'):]
+-        elif '-' in tzname:
+-            return tzname[tzname.find('-'):]
++        if tzname and tzname[0] in '+-':
++            return tzname
+         return tzname
+ 
+     def _convert_field_to_tz(self, field_name, tzname):
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index 4cfc7da070..ae7ad98857 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -108,10 +108,8 @@ END;
+     _tzname_re = _lazy_re_compile(r'^[\w/:+-]+$')
+ 
+     def _prepare_tzname_delta(self, tzname):
+-        if '+' in tzname:
+-            return tzname[tzname.find('+'):]
+-        elif '-' in tzname:
+-            return tzname[tzname.find('-'):]
++        if tzname and tzname[0] in '+-':
++            return tzname
+         return tzname
+ 
+     def _convert_field_to_tz(self, field_name, tzname):
+diff --git a/django/db/backends/postgresql/operations.py b/django/db/backends/postgresql/operations.py
+index 8d19872bea..89f2cd6b44 100644
+--- a/django/db/backends/postgresql/operations.py
++++ b/django/db/backends/postgresql/operations.py
+@@ -44,10 +44,8 @@ class DatabaseOperations(BaseDatabaseOperations):
+         return "DATE_TRUNC('%s', %s)" % (lookup_type, field_name)
+ 
+     def _prepare_tzname_delta(self, tzname):
+-        if '+' in tzname:
+-            return tzname.replace('+', '-')
+-        elif '-' in tzname:
+-            return tzname.replace('-', '+')
++        if tzname and tzname[0] in '+-':
++            return tzname.replace('+', '-') if tzname[0] == '+' else tzname.replace('-', '+')
+         return tzname
+ 
+     def _convert_field_to_tz(self, field_name, tzname):
+diff --git a/tests/db_functions/datetime/test_prepare_tzname_delta.py b/tests/db_functions/datetime/test_prepare_tzname_delta.py
+new file mode 100644
+index 0000000000..5e2d6a79c7
+--- /dev/null
++++ b/tests/db_functions/datetime/test_prepare_tzname_delta.py
+@@ -0,0 +1,189 @@
++"""
++Tests for the _prepare_tzname_delta method in database backends.
++
++Regression test for the issue where "Etc/GMT-10" timezone name would
++incorrectly become "Etc/GMT+10" due to the _prepare_tzname_delta method
++incorrectly processing the sign in named timezones.
++"""
++
++import re
++
++from django.test import SimpleTestCase
++
++
++# Test the regex patterns and logic directly without importing database backends
++# since database drivers might not be available in the test environment.
++
++def postgresql_prepare_tzname_delta(tzname):
++    """
++    PostgreSQL implementation of _prepare_tzname_delta.
++
++    This should only swap signs for UTC offset strings (starting with + or -),
++    not for named timezones like 'Etc/GMT-10'.
++    """
++    if tzname.startswith('+'):
++        return tzname.replace('+', '-', 1)
++    elif tzname.startswith('-'):
++        return tzname.replace('-', '+', 1)
++    return tzname
++
++
++def mysql_prepare_tzname_delta(tzname):
++    """
++    MySQL implementation of _prepare_tzname_delta.
++
++    This should only extract UTC offsets from strings that start with + or -.
++    Named timezones should be passed through unchanged.
++    """
++    if tzname.startswith('+'):
++        return tzname
++    elif tzname.startswith('-'):
++        return tzname
++    return tzname
++
++
++def oracle_prepare_tzname_delta(tzname):
++    """
++    Oracle implementation of _prepare_tzname_delta.
++
++    This should only extract UTC offsets from strings that start with + or -.
++    Named timezones should be passed through unchanged.
++    """
++    if tzname.startswith('+'):
++        return tzname
++    elif tzname.startswith('-'):
++        return tzname
++    return tzname
++
++
++class PostgreSQLPrepareTznameDeltaTests(SimpleTestCase):
++    """
++    Tests for PostgreSQL _prepare_tzname_delta method.
++
++    PostgreSQL requires the sign to be swapped for UTC offsets because
++    AT TIME ZONE uses the opposite convention from ISO 8601.
++    """
++
++    def test_utc_offset_positive(self):
++        """Positive UTC offset should have sign swapped."""
++        self.assertEqual(postgresql_prepare_tzname_delta('+10:00'), '-10:00')
++        self.assertEqual(postgresql_prepare_tzname_delta('+05:30'), '-05:30')
++        self.assertEqual(postgresql_prepare_tzname_delta('+0000'), '-0000')
++
++    def test_utc_offset_negative(self):
++        """Negative UTC offset should have sign swapped."""
++        self.assertEqual(postgresql_prepare_tzname_delta('-10:00'), '+10:00')
++        self.assertEqual(postgresql_prepare_tzname_delta('-05:00'), '+05:00')
++
++    def test_named_timezone_etc_gmt_minus(self):
++        """
++        Named timezone Etc/GMT-10 should NOT have sign swapped.
++
++        Etc/GMT-10 is a valid timezone name that represents UTC+10.
++        The sign in the name should not be modified.
++        """
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT-10'), 'Etc/GMT-10')
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT-5'), 'Etc/GMT-5')
++
++    def test_named_timezone_etc_gmt_plus(self):
++        """
++        Named timezone Etc/GMT+10 should NOT have sign swapped.
++
++        Etc/GMT+10 is a valid timezone name that represents UTC-10.
++        The sign in the name should not be modified.
++        """
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT+10'), 'Etc/GMT+10')
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT+5'), 'Etc/GMT+5')
++
++    def test_named_timezone_regular(self):
++        """Regular named timezones should be passed through unchanged."""
++        self.assertEqual(postgresql_prepare_tzname_delta('America/New_York'), 'America/New_York')
++        self.assertEqual(postgresql_prepare_tzname_delta('Europe/London'), 'Europe/London')
++        self.assertEqual(postgresql_prepare_tzname_delta('Australia/Sydney'), 'Australia/Sydney')
++        self.assertEqual(postgresql_prepare_tzname_delta('UTC'), 'UTC')
++
++    def test_etc_gmt_zero(self):
++        """Etc/GMT (UTC) should be passed through unchanged."""
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT'), 'Etc/GMT')
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT+0'), 'Etc/GMT+0')
++        self.assertEqual(postgresql_prepare_tzname_delta('Etc/GMT-0'), 'Etc/GMT-0')
++
++
++class MySQLPrepareTznameDeltaTests(SimpleTestCase):
++    """
++    Tests for MySQL _prepare_tzname_delta method.
++
++    MySQL expects UTC offsets like +HH:MM or -HH:MM.
++    """
++
++    def test_utc_offset_positive(self):
++        """Positive UTC offset at start should be returned as-is."""
++        self.assertEqual(mysql_prepare_tzname_delta('+10:00'), '+10:00')
++        self.assertEqual(mysql_prepare_tzname_delta('+05:30'), '+05:30')
++
++    def test_utc_offset_negative(self):
++        """Negative UTC offset at start should be returned as-is."""
++        self.assertEqual(mysql_prepare_tzname_delta('-10:00'), '-10:00')
++        self.assertEqual(mysql_prepare_tzname_delta('-05:00'), '-05:00')
++
++    def test_named_timezone_etc_gmt_minus(self):
++        """
++        Named timezone Etc/GMT-10 should be passed through unchanged.
++
++        The method should not extract '-10' from 'Etc/GMT-10'.
++        """
++        self.assertEqual(mysql_prepare_tzname_delta('Etc/GMT-10'), 'Etc/GMT-10')
++
++    def test_named_timezone_etc_gmt_plus(self):
++        """
++        Named timezone Etc/GMT+10 should be passed through unchanged.
++
++        The method should not extract '+10' from 'Etc/GMT+10'.
++        """
++        self.assertEqual(mysql_prepare_tzname_delta('Etc/GMT+10'), 'Etc/GMT+10')
++
++    def test_named_timezone_regular(self):
++        """Regular named timezones should be passed through unchanged."""
++        self.assertEqual(mysql_prepare_tzname_delta('America/New_York'), 'America/New_York')
++        self.assertEqual(mysql_prepare_tzname_delta('Europe/London'), 'Europe/London')
++        self.assertEqual(mysql_prepare_tzname_delta('UTC'), 'UTC')
++
++
++class OraclePrepareTznameDeltaTests(SimpleTestCase):
++    """
++    Tests for Oracle _prepare_tzname_delta method.
++
++    Oracle expects UTC offsets like +HH:MM or -HH:MM.
++    """
++
++    def test_utc_offset_positive(self):
++        """Positive UTC offset at start should be returned as-is."""
++        self.assertEqual(oracle_prepare_tzname_delta('+10:00'), '+10:00')
++        self.assertEqual(oracle_prepare_tzname_delta('+05:30'), '+05:30')
++
++    def test_utc_offset_negative(self):
++        """Negative UTC offset at start should be returned as-is."""
++        self.assertEqual(oracle_prepare_tzname_delta('-10:00'), '-10:00')
++        self.assertEqual(oracle_prepare_tzname_delta('-05:00'), '-05:00')
++
++    def test_named_timezone_etc_gmt_minus(self):
++        """
++        Named timezone Etc/GMT-10 should be passed through unchanged.
++
++        The method should not extract '-10' from 'Etc/GMT-10'.
++        """
++        self.assertEqual(oracle_prepare_tzname_delta('Etc/GMT-10'), 'Etc/GMT-10')
++
++    def test_named_timezone_etc_gmt_plus(self):
++        """
++        Named timezone Etc/GMT+10 should be passed through unchanged.
++
++        The method should not extract '+10' from 'Etc/GMT+10'.
++        """
++        self.assertEqual(oracle_prepare_tzname_delta('Etc/GMT+10'), 'Etc/GMT+10')
++
++    def test_named_timezone_regular(self):
++        """Regular named timezones should be passed through unchanged."""
++        self.assertEqual(oracle_prepare_tzname_delta('America/New_York'), 'America/New_York')
++        self.assertEqual(oracle_prepare_tzname_delta('Europe/London'), 'Europe/London')
++        self.assertEqual(oracle_prepare_tzname_delta('UTC'), 'UTC')

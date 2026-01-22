@@ -1,0 +1,43 @@
+Please solve this issue:
+
+viewcode creates pages for epub even if `viewcode_enable_epub=False` on `make html epub`
+**Describe the bug**
+viewcode creates pages for epub even if `viewcode_enable_epub=False` on `make html epub`
+
+**To Reproduce**
+```
+$$ make html epub
+```
+
+**Expected behavior**
+module pages should not be created for epub by default.
+
+**Your project**
+No
+
+**Screenshots**
+No
+
+**Environment info**
+- OS: Mac
+- Python version: 3.9.1
+- Sphinx version: HEAD of 3.x
+- Sphinx extensions:  sphinx.ext.viewcode
+- Extra tools: No
+
+**Additional context**
+No
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

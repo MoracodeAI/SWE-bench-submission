@@ -1,0 +1,91 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 0562a71dd1..b5b2a868c5 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1725,8 +1725,16 @@ class SQLInsertCompiler(SQLCompiler):
+         on_conflict_suffix_sql = self.connection.ops.on_conflict_suffix_sql(
+             fields,
+             self.query.on_conflict,
+-            self.query.update_fields,
+-            self.query.unique_fields,
++            (
++                [opts.get_field(f).column for f in self.query.update_fields]
++                if self.query.update_fields
++                else []
++            ),
++            (
++                [opts.get_field(f).column for f in self.query.unique_fields]
++                if self.query.unique_fields
++                else []
++            ),
+         )
+         if (
+             self.returning_fields
+diff --git a/tests/bulk_create/models.py b/tests/bulk_create/models.py
+index 27abc416bd..d54571dd39 100644
+--- a/tests/bulk_create/models.py
++++ b/tests/bulk_create/models.py
+@@ -136,3 +136,10 @@ class RelatedModel(models.Model):
+     name = models.CharField(max_length=15, null=True)
+     country = models.OneToOneField(Country, models.CASCADE, primary_key=True)
+     big_auto_fields = models.ManyToManyField(BigAutoFieldModel)
++
++
++class FieldsWithDbColumns(models.Model):
++    """Model with db_column specified with mixed case column names."""
++
++    rank = models.IntegerField(unique=True, db_column="RaNk")
++    name = models.CharField(max_length=15, db_column="NaMe")
+diff --git a/tests/bulk_create/tests.py b/tests/bulk_create/tests.py
+index 6c490d1235..d0c713bc7c 100644
+--- a/tests/bulk_create/tests.py
++++ b/tests/bulk_create/tests.py
+@@ -772,3 +772,48 @@ class BulkCreateTests(TestCase):
+     @skipIfDBFeature("supports_update_conflicts_with_target")
+     def test_update_conflicts_no_unique_fields(self):
+         self._test_update_conflicts([])
++
++
++class BulkCreateMixedCaseDbColumnTests(TestCase):
++    """
++    Tests for bulk_create() with update_conflicts on models with db_column
++    specified with mixed case column names.
++    """
++
++    @skipUnlessDBFeature(
++        "supports_update_conflicts", "supports_update_conflicts_with_target"
++    )
++    def test_update_conflicts_db_column(self):
++        """
++        Test that bulk_create() with update_conflicts uses the correct
++        db_column names (not field names) in the ON CONFLICT clause.
++        """
++        from .models import FieldsWithDbColumns
++
++        FieldsWithDbColumns.objects.bulk_create(
++            [
++                FieldsWithDbColumns(rank=1, name="a"),
++                FieldsWithDbColumns(rank=2, name="b"),
++            ]
++        )
++        self.assertEqual(FieldsWithDbColumns.objects.count(), 2)
++
++        # Update the existing objects with conflicting rank values
++        conflicting_objects = [
++            FieldsWithDbColumns(rank=1, name="c"),
++            FieldsWithDbColumns(rank=2, name="d"),
++        ]
++        FieldsWithDbColumns.objects.bulk_create(
++            conflicting_objects,
++            update_conflicts=True,
++            update_fields=["name"],
++            unique_fields=["rank"],
++        )
++        self.assertEqual(FieldsWithDbColumns.objects.count(), 2)
++        self.assertCountEqual(
++            FieldsWithDbColumns.objects.values("rank", "name"),
++            [
++                {"rank": 1, "name": "c"},
++                {"rank": 2, "name": "d"},
++            ],
++        )

@@ -1,0 +1,287 @@
+diff --git a/seaborn/_core/plot.py b/seaborn/_core/plot.py
+index 4f0290a4..380ab45a 100644
+--- a/seaborn/_core/plot.py
++++ b/seaborn/_core/plot.py
+@@ -25,7 +25,7 @@ from seaborn._marks.base import Mark
+ from seaborn._stats.base import Stat
+ from seaborn._core.data import PlotData
+ from seaborn._core.moves import Move
+-from seaborn._core.scales import Scale
++from seaborn._core.scales import Scale, Nominal
+ from seaborn._core.subplots import Subplots
+ from seaborn._core.groupby import GroupBy
+ from seaborn._core.properties import PROPERTIES, Property
+@@ -1475,7 +1475,7 @@ class Plotter:
+ 
+                 axes_df = self._filter_subplot_data(df, view)
+ 
+-                with pd.option_context("mode.use_inf_as_null", True):
++                with pd.option_context("mode.use_inf_as_na", True):
+                     if keep_na:
+                         # The simpler thing to do would be x.dropna().reindex(x.index).
+                         # But that doesn't work with the way that the subset iteration
+@@ -1631,10 +1631,11 @@ class Plotter:
+             ax = sub["ax"]
+             for axis in "xy":
+                 axis_key = sub[axis]
++                axis_obj = getattr(ax, f"{axis}axis")
+ 
+                 # Axis limits
+                 if axis_key in p._limits:
+-                    convert_units = getattr(ax, f"{axis}axis").convert_units
++                    convert_units = axis_obj.convert_units
+                     a, b = p._limits[axis_key]
+                     lo = a if a is None else convert_units(a)
+                     hi = b if b is None else convert_units(b)
+@@ -1644,6 +1645,27 @@ class Plotter:
+                         hi = cast(float, hi) + 0.5
+                     ax.set(**{f"{axis}lim": (lo, hi)})
+ 
++                # Nominal scale adjustments: limits, grid, and inversion
++                if axis_key in self._scales and isinstance(self._scales[axis_key], Nominal):
++                    # Only apply default nominal limits if no explicit limits are set
++                    if axis_key not in p._limits:
++                        # Get the number of ticks (categories) to set proper limits
++                        tick_locs = axis_obj.get_major_locator()()
++                        if len(tick_locs) > 0:
++                            lo = min(tick_locs) - 0.5
++                            hi = max(tick_locs) + 0.5
++                            if axis == "y":
++                                # Invert y axis for categorical data
++                                lo, hi = hi, lo
++                            ax.set(**{f"{axis}lim": (lo, hi)})
++                    elif axis == "y":
++                        # Still need to invert y axis for categorical data even with explicit limits
++                        lo, hi = ax.get_ylim()
++                        if lo < hi:
++                            ax.set_ylim(hi, lo)
++                    # Turn off grid for nominal axis
++                    axis_obj.grid(False)
++
+         engine_default = None if p._target is not None else "tight"
+         layout_engine = p._layout_spec.get("engine", engine_default)
+         set_layout_engine(self._figure, layout_engine)
+diff --git a/seaborn/_oldcore.py b/seaborn/_oldcore.py
+index 192af381..9f521a47 100644
+--- a/seaborn/_oldcore.py
++++ b/seaborn/_oldcore.py
+@@ -1116,7 +1116,7 @@ class VectorPlotter:
+                 parts = []
+                 grouped = self.plot_data[var].groupby(self.converters[var], sort=False)
+                 for converter, orig in grouped:
+-                    with pd.option_context('mode.use_inf_as_null', True):
++                    with pd.option_context('mode.use_inf_as_na', True):
+                         orig = orig.dropna()
+                         if var in self.var_levels:
+                             # TODO this should happen in some centralized location
+diff --git a/seaborn/categorical.py b/seaborn/categorical.py
+index 3394c9c7..cbdc6fb1 100644
+--- a/seaborn/categorical.py
++++ b/seaborn/categorical.py
+@@ -1790,7 +1790,7 @@ class _LVPlotter(_CategoricalPlotter):
+         vals = np.asarray(vals)
+         # Remove infinite values while handling a 'object' dtype
+         # that can come from pd.Float64Dtype() input
+-        with pd.option_context('mode.use_inf_as_null', True):
++        with pd.option_context('mode.use_inf_as_na', True):
+             vals = vals[~pd.isnull(vals)]
+         n = len(vals)
+         p = self.outlier_prop
+diff --git a/tests/_core/test_nominal_scale_behavior.py b/tests/_core/test_nominal_scale_behavior.py
+new file mode 100644
+index 00000000..b048d8c3
+--- /dev/null
++++ b/tests/_core/test_nominal_scale_behavior.py
+@@ -0,0 +1,192 @@
++"""Tests for Nominal scale behavior in Plot (categorical-like axis handling).
++
++These tests verify that Nominal scales (including inferred ones) are drawn
++similarly to categorical scales in seaborn's categorical plots:
++
++1. The scale is drawn to +/- 0.5 from the first and last tick
++2. A grid is not shown, even when it otherwise would be
++3. If on the y axis, the axis is inverted
++"""
++import numpy as np
++import pandas as pd
++import matplotlib as mpl
++import matplotlib.pyplot as plt
++import pytest
++
++from seaborn._core.plot import Plot
++from seaborn._core.scales import Nominal
++from seaborn._marks.dot import Dot
++
++
++class TestNominalScaleBehavior:
++    """Test that Nominal scales are drawn like categorical scales in seaborn."""
++
++    def test_nominal_x_axis_limits(self):
++        """Test that x axis with Nominal scale has +/- 0.5 limits from data."""
++        x = ["a", "b", "c"]
++        y = [1, 2, 3]
++        p = Plot(x=x, y=y).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        xlim = ax.get_xlim()
++        # Should be -0.5 to 2.5 (0 - 0.5 to 2 + 0.5)
++        assert xlim[0] == pytest.approx(-0.5, abs=0.01)
++        assert xlim[1] == pytest.approx(2.5, abs=0.01)
++        plt.close("all")
++
++    def test_nominal_y_axis_limits_inverted(self):
++        """Test that y axis with Nominal scale is inverted with +/- 0.5 limits."""
++        x = [1, 2, 3]
++        y = ["a", "b", "c"]
++        p = Plot(x=x, y=y).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        ylim = ax.get_ylim()
++        # Should be inverted: 2.5 to -0.5 (top > bottom)
++        assert ylim[0] > ylim[1]  # y axis is inverted
++        assert ylim[0] == pytest.approx(2.5, abs=0.01)
++        assert ylim[1] == pytest.approx(-0.5, abs=0.01)
++        plt.close("all")
++
++    def test_nominal_scale_no_grid(self):
++        """Test that Nominal scale axis has grid turned off."""
++        x = ["a", "b", "c"]
++        y = [1, 2, 3]
++
++        p = Plot(x=x, y=y).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        # Check that x axis (nominal) has grid off
++        xgridlines = ax.xaxis.get_gridlines()
++        for line in xgridlines:
++            assert not line.get_visible()
++        plt.close("all")
++
++    def test_explicit_nominal_scale_x(self):
++        """Test explicit Nominal scale on x axis."""
++        x = [1, 2, 3]  # Numeric data
++        y = [1, 2, 3]
++        p = Plot(x=x, y=y).scale(x=Nominal()).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        xlim = ax.get_xlim()
++        # Should have +/- 0.5 limits
++        assert xlim[0] == pytest.approx(-0.5, abs=0.01)
++        assert xlim[1] == pytest.approx(2.5, abs=0.01)
++        plt.close("all")
++
++    def test_explicit_nominal_scale_y_inverted(self):
++        """Test explicit Nominal scale on y axis is inverted."""
++        x = [1, 2, 3]
++        y = [1, 2, 3]  # Numeric data
++        p = Plot(x=x, y=y).scale(y=Nominal()).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        ylim = ax.get_ylim()
++        # Should be inverted
++        assert ylim[0] > ylim[1]
++        plt.close("all")
++
++    def test_inferred_nominal_from_string_data(self):
++        """Test that string data infers Nominal scale with proper axis handling."""
++        df = pd.DataFrame({"cat": ["x", "y", "z"], "val": [1, 2, 3]})
++
++        # When x is categorical strings, should behave like Nominal
++        p = Plot(df, x="cat", y="val").add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        xlim = ax.get_xlim()
++        assert xlim[0] == pytest.approx(-0.5, abs=0.01)
++        assert xlim[1] == pytest.approx(2.5, abs=0.01)
++        plt.close("all")
++
++    def test_nominal_y_string_data_inverted(self):
++        """Test that y axis with string data is inverted."""
++        df = pd.DataFrame({"cat": ["x", "y", "z"], "val": [1, 2, 3]})
++
++        p = Plot(df, x="val", y="cat").add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        ylim = ax.get_ylim()
++        # y axis should be inverted (first category at top)
++        assert ylim[0] > ylim[1]
++        plt.close("all")
++
++    def test_faceted_nominal_x_limits(self):
++        """Test Nominal scale limits work correctly with faceted plots."""
++        df = pd.DataFrame({
++            "cat": ["a", "b", "c", "a", "b", "c"],
++            "val": [1, 2, 3, 4, 5, 6],
++            "group": ["x", "x", "x", "y", "y", "y"]
++        })
++
++        p = Plot(df, x="cat", y="val").facet(col="group").add(Dot()).plot()
++
++        for ax in p._figure.axes:
++            xlim = ax.get_xlim()
++            assert xlim[0] == pytest.approx(-0.5, abs=0.01)
++            assert xlim[1] == pytest.approx(2.5, abs=0.01)
++        plt.close("all")
++
++    def test_nominal_preserves_explicit_limits(self):
++        """Test that explicit limits override nominal defaults."""
++        x = ["a", "b", "c"]
++        y = [1, 2, 3]
++
++        # When explicit limits are set via limit(), they should take precedence
++        p = Plot(x=x, y=y).limit(x=("a", "b")).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        xlim = ax.get_xlim()
++        # The explicit limits with string values get +/- 0.5 adjustment
++        assert xlim[0] == pytest.approx(-0.5, abs=0.01)
++        assert xlim[1] == pytest.approx(1.5, abs=0.01)
++        plt.close("all")
++
++
++class TestNominalScaleGridBehavior:
++    """Additional tests specifically for grid behavior."""
++
++    def test_y_axis_grid_preserved_with_nominal_x(self):
++        """Test that y axis grid is preserved when only x is nominal."""
++        x = ["a", "b", "c"]
++        y = [1, 2, 3]
++        p = Plot(x=x, y=y).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        # The nominal handling only affects the nominal axis (x in this case)
++        # We verify x grid is off
++        xgridlines = ax.xaxis.get_gridlines()
++        for line in xgridlines:
++            assert not line.get_visible()
++        plt.close("all")
++
++    def test_nominal_both_axes_no_grid(self):
++        """Test that both axes have no grid when both are nominal."""
++        x = ["a", "b", "c"]
++        y = ["d", "e", "f"]
++        p = Plot(x=x, y=y).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        # Both axes should have grid off
++        xgridlines = ax.xaxis.get_gridlines()
++        for line in xgridlines:
++            assert not line.get_visible()
++
++        ygridlines = ax.yaxis.get_gridlines()
++        for line in ygridlines:
++            assert not line.get_visible()
++        plt.close("all")
++
++    def test_explicit_nominal_scale_grid_off(self):
++        """Test that grid is off for explicitly set Nominal scale."""
++        x = [1, 2, 3]  # Numeric data
++        y = [1, 2, 3]
++        p = Plot(x=x, y=y).scale(x=Nominal()).add(Dot()).plot()
++        ax = p._figure.axes[0]
++
++        # X axis should have grid off even though data is numeric
++        xgridlines = ax.xaxis.get_gridlines()
++        for line in xgridlines:
++            assert not line.get_visible()
++        plt.close("all")

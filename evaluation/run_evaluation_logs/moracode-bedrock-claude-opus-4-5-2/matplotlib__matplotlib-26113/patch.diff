@@ -1,0 +1,174 @@
+diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py
+index 5369eadbde..46fb698522 100644
+--- a/lib/matplotlib/axes/_axes.py
++++ b/lib/matplotlib/axes/_axes.py
+@@ -5014,7 +5014,7 @@ default: :rc:`scatter.edgecolors`
+             if mincnt is None:
+                 mincnt = 0
+             accum = np.array(
+-                [reduce_C_function(acc) if len(acc) > mincnt else np.nan
++                [reduce_C_function(acc) if len(acc) >= mincnt else np.nan
+                  for Cs_at_i in [Cs_at_i1, Cs_at_i2]
+                  for acc in Cs_at_i[1:]],  # [1:] drops out-of-range points.
+                 float)
+diff --git a/lib/matplotlib/tests/test_hexbin_mincnt.py b/lib/matplotlib/tests/test_hexbin_mincnt.py
+new file mode 100644
+index 0000000000..05aee06ee5
+--- /dev/null
++++ b/lib/matplotlib/tests/test_hexbin_mincnt.py
+@@ -0,0 +1,155 @@
++"""
++Tests for hexbin mincnt parameter consistency.
++
++This test module validates the fix for the inconsistent behavior of the mincnt
++parameter when the C parameter is supplied vs when it is not.
++
++See GitHub issue: https://github.com/matplotlib/matplotlib/issues/...
++"""
++import numpy as np
++import pytest
++import matplotlib.pyplot as plt
++
++
++class TestHexbinMincnt:
++    """Test class for hexbin mincnt parameter consistency."""
++
++    def test_mincnt_behavior_without_C(self):
++        """
++        Test that mincnt=1 without C shows only cells with at least 1 datum.
++        """
++        np.random.seed(42)
++        X, Y = np.random.multivariate_normal(
++            [0.0, 0.0], [[1.0, 0.1], [0.1, 1.0]], size=250
++        ).T
++
++        fig, ax = plt.subplots()
++        hb = ax.hexbin(X, Y, mincnt=1, gridsize=10)
++        # Get the array of counts
++        counts = hb.get_array()
++        # All displayed hexagons should have count >= 1
++        assert np.all(counts >= 1), "All hexagons should have at least 1 point"
++        plt.close(fig)
++
++    def test_mincnt_behavior_with_C(self):
++        """
++        Test that mincnt=1 with C shows only cells with at least 1 datum.
++        
++        This is the main regression test for the fix. Previously, mincnt=1 
++        with C would only show cells with > 1 (i.e., at least 2) data points.
++        After the fix, it should show cells with >= 1 data points.
++        """
++        np.random.seed(42)
++        X, Y = np.random.multivariate_normal(
++            [0.0, 0.0], [[1.0, 0.1], [0.1, 1.0]], size=250
++        ).T
++        Z = np.ones_like(X)
++
++        fig, ax = plt.subplots()
++        hb = ax.hexbin(X, Y, C=Z, reduce_C_function=np.sum, mincnt=1, gridsize=10)
++        # Get the offsets (positions of hexagons)
++        offsets_with_C = hb.get_offsets()
++        plt.close(fig)
++
++        # Compare with mincnt=1 without C - they should show same hexagons
++        fig, ax = plt.subplots()
++        hb_no_C = ax.hexbin(X, Y, mincnt=1, gridsize=10)
++        offsets_no_C = hb_no_C.get_offsets()
++        plt.close(fig)
++
++        # The number of displayed hexagons should be the same
++        assert len(offsets_with_C) == len(offsets_no_C), (
++            f"Number of hexagons with C ({len(offsets_with_C)}) should equal "
++            f"number without C ({len(offsets_no_C)}) when mincnt=1"
++        )
++
++    def test_mincnt_equals_zero_with_C(self):
++        """
++        Test that mincnt=0 with C shows ALL grid cells (even empty ones).
++        
++        With mincnt=0, the condition len(acc) >= 0 is always true, so all
++        cells in the grid are shown, including empty ones where reduce_C_function
++        is called with an empty array.
++        """
++        np.random.seed(42)
++        X, Y = np.random.multivariate_normal(
++            [0.0, 0.0], [[1.0, 0.1], [0.1, 1.0]], size=250
++        ).T
++        Z = np.ones_like(X)
++
++        fig, ax = plt.subplots()
++        hb = ax.hexbin(X, Y, C=Z, reduce_C_function=np.sum, mincnt=0, gridsize=10)
++        offsets_mincnt_0 = hb.get_offsets()
++        plt.close(fig)
++
++        fig, ax = plt.subplots()
++        hb = ax.hexbin(X, Y, C=Z, reduce_C_function=np.sum, mincnt=1, gridsize=10)
++        offsets_mincnt_1 = hb.get_offsets()
++        plt.close(fig)
++
++        # mincnt=0 shows ALL grid cells (len >= 0 is always true)
++        # mincnt=1 shows only cells with at least 1 point (len >= 1)
++        # So mincnt=0 should show more or equal hexagons than mincnt=1
++        assert len(offsets_mincnt_0) >= len(offsets_mincnt_1), (
++            f"mincnt=0 ({len(offsets_mincnt_0)}) should show more or equal hexagons "
++            f"than mincnt=1 ({len(offsets_mincnt_1)})"
++        )
++
++    def test_mincnt_equals_two_with_C(self):
++        """
++        Test that mincnt=2 with C shows only cells with at least 2 data points.
++        """
++        np.random.seed(42)
++        X, Y = np.random.multivariate_normal(
++            [0.0, 0.0], [[1.0, 0.1], [0.1, 1.0]], size=250
++        ).T
++        Z = np.ones_like(X)
++
++        fig, ax = plt.subplots()
++        hb_mincnt_1 = ax.hexbin(X, Y, C=Z, reduce_C_function=np.sum, mincnt=1, gridsize=10)
++        offsets_mincnt_1 = hb_mincnt_1.get_offsets()
++        plt.close(fig)
++
++        fig, ax = plt.subplots()
++        hb_mincnt_2 = ax.hexbin(X, Y, C=Z, reduce_C_function=np.sum, mincnt=2, gridsize=10)
++        offsets_mincnt_2 = hb_mincnt_2.get_offsets()
++        plt.close(fig)
++
++        # mincnt=2 should show fewer or equal hexagons than mincnt=1
++        assert len(offsets_mincnt_2) <= len(offsets_mincnt_1), (
++            f"mincnt=2 ({len(offsets_mincnt_2)}) should show fewer or equal hexagons "
++            f"than mincnt=1 ({len(offsets_mincnt_1)})"
++        )
++
++    def test_mincnt_consistency(self):
++        """
++        Test that the mincnt parameter behaves consistently with and without C.
++        
++        The key insight: for a given mincnt value, the set of displayed hexagons
++        should be the same whether C is provided or not (when C=ones).
++        """
++        np.random.seed(42)
++        X, Y = np.random.multivariate_normal(
++            [0.0, 0.0], [[1.0, 0.1], [0.1, 1.0]], size=250
++        ).T
++        Z = np.ones_like(X)
++
++        for mincnt in [1, 2, 3]:
++            # Without C
++            fig, ax = plt.subplots()
++            hb_no_C = ax.hexbin(X, Y, mincnt=mincnt, gridsize=10)
++            n_hexagons_no_C = len(hb_no_C.get_offsets())
++            plt.close(fig)
++
++            # With C
++            fig, ax = plt.subplots()
++            hb_with_C = ax.hexbin(
++                X, Y, C=Z, reduce_C_function=np.sum, mincnt=mincnt, gridsize=10
++            )
++            n_hexagons_with_C = len(hb_with_C.get_offsets())
++            plt.close(fig)
++
++            assert n_hexagons_no_C == n_hexagons_with_C, (
++                f"For mincnt={mincnt}: hexagons without C ({n_hexagons_no_C}) "
++                f"should equal hexagons with C ({n_hexagons_with_C})"
++            )

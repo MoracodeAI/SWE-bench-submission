@@ -1,0 +1,62 @@
+diff --git a/django/utils/timesince.py b/django/utils/timesince.py
+index 701c49bab9..f052116849 100644
+--- a/django/utils/timesince.py
++++ b/django/utils/timesince.py
+@@ -97,6 +97,8 @@ def timesince(d, now=None, reversed=False, time_strings=None, depth=2):
+             d.hour,
+             d.minute,
+             d.second,
++            d.microsecond,
++            d.tzinfo,
+         )
+     else:
+         pivot = d
+diff --git a/tests/utils_tests/test_timesince.py b/tests/utils_tests/test_timesince.py
+index bf05f32f5e..a61cfd4643 100644
+--- a/tests/utils_tests/test_timesince.py
++++ b/tests/utils_tests/test_timesince.py
+@@ -240,3 +240,44 @@ class TimesinceTests(TestCase):
+         msg = "depth must be greater than 0."
+         with self.assertRaisesMessage(ValueError, msg):
+             timesince(self.t, self.t, depth=0)
++
++
++from django.test import override_settings
++
++
++class TZAwareTimesinceLongIntervalTests(TestCase):
++    """Tests for timesince() with USE_TZ=True and long intervals (>1 month)."""
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_long_interval_with_tz(self):
++        """timesince() works with timezone-aware datetime and >1 month interval."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=31)
++        self.assertEqual(timesince(d), "1\xa0month")
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_long_interval_with_tz_timeuntil(self):
++        """timeuntil() works with timezone-aware datetime and >1 month interval."""
++        now = timezone.now()
++        d = now + datetime.timedelta(days=62)  # ~2 months
++        result = timeuntil(d)
++        self.assertIn("month", result)
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_multiple_months_with_tz(self):
++        """timesince() works with timezone-aware datetime and multiple months."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=93)  # ~3 months
++        result = timesince(d)
++        self.assertIn("month", result)
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_year_with_tz(self):
++        """timesince() works with timezone-aware datetime and >1 year interval."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=366)
++        self.assertEqual(timesince(d), "1\xa0year")

@@ -1,0 +1,101 @@
+diff --git a/django/utils/autoreload.py b/django/utils/autoreload.py
+index b6af5f5491..2d58c7c786 100644
+--- a/django/utils/autoreload.py
++++ b/django/utils/autoreload.py
+@@ -224,7 +224,15 @@ def get_child_arguments():
+     # see https://docs.python.org/3/reference/import.html#main-spec
+     # __spec__ may not exist, e.g. when running in a Conda env.
+     if getattr(__main__, '__spec__', None) is not None and __main__.__spec__.parent:
+-        args += ['-m', __main__.__spec__.parent]
++        spec = __main__.__spec__
++        # If the module was run with `-m pkg`, spec.name will be `pkg.__main__`
++        # and we should use spec.parent (i.e., `pkg`). For `-m pkg.mod` where
++        # `mod` is not a package, spec.name is `pkg.mod` and we use that.
++        if spec.name.endswith('.__main__'):
++            name = spec.parent
++        else:
++            name = spec.name
++        args += ['-m', name]
+         args += sys.argv[1:]
+     elif not py_script.exists():
+         # sys.argv[0] may not exist for several reasons on Windows.
+diff --git a/tests/utils_tests/test_autoreload.py b/tests/utils_tests/test_autoreload.py
+index 7b91686bf5..bbd2a54881 100644
+--- a/tests/utils_tests/test_autoreload.py
++++ b/tests/utils_tests/test_autoreload.py
+@@ -231,6 +231,75 @@ class TestChildArguments(SimpleTestCase):
+             )
+ 
+ 
++class TestChildArgumentsDottedModuleName(SimpleTestCase):
++    """
++    Tests for get_child_arguments() with dotted module names.
++    Addresses the issue where `python -m foo.bar.baz` (where baz.py is a module
++    file, not a package with __main__.py) would incorrectly produce `-m foo.bar`
++    instead of `-m foo.bar.baz`.
++    """
++
++    @mock.patch('sys.argv', ['/path/to/foo/bar/baz.py', 'runserver'])
++    @mock.patch('sys.warnoptions', [])
++    def test_run_as_non_package_module_in_subpackage(self):
++        """
++        When running `python -m foo.bar.baz` (where baz.py is a module file),
++        the full dotted module name should be used, not just the parent package.
++        """
++        module = types.ModuleType('__main__')
++        spec = types.SimpleNamespace(
++            name='foo.bar.baz',
++            parent='foo.bar',
++        )
++        module.__spec__ = spec
++        module.__file__ = '/path/to/foo/bar/baz.py'
++        with mock.patch.dict(sys.modules, {'__main__': module}):
++            self.assertEqual(
++                autoreload.get_child_arguments(),
++                [sys.executable, '-m', 'foo.bar.baz', 'runserver'],
++            )
++
++    @mock.patch('sys.argv', ['/path/to/pkg/__main__.py', 'runserver'])
++    @mock.patch('sys.warnoptions', [])
++    def test_run_as_package_with_main(self):
++        """
++        When running `python -m pkg` (where pkg has __main__.py),
++        the package name should be used.
++        """
++        module = types.ModuleType('__main__')
++        spec = types.SimpleNamespace(
++            name='pkg.__main__',
++            parent='pkg',
++        )
++        module.__spec__ = spec
++        module.__file__ = '/path/to/pkg/__main__.py'
++        with mock.patch.dict(sys.modules, {'__main__': module}):
++            self.assertEqual(
++                autoreload.get_child_arguments(),
++                [sys.executable, '-m', 'pkg', 'runserver'],
++            )
++
++    @mock.patch('sys.argv', ['/path/to/a/b/c/__main__.py', 'runserver'])
++    @mock.patch('sys.warnoptions', [])
++    def test_run_as_deeply_nested_package_with_main(self):
++        """
++        When running `python -m a.b.c` (where a/b/c has __main__.py),
++        the full package name should be used.
++        """
++        module = types.ModuleType('__main__')
++        spec = types.SimpleNamespace(
++            name='a.b.c.__main__',
++            parent='a.b.c',
++        )
++        module.__spec__ = spec
++        module.__file__ = '/path/to/a/b/c/__main__.py'
++        with mock.patch.dict(sys.modules, {'__main__': module}):
++            self.assertEqual(
++                autoreload.get_child_arguments(),
++                [sys.executable, '-m', 'a.b.c', 'runserver'],
++            )
++
++
+ class TestUtilities(SimpleTestCase):
+     def test_is_django_module(self):
+         for module, expected in (

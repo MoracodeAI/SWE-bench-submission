@@ -1,0 +1,134 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 90d90119d0..6776f62f28 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -1332,6 +1332,43 @@ class Window(Expression):
+             'window': ''.join(window_sql).strip()
+         }, params
+ 
++    def as_sqlite(self, compiler, connection, **extra_context):
++        if self.output_field.get_internal_type() == 'DecimalField':
++            # Casting to numeric must happen after the window function is
++            # computed. Compile the source expression using as_sql() to avoid
++            # wrapping the source expression in CAST() via SQLiteNumericMixin.
++            source_sql, source_params = self.source_expression.as_sql(compiler, connection)
++            window_sql, window_params = [], []
++
++            if self.partition_by is not None:
++                sql_expr, sql_params = self.partition_by.as_sql(
++                    compiler=compiler, connection=connection,
++                    template='PARTITION BY %(expressions)s',
++                )
++                window_sql.extend(sql_expr)
++                window_params.extend(sql_params)
++
++            if self.order_by is not None:
++                window_sql.append(' ORDER BY ')
++                order_sql, order_params = compiler.compile(self.order_by)
++                window_sql.extend(order_sql)
++                window_params.extend(order_params)
++
++            if self.frame:
++                frame_sql, frame_params = compiler.compile(self.frame)
++                window_sql.append(' ' + frame_sql)
++                window_params.extend(frame_params)
++
++            params = list(source_params) + window_params
++            template = self.template
++
++            sql = template % {
++                'expression': source_sql,
++                'window': ''.join(window_sql).strip()
++            }
++            return 'CAST(%s AS NUMERIC)' % sql, params
++        return self.as_sql(compiler, connection, **extra_context)
++
+     def __str__(self):
+         return '{} OVER ({}{}{})'.format(
+             str(self.source_expression),
+diff --git a/tests/expressions_window/models.py b/tests/expressions_window/models.py
+index ce6f6621e9..d9c7568d10 100644
+--- a/tests/expressions_window/models.py
++++ b/tests/expressions_window/models.py
+@@ -12,3 +12,4 @@ class Employee(models.Model):
+     hire_date = models.DateField(blank=False, null=False)
+     age = models.IntegerField(blank=False, null=False)
+     classification = models.ForeignKey('Classification', on_delete=models.CASCADE, null=True)
++    bonus = models.DecimalField(decimal_places=2, max_digits=15, null=True)
+diff --git a/tests/expressions_window/tests.py b/tests/expressions_window/tests.py
+index 30ed64f529..b181ec0a71 100644
+--- a/tests/expressions_window/tests.py
++++ b/tests/expressions_window/tests.py
+@@ -878,3 +878,72 @@ class NonQueryWindowTests(SimpleTestCase):
+         msg = "Expression 'Upper' isn't compatible with OVER clauses."
+         with self.assertRaisesMessage(ValueError, msg):
+             Window(expression=Upper('name'))
++
++
++@skipUnlessDBFeature('supports_over_clause')
++class WindowDecimalFieldTests(TestCase):
++    """
++    Tests for window functions with DecimalField, particularly for SQLite.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        from decimal import Decimal
++        Employee.objects.create(
++            name='Jones', salary=45000, department='Accounting',
++            hire_date=datetime.datetime(2005, 11, 1), age=20, bonus=Decimal('5000.00')
++        )
++        Employee.objects.create(
++            name='Williams', salary=37000, department='Accounting',
++            hire_date=datetime.datetime(2009, 6, 1), age=20, bonus=Decimal('3000.00')
++        )
++        Employee.objects.create(
++            name='Smith', salary=55000, department='Sales',
++            hire_date=datetime.datetime(2007, 6, 1), age=30, bonus=Decimal('4000.00')
++        )
++
++    def test_lag_with_decimal_field(self):
++        """
++        Lag() with a DecimalField should work on SQLite.
++        Regression test for the CAST wrapping issue.
++        """
++        from decimal import Decimal
++        qs = Employee.objects.filter(bonus__isnull=False).annotate(
++            lag_bonus=Window(
++                expression=Lag('bonus', 1),
++                partition_by=F('department'),
++                order_by=F('hire_date').asc(),
++            ),
++        ).order_by('department', 'hire_date')
++        # Execute the query to ensure it doesn't crash
++        results = list(qs)
++        # Check the result values
++        self.assertEqual(len(results), 3)
++        # First in Accounting department should have None
++        self.assertIsNone(results[0].lag_bonus)
++        # Second in Accounting should have previous bonus
++        self.assertEqual(results[1].lag_bonus, Decimal('5000.00'))
++        # First in Sales should have None
++        self.assertIsNone(results[2].lag_bonus)
++
++    def test_lead_with_decimal_field(self):
++        """
++        Lead() with a DecimalField should work on SQLite.
++        """
++        from decimal import Decimal
++        qs = Employee.objects.filter(bonus__isnull=False).annotate(
++            lead_bonus=Window(
++                expression=Lead('bonus', 1),
++                partition_by=F('department'),
++                order_by=F('hire_date').asc(),
++            ),
++        ).order_by('department', 'hire_date')
++        # Execute the query to ensure it doesn't crash
++        results = list(qs)
++        self.assertEqual(len(results), 3)
++        # First in Accounting should have next bonus
++        self.assertEqual(results[0].lead_bonus, Decimal('3000.00'))
++        # Second in Accounting should have None (no next)
++        self.assertIsNone(results[1].lead_bonus)
++        # First in Sales should have None (only one in department)
++        self.assertIsNone(results[2].lead_bonus)

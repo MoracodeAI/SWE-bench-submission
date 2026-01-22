@@ -1,0 +1,72 @@
+diff --git a/pylint/checkers/similar.py b/pylint/checkers/similar.py
+index c65b1c893..7c12c23dc 100644
+--- a/pylint/checkers/similar.py
++++ b/pylint/checkers/similar.py
+@@ -390,6 +390,8 @@ class Similar:
+ 
+     def run(self) -> None:
+         """start looking for similarities and display results on stdout"""
++        if self.min_lines == 0:
++            return
+         self._display_sims(self._compute_sims())
+ 
+     def _compute_sims(self) -> List[Tuple[int, Set[LinesChunkLimits_T]]]:
+@@ -833,6 +835,11 @@ class SimilarChecker(BaseChecker, Similar, MapReduceMixin):
+         total = sum(len(lineset) for lineset in self.linesets)
+         duplicated = 0
+         stats = self.stats
++        if self.min_lines == 0:
++            if stats is not None:
++                stats["nb_duplicated_lines"] = 0
++                stats["percent_duplicated_lines"] = 0
++            return
+         for num, couples in self._compute_sims():
+             msg = []
+             lineset = start_line = end_line = None
+diff --git a/tests/checkers/unittest_similar.py b/tests/checkers/unittest_similar.py
+index 4ddf2029a..ac17ac6c0 100644
+--- a/tests/checkers/unittest_similar.py
++++ b/tests/checkers/unittest_similar.py
+@@ -502,3 +502,42 @@ def test_get_map_data() -> None:
+         # There doesn't seem to be a faster way of doing this, yet.
+         lines = (linespec.text for linespec in lineset_obj.stripped_lines)
+         assert tuple(expected_lines) == tuple(lines)
++
++
++class TestMinSimilarityLinesZero:
++    """Tests that setting min-similarity-lines to 0 disables duplicate code checking."""
++
++    def test_min_similarity_lines_zero_disables_check_standalone(self) -> None:
++        """Test that setting min-similarity-lines to 0 disables check in standalone mode."""
++        output = StringIO()
++        with redirect_stdout(output), pytest.raises(SystemExit) as ex:
++            similar.Run(["--duplicates=0", SIMILAR1, SIMILAR2])
++        assert ex.value.code == 0
++        # When min-similarity-lines is 0, no output should be produced (except empty string)
++        assert output.getvalue() == ""
++
++    def test_min_similarity_lines_zero_disables_check_checker(self) -> None:
++        """Test that setting min-similarity-lines to 0 disables check in SimilarChecker."""
++        linter = PyLinter(reporter=Reporter())
++        checker = similar.SimilarChecker(linter)
++        linter.register_checker(checker)
++        linter.open()
++        # Explicitly call checker.open() to initialize stats
++        checker.open()
++        # Set min_lines to 0 after open() has initialized stats
++        checker.min_lines = 0
++
++        # Process files that would normally have duplicates
++        with open(SIMILAR1, encoding="utf-8") as stream:
++            checker.append_stream("similar1", stream)
++        with open(SIMILAR2, encoding="utf-8") as stream:
++            checker.append_stream("similar2", stream)
++
++        # Close should not report any messages when min_lines is 0
++        checker.close()
++
++        # Check that no duplicate-code messages were reported
++        assert len(linter.reporter.messages) == 0
++        # Check stats are correctly set to 0
++        assert checker.stats["nb_duplicated_lines"] == 0
++        assert checker.stats["percent_duplicated_lines"] == 0

@@ -1,0 +1,57 @@
+diff --git a/django/core/management/base.py b/django/core/management/base.py
+index e6cbf8c64f..5deb50ce76 100644
+--- a/django/core/management/base.py
++++ b/django/core/management/base.py
+@@ -143,6 +143,10 @@ class OutputWrapper(TextIOBase):
+     def isatty(self):
+         return hasattr(self._out, 'isatty') and self._out.isatty()
+ 
++    def flush(self):
++        if hasattr(self._out, 'flush'):
++            self._out.flush()
++
+     def write(self, msg='', style_func=None, ending=None):
+         ending = self.ending if ending is None else ending
+         if ending and not msg.endswith(ending):
+diff --git a/tests/admin_scripts/tests.py b/tests/admin_scripts/tests.py
+index 62c6f485aa..34f25811e6 100644
+--- a/tests/admin_scripts/tests.py
++++ b/tests/admin_scripts/tests.py
+@@ -1792,6 +1792,37 @@ class CommandTypes(AdminScriptTestCase):
+         )
+ 
+ 
++class OutputWrapperTests(SimpleTestCase):
++    """Tests for OutputWrapper behavior."""
++
++    def test_flush_delegates_to_wrapped_stream(self):
++        """OutputWrapper.flush() delegates to the underlying stream."""
++        from django.core.management.base import OutputWrapper
++        from unittest import mock
++
++        # Create a mock stream with a flush method
++        mock_stream = mock.Mock()
++        wrapper = OutputWrapper(mock_stream)
++
++        # Call flush on the wrapper
++        wrapper.flush()
++
++        # Verify that flush was called on the underlying stream
++        mock_stream.flush.assert_called_once()
++
++    def test_flush_with_no_flush_method(self):
++        """OutputWrapper.flush() handles streams without flush gracefully."""
++        from django.core.management.base import OutputWrapper
++
++        # Create a mock object without a flush method
++        class NoFlush:
++            pass
++
++        wrapper = OutputWrapper(NoFlush())
++        # Should not raise an exception
++        wrapper.flush()
++
++
+ class Discovery(SimpleTestCase):
+ 
+     def test_precedence(self):

@@ -1,0 +1,111 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 81f8f79c71..54f62dda15 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -1210,14 +1210,21 @@ class Exists(Subquery):
+         return clone
+ 
+     def as_sql(self, compiler, connection, template=None, **extra_context):
+-        query = self.query.exists(using=connection.alias)
+-        sql, params = super().as_sql(
+-            compiler,
+-            connection,
+-            template=template,
+-            query=query,
+-            **extra_context,
+-        )
++        try:
++            query = self.query.exists(using=connection.alias)
++            sql, params = super().as_sql(
++                compiler,
++                connection,
++                template=template,
++                query=query,
++                **extra_context,
++            )
++        except EmptyResultSet:
++            if self.negated:
++                # NOT EXISTS (empty) is always True.
++                return '', []
++            # EXISTS (empty) is always False.
++            raise
+         if self.negated:
+             sql = 'NOT {}'.format(sql)
+         return sql, params
+diff --git a/tests/expressions/tests.py b/tests/expressions/tests.py
+index 5cf9dd1ea5..5c9a518794 100644
+--- a/tests/expressions/tests.py
++++ b/tests/expressions/tests.py
+@@ -2091,3 +2091,72 @@ class OrderByTests(SimpleTestCase):
+             hash(OrderBy(F('field'), nulls_last=True)),
+             hash(OrderBy(F('field'), nulls_last=False)),
+         )
++
++
++class ExistsEmptyQuerysetTests(TestCase):
++    """
++    Tests for filtering on Exists with empty querysets.
++    Regression tests for a bug where filter on exists-subquery with empty
++    queryset removes the whole WHERE block.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.e1 = Employee.objects.create(firstname='John', lastname='Doe', salary=50)
++        cls.e2 = Employee.objects.create(firstname='Jane', lastname='Smith', salary=60)
++
++    def test_exists_with_empty_queryset_in_filter(self):
++        """
++        Filter with Exists(Model.objects.none()) should not match any rows
++        since an empty queryset always returns False for EXISTS.
++        """
++        qs = Employee.objects.filter(Exists(Employee.objects.none()))
++        self.assertSequenceEqual(qs, [])
++
++    def test_negated_exists_with_empty_queryset_in_filter(self):
++        """
++        Filter with ~Exists(Model.objects.none()) should match all rows
++        since NOT EXISTS (empty) is always True.
++        """
++        qs = Employee.objects.filter(~Exists(Employee.objects.none()))
++        self.assertCountEqual(qs, [self.e1, self.e2])
++
++    def test_filter_exists_empty_with_other_conditions(self):
++        """
++        Filter combining ~Exists(empty) with another condition should
++        preserve the other condition in the WHERE clause.
++        """
++        # This is the exact use case from the bug report:
++        # MyModel.objects.filter(~models.Exists(MyModel.objects.none()), name='test')
++        qs = Employee.objects.filter(
++            ~Exists(Employee.objects.none()),
++            firstname='John'
++        )
++        self.assertSequenceEqual(qs, [self.e1])
++
++    def test_filter_exists_empty_with_q_object(self):
++        """
++        Filter combining ~Exists(empty) with Q object should work correctly.
++        """
++        qs = Employee.objects.filter(
++            ~Exists(Employee.objects.none()) & Q(salary__gt=55)
++        )
++        self.assertSequenceEqual(qs, [self.e2])
++
++    def test_exists_empty_combined_with_or(self):
++        """
++        Exists(empty) combined with OR should not make the entire clause empty.
++        """
++        qs = Employee.objects.filter(
++            Exists(Employee.objects.none()) | Q(firstname='John')
++        )
++        self.assertSequenceEqual(qs, [self.e1])
++
++    def test_negated_exists_empty_combined_with_and(self):
++        """
++        ~Exists(empty) combined with AND should not remove other conditions.
++        """
++        qs = Employee.objects.filter(
++            ~Exists(Employee.objects.none()) & Q(firstname='Jane')
++        )
++        self.assertSequenceEqual(qs, [self.e2])

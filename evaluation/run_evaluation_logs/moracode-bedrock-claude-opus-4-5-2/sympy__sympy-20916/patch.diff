@@ -1,0 +1,129 @@
+diff --git a/sympy/printing/pretty/pretty_symbology.py b/sympy/printing/pretty/pretty_symbology.py
+index 3f7c4a2dc7..42b6aa9d75 100644
+--- a/sympy/printing/pretty/pretty_symbology.py
++++ b/sympy/printing/pretty/pretty_symbology.py
+@@ -184,6 +184,7 @@ def xstr(*args):
+ 
+ for gl in ['beta', 'gamma', 'rho', 'phi', 'chi']:
+     sub[gl] = GSUB(gl)
++    sub[greek_unicode[gl]] = GSUB(gl)
+ 
+ for d in [str(i) for i in range(10)]:
+     sub[d] = DSUB(d)
+@@ -540,10 +541,17 @@ def pretty_list(l, mapping):
+         for s in l:
+             pretty = mapping.get(s)
+             if pretty is None:
+-                try:  # match by separate characters
+-                    pretty = ''.join([mapping[c] for c in s])
+-                except (TypeError, KeyError):
+-                    return None
++                # If s is a Greek letter name, don't try character-by-character
++                # matching on the Latin spelling. Instead, try the unicode char.
++                if s in greek_unicode:
++                    pretty = mapping.get(greek_unicode[s])
++                    if pretty is None:
++                        return None
++                else:
++                    try:  # match by separate characters
++                        pretty = ''.join([mapping[c] for c in s])
++                    except (TypeError, KeyError):
++                        return None
+             result.append(pretty)
+         return result
+ 
+diff --git a/sympy/printing/pretty/tests/test_pretty_greek_subscripts.py b/sympy/printing/pretty/tests/test_pretty_greek_subscripts.py
+new file mode 100644
+index 0000000000..ec90008ce7
+--- /dev/null
++++ b/sympy/printing/pretty/tests/test_pretty_greek_subscripts.py
+@@ -0,0 +1,89 @@
++# -*- coding: utf-8 -*-
++"""
++Tests for Greek letter subscript handling in pretty printing.
++
++This test file specifically addresses the issue where Greek letter names
++used as subscripts were incorrectly being converted to subscripted Latin
++letters (e.g., 'F_alpha' → 'Fₐₗₚₕₐ' instead of 'F_α').
++"""
++
++from sympy import Symbol
++from sympy.printing.pretty import pretty as xpretty
++
++
++def upretty(expr, order=None):
++    """Unicode pretty-printing"""
++    return xpretty(expr, order=order, use_unicode=True, wrap_line=False)
++
++
++class TestGreekLetterSubscripts:
++    """Test class for Greek letter subscript handling in pretty printing."""
++
++    def test_greek_subscripts_with_unicode_support(self):
++        """Test Greek letters that have Unicode subscript characters.
++        
++        Only beta, gamma, rho, phi, and chi have dedicated Unicode subscript
++        versions, so these should render as proper subscripts.
++        """
++        # These Greek letters have Unicode subscript versions
++        assert upretty(Symbol('F_beta')) == 'Fᵦ'
++        assert upretty(Symbol('F_gamma')) == 'Fᵧ'
++        assert upretty(Symbol('F_rho')) == 'Fᵨ'
++        assert upretty(Symbol('F_phi')) == 'Fᵩ'
++        assert upretty(Symbol('F_chi')) == 'Fᵪ'
++
++    def test_greek_subscripts_without_unicode_support(self):
++        """Test Greek letters that don't have Unicode subscript characters.
++        
++        Greek letters like alpha, omega, delta, etc. don't have dedicated
++        Unicode subscript versions. These should fall back to underscore
++        notation with the Greek Unicode character (e.g., 'F_α' not 'Fₐₗₚₕₐ').
++        """
++        # These Greek letters don't have Unicode subscript versions
++        # They should use underscore notation with the Greek character
++        assert upretty(Symbol('F_alpha')) == 'F_α'
++        assert upretty(Symbol('F_delta')) == 'F_δ'
++        assert upretty(Symbol('F_epsilon')) == 'F_ε'
++        assert upretty(Symbol('F_omega')) == 'F_ω'
++        assert upretty(Symbol('F_theta')) == 'F_θ'
++        assert upretty(Symbol('F_lambda')) == 'F_λ'
++        assert upretty(Symbol('F_mu')) == 'F_μ'
++        assert upretty(Symbol('F_pi')) == 'F_π'
++        assert upretty(Symbol('F_sigma')) == 'F_σ'
++        assert upretty(Symbol('F_tau')) == 'F_τ'
++
++    def test_numeric_subscripts_on_greek_base(self):
++        """Test that numeric subscripts work correctly on Greek letter bases.
++        
++        Symbols like 'omega0' should render as 'ω₀' (Greek omega with
++        subscript zero), not 'ω0' (Greek omega with plain zero).
++        """
++        assert upretty(Symbol('alpha0')) == 'α₀'
++        assert upretty(Symbol('beta0')) == 'β₀'
++        assert upretty(Symbol('gamma0')) == 'γ₀'
++        assert upretty(Symbol('delta0')) == 'δ₀'
++        assert upretty(Symbol('omega0')) == 'ω₀'
++        assert upretty(Symbol('theta0')) == 'θ₀'
++        assert upretty(Symbol('lambda0')) == 'λ₀'
++        assert upretty(Symbol('pi0')) == 'π₀'
++
++    def test_numeric_subscripts_with_underscore(self):
++        """Test explicit underscore subscripts on Greek bases."""
++        assert upretty(Symbol('alpha_0')) == 'α₀'
++        assert upretty(Symbol('beta_0')) == 'β₀'
++        assert upretty(Symbol('omega_0')) == 'ω₀'
++
++    def test_multi_digit_subscripts_on_greek_base(self):
++        """Test multi-digit subscripts on Greek letter bases."""
++        assert upretty(Symbol('omega10')) == 'ω₁₀'
++        assert upretty(Symbol('beta12')) == 'β₁₂'
++        assert upretty(Symbol('alpha_10')) == 'α₁₀'
++
++    def test_mixed_greek_subscripts(self):
++        """Test mixed subscripts with Greek letters."""
++        # Greek letter base with multiple subscripts including Greek
++        assert upretty(Symbol('beta_ax_gamma^i')) == 'βⁱₐₓ ᵧ'
++        
++        # Latin base with Greek and numeric subscripts
++        assert upretty(Symbol('x_beta_0')) == 'xᵦ ₀'
++        assert upretty(Symbol('F_gamma_1')) == 'Fᵧ ₁'

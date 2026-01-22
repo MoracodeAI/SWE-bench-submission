@@ -1,0 +1,82 @@
+diff --git a/django/forms/formsets.py b/django/forms/formsets.py
+index 235aaf844c..fd4d53a44f 100644
+--- a/django/forms/formsets.py
++++ b/django/forms/formsets.py
+@@ -490,7 +490,9 @@ class BaseFormSet(RenderableFormMixin):
+                     required=False,
+                     widget=self.get_ordering_widget(),
+                 )
+-        if self.can_delete and (self.can_delete_extra or index < initial_form_count):
++        if self.can_delete and (
++            self.can_delete_extra or (index is not None and index < initial_form_count)
++        ):
+             form.fields[DELETION_FIELD_NAME] = BooleanField(
+                 label=_("Delete"),
+                 required=False,
+diff --git a/tests/forms_tests/tests/test_formsets.py b/tests/forms_tests/tests/test_formsets.py
+index e2c695f0dc..7dd6011dd6 100644
+--- a/tests/forms_tests/tests/test_formsets.py
++++ b/tests/forms_tests/tests/test_formsets.py
+@@ -1858,6 +1858,62 @@ class TestEmptyFormSet(SimpleTestCase):
+         self.assertTrue(formset_factory(FileForm, extra=0)().is_multipart())
+ 
+ 
++class EmptyFormCanDeleteExtraTests(SimpleTestCase):
++    """
++    Tests for the fix of a bug where accessing empty_form on a formset with
++    can_delete=True and can_delete_extra=False raised a TypeError.
++    Regression test for the issue where add_fields() failed when index is None.
++    """
++
++    def test_empty_form_with_can_delete_and_can_delete_extra_false(self):
++        """
++        Accessing empty_form on a formset with can_delete=True and
++        can_delete_extra=False should not raise a TypeError.
++        """
++        ChoiceFormSet = formset_factory(
++            Choice,
++            can_delete=True,
++            can_delete_extra=False,
++        )
++        formset = ChoiceFormSet(initial=None)
++        # This should not raise a TypeError.
++        empty_form = formset.empty_form
++        # The empty form should not have a DELETE field since can_delete_extra=False.
++        self.assertNotIn("DELETE", empty_form.fields)
++        self.assertIn("choice", empty_form.fields)
++        self.assertIn("votes", empty_form.fields)
++
++    def test_empty_form_with_can_delete_and_can_delete_extra_true(self):
++        """
++        Accessing empty_form on a formset with can_delete=True and
++        can_delete_extra=True should include the DELETE field.
++        """
++        ChoiceFormSet = formset_factory(
++            Choice,
++            can_delete=True,
++            can_delete_extra=True,
++        )
++        formset = ChoiceFormSet(initial=None)
++        empty_form = formset.empty_form
++        # The empty form should have a DELETE field since can_delete_extra=True.
++        self.assertIn("DELETE", empty_form.fields)
++        self.assertIn("choice", empty_form.fields)
++        self.assertIn("votes", empty_form.fields)
++
++    def test_empty_form_with_can_delete_default_extra(self):
++        """
++        By default can_delete_extra is True, so the DELETE field should be present.
++        """
++        ChoiceFormSet = formset_factory(
++            Choice,
++            can_delete=True,
++        )
++        formset = ChoiceFormSet()
++        empty_form = formset.empty_form
++        # By default can_delete_extra=True, so DELETE field should be present.
++        self.assertIn("DELETE", empty_form.fields)
++
++
+ class AllValidTests(SimpleTestCase):
+     def test_valid(self):
+         data = {

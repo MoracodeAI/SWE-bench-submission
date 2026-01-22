@@ -1,0 +1,61 @@
+2026-01-09 05:54:49,188 - INFO - Creating container for django__django-11951...
+2026-01-09 05:54:49,234 - INFO - Container for django__django-11951 created: 659af12766d0f79f4af3ad78fb6a9ea1c75b0813ae14449c5bf54a2f61637f63
+2026-01-09 05:54:49,346 - INFO - Container for django__django-11951 started: 659af12766d0f79f4af3ad78fb6a9ea1c75b0813ae14449c5bf54a2f61637f63
+2026-01-09 05:54:49,347 - INFO - Intermediate patch for django__django-11951 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11951/patch.diff, now applying to container...
+2026-01-09 05:54:49,530 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:45: trailing whitespace.
+        
+/tmp/patch.diff:54: trailing whitespace.
+            
+/tmp/patch.diff:57: trailing whitespace.
+        
+/tmp/patch.diff:67: trailing whitespace.
+        
+/tmp/patch.diff:75: trailing whitespace.
+        
+Checking patch django/db/models/query.py...
+Checking patch tests/bulk_create/test_batch_size_limit.py...
+Applied patch django/db/models/query.py cleanly.
+Applied patch tests/bulk_create/test_batch_size_limit.py cleanly.
+warning: squelched 5 whitespace errors
+warning: 10 lines add whitespace errors.
+
+2026-01-09 05:55:00,357 - INFO - Git diff before:
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 794e0faae7..92349cd0c5 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -1209,7 +1209,8 @@ class QuerySet:
+         if ignore_conflicts and not connections[self.db].features.supports_ignore_conflicts:
+             raise NotSupportedError('This database backend does not support ignoring conflicts.')
+         ops = connections[self.db].ops
+-        batch_size = (batch_size or max(ops.bulk_batch_size(fields, objs), 1))
++        max_batch_size = max(ops.bulk_batch_size(fields, objs), 1)
++        batch_size = min(batch_size, max_batch_size) if batch_size else max_batch_size
+         inserted_rows = []
+         bulk_return = connections[self.db].features.can_return_rows_from_bulk_insert
+         for item in [objs[i:i + batch_size] for i in range(0, len(objs), batch_size)]:
+2026-01-09 05:55:00,357 - INFO - Eval script for django__django-11951 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11951/eval.sh; copying to container...
+2026-01-09 05:55:12,597 - INFO - Test runtime: 12.20 seconds
+2026-01-09 05:55:12,597 - INFO - Test output for django__django-11951 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11951/test_output.txt
+2026-01-09 05:55:12,649 - INFO - Git diff after:
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 794e0faae7..92349cd0c5 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -1209,7 +1209,8 @@ class QuerySet:
+         if ignore_conflicts and not connections[self.db].features.supports_ignore_conflicts:
+             raise NotSupportedError('This database backend does not support ignoring conflicts.')
+         ops = connections[self.db].ops
+-        batch_size = (batch_size or max(ops.bulk_batch_size(fields, objs), 1))
++        max_batch_size = max(ops.bulk_batch_size(fields, objs), 1)
++        batch_size = min(batch_size, max_batch_size) if batch_size else max_batch_size
+         inserted_rows = []
+         bulk_return = connections[self.db].features.can_return_rows_from_bulk_insert
+         for item in [objs[i:i + batch_size] for i in range(0, len(objs), batch_size)]:
+2026-01-09 05:55:12,651 - INFO - Grading answer for django__django-11951...
+2026-01-09 05:55:12,652 - INFO - report: {'django__django-11951': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_explicit_batch_size_respects_max_batch_size (bulk_create.tests.BulkCreateTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_batch_same_vals (bulk_create.tests.BulkCreateTests)', 'test_bulk_insert_expressions (bulk_create.tests.BulkCreateTests)', 'test_bulk_insert_nullable_fields (bulk_create.tests.BulkCreateTests)', 'test_efficiency (bulk_create.tests.BulkCreateTests)', 'test_empty_model (bulk_create.tests.BulkCreateTests)', 'test_explicit_batch_size (bulk_create.tests.BulkCreateTests)', 'test_explicit_batch_size_efficiency (bulk_create.tests.BulkCreateTests)', 'test_ignore_conflicts_ignore (bulk_create.tests.BulkCreateTests)', 'test_large_batch (bulk_create.tests.BulkCreateTests)', 'test_large_batch_efficiency (bulk_create.tests.BulkCreateTests)', 'test_large_batch_mixed (bulk_create.tests.BulkCreateTests)', 'test_large_batch_mixed_efficiency (bulk_create.tests.BulkCreateTests)', 'test_large_single_field_batch (bulk_create.tests.BulkCreateTests)', 'test_long_and_short_text (bulk_create.tests.BulkCreateTests)', 'test_long_non_ascii_text (bulk_create.tests.BulkCreateTests)', 'test_multi_table_inheritance_unsupported (bulk_create.tests.BulkCreateTests)', 'test_non_auto_increment_pk (bulk_create.tests.BulkCreateTests)', 'test_non_auto_increment_pk_efficiency (bulk_create.tests.BulkCreateTests)', 'test_proxy_inheritance_supported (bulk_create.tests.BulkCreateTests)', 'test_set_state_with_pk_specified (bulk_create.tests.BulkCreateTests)', 'test_simple (bulk_create.tests.BulkCreateTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11951: resolved: True
+2026-01-09 05:55:12,654 - INFO - Attempting to stop container sweb.eval.django__django-11951.moracode-run-007...
+2026-01-09 05:55:27,825 - INFO - Attempting to remove container sweb.eval.django__django-11951.moracode-run-007...
+2026-01-09 05:55:27,853 - INFO - Container sweb.eval.django__django-11951.moracode-run-007 removed.

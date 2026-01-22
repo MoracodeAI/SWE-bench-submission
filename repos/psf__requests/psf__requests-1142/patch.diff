@@ -1,0 +1,75 @@
+diff --git a/requests/models.py b/requests/models.py
+index 99260453..0c99e5dd 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -386,7 +386,6 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         self.body = body
+ 
+     def prepare_content_length(self, body):
+-        self.headers['Content-Length'] = '0'
+         if hasattr(body, 'seek') and hasattr(body, 'tell'):
+             body.seek(0, 2)
+             self.headers['Content-Length'] = str(body.tell())
+diff --git a/test_requests.py b/test_requests.py
+index c974e980..b58067e1 100644
+--- a/test_requests.py
++++ b/test_requests.py
+@@ -280,5 +280,58 @@ class RequestsTestCase(unittest.TestCase):
+         self.assertEqual(r.links['next']['rel'], 'next')
+ 
+ 
++class ContentLengthHeaderTestCase(unittest.TestCase):
++    """Test case for Content-Length header behavior.
++
++    This test class validates the fix for the issue where requests.get was
++    ALWAYS sending Content-Length header, even for GET requests without a body.
++    Some servers (like Amazon) return 503 for GET requests with Content-Length.
++    """
++
++    def test_get_request_without_body_has_no_content_length(self):
++        """GET requests without body should NOT have Content-Length header."""
++        req = requests.Request('GET', 'http://example.com/').prepare()
++        self.assertNotIn('Content-Length', req.headers)
++
++    def test_head_request_without_body_has_no_content_length(self):
++        """HEAD requests without body should NOT have Content-Length header."""
++        req = requests.Request('HEAD', 'http://example.com/').prepare()
++        self.assertNotIn('Content-Length', req.headers)
++
++    def test_delete_request_without_body_has_no_content_length(self):
++        """DELETE requests without body should NOT have Content-Length header."""
++        req = requests.Request('DELETE', 'http://example.com/').prepare()
++        self.assertNotIn('Content-Length', req.headers)
++
++    def test_options_request_without_body_has_no_content_length(self):
++        """OPTIONS requests without body should NOT have Content-Length header."""
++        req = requests.Request('OPTIONS', 'http://example.com/').prepare()
++        self.assertNotIn('Content-Length', req.headers)
++
++    def test_post_request_with_data_has_content_length(self):
++        """POST requests with data should have Content-Length header."""
++        req = requests.Request('POST', 'http://example.com/', data={'key': 'value'}).prepare()
++        self.assertIn('Content-Length', req.headers)
++        self.assertEqual(req.headers['Content-Length'], str(len(req.body)))
++
++    def test_post_request_with_string_data_has_content_length(self):
++        """POST requests with string data should have Content-Length header."""
++        req = requests.Request('POST', 'http://example.com/', data='some data').prepare()
++        self.assertIn('Content-Length', req.headers)
++        self.assertEqual(req.headers['Content-Length'], '9')
++
++    def test_put_request_with_data_has_content_length(self):
++        """PUT requests with data should have Content-Length header."""
++        req = requests.Request('PUT', 'http://example.com/', data='test').prepare()
++        self.assertIn('Content-Length', req.headers)
++        self.assertEqual(req.headers['Content-Length'], '4')
++
++    def test_get_request_with_empty_dict_data_has_no_content_length(self):
++        """GET requests with empty dict data should NOT have Content-Length header."""
++        # Empty dict is the default value for data, so this should behave same as no data
++        req = requests.Request('GET', 'http://example.com/', data={}).prepare()
++        self.assertNotIn('Content-Length', req.headers)
++
++
+ if __name__ == '__main__':
+     unittest.main()

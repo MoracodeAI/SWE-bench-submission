@@ -1,0 +1,195 @@
+diff --git a/pylint/__init__.py b/pylint/__init__.py
+index 9f3dd74e6..317d9fb0a 100644
+--- a/pylint/__init__.py
++++ b/pylint/__init__.py
+@@ -77,6 +77,16 @@ def run_symilar(argv: Sequence[str] | None = None) -> NoReturn:
+     SimilarRun(argv or sys.argv[1:])
+ 
+ 
++def _is_cwd_first_entry() -> bool:
++    """Check if the first entry of sys.path is the current working directory, "" or ".".
++
++    This is used to determine if we should remove the first entry of sys.path.
++    """
++    if sys.path and sys.path[0] in ("", ".", os.getcwd()):
++        return True
++    return False
++
++
+ def modify_sys_path() -> None:
+     """Modify sys path for execution as Python module.
+ 
+@@ -86,7 +96,10 @@ def modify_sys_path() -> None:
+     stdlib or pylint's own modules.
+     CPython issue: https://bugs.python.org/issue33053
+ 
+-    - Remove the first entry. This will always be either "" or the working directory
++    - Remove the first entry if it is "", "." or the current working directory.
++      When running from runpy with `python -m pylint`, the first entry might be
++      something else that the user added, so we don't unconditionally remove it.
++      https://github.com/PyCQA/pylint/issues/7877
+     - Remove the working directory from the second and third entries
+       if PYTHONPATH includes a ":" at the beginning or the end.
+       https://github.com/PyCQA/pylint/issues/3636
+@@ -96,9 +109,10 @@ def modify_sys_path() -> None:
+       if pylint is installed in an editable configuration (as the last item).
+       https://github.com/PyCQA/pylint/issues/4161
+     """
+-    sys.path.pop(0)
+-    env_pythonpath = os.environ.get("PYTHONPATH", "")
+     cwd = os.getcwd()
++    if _is_cwd_first_entry():
++        sys.path.pop(0)
++    env_pythonpath = os.environ.get("PYTHONPATH", "")
+     if env_pythonpath.startswith(":") and env_pythonpath not in (f":{cwd}", ":."):
+         sys.path.pop(0)
+     elif env_pythonpath.endswith(":") and env_pythonpath not in (f"{cwd}:", ".:"):
+diff --git a/tests/test_modify_sys_path.py b/tests/test_modify_sys_path.py
+new file mode 100644
+index 000000000..714f735b1
+--- /dev/null
++++ b/tests/test_modify_sys_path.py
+@@ -0,0 +1,143 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Tests for the modify_sys_path function.
++
++This module contains tests specifically for the modify_sys_path function
++and its helper functions in pylint/__init__.py.
++"""
++
++from __future__ import annotations
++
++import sys
++from copy import copy
++from unittest.mock import patch
++
++from pylint import modify_sys_path
++from pylint.testutils.utils import _test_environ_pythonpath, _test_sys_path
++
++
++class TestModifySysPathRunpy:
++    """Test class for modify_sys_path when running from runpy.
++
++    This class tests the fix for https://github.com/PyCQA/pylint/issues/7877
++    where pylint removes the first item from sys.path unconditionally,
++    causing issues when running via runpy.run_module().
++    """
++
++    @staticmethod
++    def test_do_not_remove_first_entry_if_not_cwd() -> None:
++        """Test that modify_sys_path doesn't remove first entry if it's not cwd.
++
++        When running pylint via runpy.run_module(), the first entry of sys.path
++        might be something the user added (not "", ".", or cwd). In this case,
++        modify_sys_path should NOT remove it.
++
++        Reproducer from the issue:
++            import sys
++            import runpy
++
++            sys.path.insert(0, "something")
++            runpy.run_module('pylint', run_name="__main__", alter_sys=True)
++        """
++        cwd = "/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0"
++        default_paths = [
++            "/usr/local/lib/python39.zip",
++            "/usr/local/lib/python3.9",
++            "/usr/local/lib/python3.9/lib-dynload",
++            "/usr/local/lib/python3.9/site-packages",
++        ]
++        with _test_sys_path(), patch("os.getcwd") as mock_getcwd:
++            mock_getcwd.return_value = cwd
++
++            # Test case: first entry is "something" (not cwd, "", or ".")
++            # This should NOT be removed
++            paths = ["something", cwd, *default_paths]
++            sys.path = copy(paths)
++            with _test_environ_pythonpath():
++                modify_sys_path()
++            # The first entry "something" should be preserved
++            assert sys.path == paths
++
++    @staticmethod
++    def test_remove_first_entry_if_cwd() -> None:
++        """Test that modify_sys_path removes the first entry if it IS the cwd."""
++        cwd = "/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0"
++        default_paths = [
++            "/usr/local/lib/python39.zip",
++            "/usr/local/lib/python3.9",
++            "/usr/local/lib/python3.9/lib-dynload",
++            "/usr/local/lib/python3.9/site-packages",
++        ]
++        with _test_sys_path(), patch("os.getcwd") as mock_getcwd:
++            mock_getcwd.return_value = cwd
++
++            # Test case: first entry is cwd - should be removed
++            paths = [cwd, *default_paths]
++            sys.path = copy(paths)
++            with _test_environ_pythonpath():
++                modify_sys_path()
++            assert sys.path == paths[1:]
++
++    @staticmethod
++    def test_remove_first_entry_if_empty_string() -> None:
++        """Test that modify_sys_path removes the first entry if it is empty string."""
++        cwd = "/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0"
++        default_paths = [
++            "/usr/local/lib/python39.zip",
++            "/usr/local/lib/python3.9",
++            "/usr/local/lib/python3.9/lib-dynload",
++            "/usr/local/lib/python3.9/site-packages",
++        ]
++        with _test_sys_path(), patch("os.getcwd") as mock_getcwd:
++            mock_getcwd.return_value = cwd
++
++            # Test case: first entry is "" - should be removed
++            paths = ["", cwd, *default_paths]
++            sys.path = copy(paths)
++            with _test_environ_pythonpath():
++                modify_sys_path()
++            assert sys.path == paths[1:]
++
++    @staticmethod
++    def test_remove_first_entry_if_dot() -> None:
++        """Test that modify_sys_path removes the first entry if it is '.'."""
++        cwd = "/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0"
++        default_paths = [
++            "/usr/local/lib/python39.zip",
++            "/usr/local/lib/python3.9",
++            "/usr/local/lib/python3.9/lib-dynload",
++            "/usr/local/lib/python3.9/site-packages",
++        ]
++        with _test_sys_path(), patch("os.getcwd") as mock_getcwd:
++            mock_getcwd.return_value = cwd
++
++            # Test case: first entry is "." - should be removed
++            paths = [".", cwd, *default_paths]
++            sys.path = copy(paths)
++            with _test_environ_pythonpath():
++                modify_sys_path()
++            assert sys.path == paths[1:]
++
++    @staticmethod
++    def test_do_not_remove_first_entry_with_custom_path_and_pythonpath() -> None:
++        """Test custom path is preserved even with PYTHONPATH set."""
++        cwd = "/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0"
++        default_paths = [
++            "/usr/local/lib/python39.zip",
++            "/usr/local/lib/python3.9",
++            "/usr/local/lib/python3.9/lib-dynload",
++            "/usr/local/lib/python3.9/site-packages",
++        ]
++        with _test_sys_path(), patch("os.getcwd") as mock_getcwd:
++            mock_getcwd.return_value = cwd
++
++            # Test case: first entry is custom path with PYTHONPATH set
++            # The custom path should NOT be removed
++            paths = ["/custom/path", cwd, "/custom_pythonpath", *default_paths]
++            sys.path = copy(paths)
++            with _test_environ_pythonpath("/custom_pythonpath"):
++                modify_sys_path()
++            # First entry should be preserved since it's not "", ".", or cwd
++            assert sys.path == paths

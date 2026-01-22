@@ -1,0 +1,236 @@
+diff --git a/django/contrib/contenttypes/forms.py b/django/contrib/contenttypes/forms.py
+index 92a58d49f8..b449340ff5 100644
+--- a/django/contrib/contenttypes/forms.py
++++ b/django/contrib/contenttypes/forms.py
+@@ -57,7 +57,8 @@ def generic_inlineformset_factory(model, form=ModelForm,
+                                   max_num=None, formfield_callback=None,
+                                   validate_max=False, for_concrete_model=True,
+                                   min_num=None, validate_min=False,
+-                                  absolute_max=None, can_delete_extra=True):
++                                  absolute_max=None, can_delete_extra=True,
++                                  edit_only=False):
+     """
+     Return a ``GenericInlineFormSet`` for the given kwargs.
+ 
+@@ -77,6 +78,7 @@ def generic_inlineformset_factory(model, form=ModelForm,
+         can_order=can_order, fields=fields, exclude=exclude, max_num=max_num,
+         validate_max=validate_max, min_num=min_num, validate_min=validate_min,
+         absolute_max=absolute_max, can_delete_extra=can_delete_extra,
++        edit_only=edit_only,
+     )
+     FormSet.ct_field = ct_field
+     FormSet.ct_fk_field = fk_field
+diff --git a/django/forms/formsets.py b/django/forms/formsets.py
+index 75b0646512..6dcf335768 100644
+--- a/django/forms/formsets.py
++++ b/django/forms/formsets.py
+@@ -146,7 +146,10 @@ class BaseFormSet(RenderableFormMixin):
+             # count in the data; this is DoS protection to prevent clients
+             # from forcing the server to instantiate arbitrary numbers of
+             # forms
+-            return min(self.management_form.cleaned_data[TOTAL_FORM_COUNT], self.absolute_max)
++            total_forms = min(self.management_form.cleaned_data[TOTAL_FORM_COUNT], self.absolute_max)
++            if self.edit_only:
++                initial_forms = self.initial_form_count()
++                total_forms = min(total_forms, initial_forms)
+         else:
+             initial_forms = self.initial_form_count()
+             total_forms = max(initial_forms, self.min_num) + self.extra
+@@ -156,6 +159,8 @@ class BaseFormSet(RenderableFormMixin):
+                 total_forms = initial_forms
+             elif total_forms > self.max_num >= 0:
+                 total_forms = self.max_num
++            if self.edit_only:
++                total_forms = initial_forms
+         return total_forms
+ 
+     def initial_form_count(self):
+@@ -478,7 +483,7 @@ class BaseFormSet(RenderableFormMixin):
+ def formset_factory(form, formset=BaseFormSet, extra=1, can_order=False,
+                     can_delete=False, max_num=None, validate_max=False,
+                     min_num=None, validate_min=False, absolute_max=None,
+-                    can_delete_extra=True, renderer=None):
++                    can_delete_extra=True, renderer=None, edit_only=False):
+     """Return a FormSet for the given form class."""
+     if min_num is None:
+         min_num = DEFAULT_MIN_NUM
+@@ -505,6 +510,7 @@ def formset_factory(form, formset=BaseFormSet, extra=1, can_order=False,
+         'validate_min': validate_min,
+         'validate_max': validate_max,
+         'renderer': renderer or get_default_renderer(),
++        'edit_only': edit_only,
+     }
+     return type(form.__name__ + 'FormSet', (formset,), attrs)
+ 
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 7effb202e3..0d4bd3bae1 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -813,6 +813,8 @@ class BaseModelFormSet(BaseFormSet):
+ 
+     def save_new_objects(self, commit=True):
+         self.new_objects = []
++        if self.edit_only:
++            return self.new_objects
+         for form in self.extra_forms:
+             if not form.has_changed():
+                 continue
+@@ -875,7 +877,8 @@ def modelformset_factory(model, form=ModelForm, formfield_callback=None,
+                          widgets=None, validate_max=False, localized_fields=None,
+                          labels=None, help_texts=None, error_messages=None,
+                          min_num=None, validate_min=False, field_classes=None,
+-                         absolute_max=None, can_delete_extra=True, renderer=None):
++                         absolute_max=None, can_delete_extra=True, renderer=None,
++                         edit_only=False):
+     """Return a FormSet class for the given Django model class."""
+     meta = getattr(form, 'Meta', None)
+     if (getattr(meta, 'fields', fields) is None and
+@@ -894,7 +897,7 @@ def modelformset_factory(model, form=ModelForm, formfield_callback=None,
+                               can_order=can_order, can_delete=can_delete,
+                               validate_min=validate_min, validate_max=validate_max,
+                               absolute_max=absolute_max, can_delete_extra=can_delete_extra,
+-                              renderer=renderer)
++                              renderer=renderer, edit_only=edit_only)
+     FormSet.model = model
+     return FormSet
+ 
+@@ -1076,7 +1079,8 @@ def inlineformset_factory(parent_model, model, form=ModelForm,
+                           widgets=None, validate_max=False, localized_fields=None,
+                           labels=None, help_texts=None, error_messages=None,
+                           min_num=None, validate_min=False, field_classes=None,
+-                          absolute_max=None, can_delete_extra=True, renderer=None):
++                          absolute_max=None, can_delete_extra=True, renderer=None,
++                          edit_only=False):
+     """
+     Return an ``InlineFormSet`` for the given kwargs.
+ 
+@@ -1109,6 +1113,7 @@ def inlineformset_factory(parent_model, model, form=ModelForm,
+         'absolute_max': absolute_max,
+         'can_delete_extra': can_delete_extra,
+         'renderer': renderer,
++        'edit_only': edit_only,
+     }
+     FormSet = modelformset_factory(model, **kwargs)
+     FormSet.fk = fk
+diff --git a/tests/model_formsets/tests.py b/tests/model_formsets/tests.py
+index bb1a8a8a5e..023ac3aa0a 100644
+--- a/tests/model_formsets/tests.py
++++ b/tests/model_formsets/tests.py
+@@ -2021,3 +2021,117 @@ class TestModelFormsetOverridesTroughFormMeta(TestCase):
+         BookFormSet = modelformset_factory(Author, fields='__all__', renderer=renderer)
+         formset = BookFormSet()
+         self.assertEqual(formset.renderer, renderer)
++
++
++class EditOnlyTests(TestCase):
++    """Tests for the edit_only parameter to prevent new object creation."""
++
++    def test_modelformset_edit_only_prevents_new_object_creation(self):
++        """Test that edit_only=True prevents creation of new objects."""
++        author = Author.objects.create(name='Charles Baudelaire')
++        AuthorFormSet = modelformset_factory(
++            Author,
++            fields='__all__',
++            edit_only=True,
++            extra=2,
++        )
++        # Unbound formset should only show existing objects (no extra forms)
++        formset = AuthorFormSet(queryset=Author.objects.all())
++        self.assertEqual(len(formset.forms), 1)
++        self.assertEqual(len(formset.extra_forms), 0)
++
++    def test_modelformset_edit_only_with_post_data(self):
++        """Test that edit_only prevents saving new objects even with POST data."""
++        author = Author.objects.create(name='Charles Baudelaire')
++        AuthorFormSet = modelformset_factory(
++            Author,
++            fields='__all__',
++            edit_only=True,
++            extra=2,
++        )
++        # Try to submit data for both existing and new objects
++        data = {
++            'form-TOTAL_FORMS': '2',
++            'form-INITIAL_FORMS': '1',
++            'form-MAX_NUM_FORMS': '',
++            'form-0-id': str(author.id),
++            'form-0-name': 'Charles Baudelaire Updated',
++            'form-1-id': '',
++            'form-1-name': 'New Author',
++        }
++        formset = AuthorFormSet(data=data, queryset=Author.objects.all())
++        self.assertTrue(formset.is_valid())
++        formset.save()
++        # Only the existing author should be updated, no new author created
++        self.assertEqual(Author.objects.count(), 1)
++        author.refresh_from_db()
++        self.assertEqual(author.name, 'Charles Baudelaire Updated')
++
++    def test_modelformset_edit_only_empty_queryset(self):
++        """Test that edit_only with empty queryset shows no forms."""
++        AuthorFormSet = modelformset_factory(
++            Author,
++            fields='__all__',
++            edit_only=True,
++            extra=3,
++        )
++        formset = AuthorFormSet(queryset=Author.objects.none())
++        self.assertEqual(len(formset.forms), 0)
++
++    def test_inlineformset_edit_only_prevents_new_object_creation(self):
++        """Test that edit_only=True prevents creation of new inline objects."""
++        author = Author.objects.create(name='Charles Baudelaire')
++        book = Book.objects.create(author=author, title='Les Fleurs du Mal')
++        BookFormSet = inlineformset_factory(
++            Author,
++            Book,
++            fields='__all__',
++            edit_only=True,
++            extra=2,
++        )
++        # Unbound formset should only show existing objects (no extra forms)
++        formset = BookFormSet(instance=author)
++        self.assertEqual(len(formset.forms), 1)
++        self.assertEqual(len(formset.extra_forms), 0)
++
++    def test_inlineformset_edit_only_with_post_data(self):
++        """Test that edit_only prevents saving new inline objects."""
++        author = Author.objects.create(name='Charles Baudelaire')
++        book = Book.objects.create(author=author, title='Les Fleurs du Mal')
++        BookFormSet = inlineformset_factory(
++            Author,
++            Book,
++            fields='__all__',
++            edit_only=True,
++            extra=2,
++        )
++        # Try to submit data for both existing and new objects
++        data = {
++            'book_set-TOTAL_FORMS': '2',
++            'book_set-INITIAL_FORMS': '1',
++            'book_set-MAX_NUM_FORMS': '',
++            'book_set-0-id': str(book.id),
++            'book_set-0-title': 'Les Fleurs du Mal Updated',
++            'book_set-1-id': '',
++            'book_set-1-title': 'New Book',
++        }
++        formset = BookFormSet(data=data, instance=author)
++        self.assertTrue(formset.is_valid())
++        formset.save()
++        # Only the existing book should be updated, no new book created
++        self.assertEqual(Book.objects.count(), 1)
++        book.refresh_from_db()
++        self.assertEqual(book.title, 'Les Fleurs du Mal Updated')
++
++    def test_modelformset_edit_only_false_allows_creation(self):
++        """Test that edit_only=False (default) allows creation of new objects."""
++        AuthorFormSet = modelformset_factory(
++            Author,
++            fields='__all__',
++            edit_only=False,
++            extra=2,
++        )
++        # Unbound formset should show extra forms
++        formset = AuthorFormSet(queryset=Author.objects.none())
++        self.assertEqual(len(formset.forms), 2)
++        self.assertEqual(len(formset.extra_forms), 2)

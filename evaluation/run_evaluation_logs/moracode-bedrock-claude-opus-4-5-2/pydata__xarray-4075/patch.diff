@@ -1,0 +1,116 @@
+diff --git a/xarray/core/weighted.py b/xarray/core/weighted.py
+index 996d2e4c..e552c6aa 100644
+--- a/xarray/core/weighted.py
++++ b/xarray/core/weighted.py
+@@ -107,6 +107,10 @@ class Weighted:
+             )
+ 
+         self.obj = obj
++        # Convert boolean weights to float to avoid issues with dot product
++        # returning boolean when both inputs are boolean
++        if weights.dtype == bool:
++            weights = weights.astype(float)
+         self.weights = weights
+ 
+     @staticmethod
+diff --git a/xarray/tests/test_weighted.py b/xarray/tests/test_weighted.py
+index 24531215..5fd51a4f 100644
+--- a/xarray/tests/test_weighted.py
++++ b/xarray/tests/test_weighted.py
+@@ -309,3 +309,96 @@ def test_weighted_operations_keep_attr_da_in_ds(operation):
+     result = getattr(data.weighted(weights), operation)(keep_attrs=True)
+ 
+     assert data.a.attrs == result.a.attrs
++
++
++class TestWeightedBooleanWeights:
++    """Test class for boolean weights bug fix.
++
++    Tests that boolean weights work correctly for weighted operations.
++    The issue was that dot product of two boolean arrays returned boolean
++    instead of a numeric sum, causing incorrect weighted mean results.
++    """
++
++    @pytest.mark.parametrize("as_dataset", (True, False))
++    def test_weighted_mean_bool_weights(self, as_dataset):
++        # Regression test for issue with boolean weights
++        # https://github.com/pydata/xarray/issues/XXXX
++        data = DataArray([1.0, 1.0, 1.0])
++        weights = DataArray(np.array([True, True, False], dtype=bool))
++
++        if as_dataset:
++            data = data.to_dataset(name="data")
++
++        result = data.weighted(weights).mean()
++
++        if as_dataset:
++            expected = xr.Dataset({"data": DataArray(1.0)})
++        else:
++            expected = DataArray(1.0)
++
++        assert_equal(expected, result)
++
++    @pytest.mark.parametrize("as_dataset", (True, False))
++    def test_weighted_sum_bool_weights(self, as_dataset):
++        # Test weighted sum with boolean weights
++        data = DataArray([1.0, 2.0, 3.0])
++        weights = DataArray(np.array([True, True, False], dtype=bool))
++
++        if as_dataset:
++            data = data.to_dataset(name="data")
++
++        result = data.weighted(weights).sum()
++
++        if as_dataset:
++            expected = xr.Dataset({"data": DataArray(3.0)})
++        else:
++            expected = DataArray(3.0)
++
++        assert_equal(expected, result)
++
++    @pytest.mark.parametrize("as_dataset", (True, False))
++    def test_weighted_sum_of_weights_bool(self, as_dataset):
++        # Test sum_of_weights with boolean weights
++        data = DataArray([1.0, 1.0, 1.0])
++        weights = DataArray(np.array([True, True, False], dtype=bool))
++
++        if as_dataset:
++            data = data.to_dataset(name="data")
++
++        result = data.weighted(weights).sum_of_weights()
++
++        if as_dataset:
++            expected = xr.Dataset({"data": DataArray(2.0)})
++        else:
++            expected = DataArray(2.0)
++
++        assert_equal(expected, result)
++
++    @pytest.mark.parametrize("as_dataset", (True, False))
++    def test_weighted_mean_bool_weights_with_nan(self, as_dataset):
++        # Test with NaN values in data
++        data = DataArray([1.0, np.nan, 3.0])
++        weights = DataArray(np.array([True, True, True], dtype=bool))
++
++        if as_dataset:
++            data = data.to_dataset(name="data")
++
++        result = data.weighted(weights).mean(skipna=True)
++
++        if as_dataset:
++            expected = xr.Dataset({"data": DataArray(2.0)})
++        else:
++            expected = DataArray(2.0)
++
++        assert_equal(expected, result)
++
++    def test_weighted_bool_weights_dtype_conversion(self):
++        # Verify that boolean weights are converted to float internally
++        data = DataArray([1.0, 2.0, 3.0])
++        weights = DataArray(np.array([True, True, False], dtype=bool))
++
++        weighted_obj = data.weighted(weights)
++
++        # Check that weights have been converted to float
++        assert weighted_obj.weights.dtype == float
++        assert_equal(weighted_obj.weights, DataArray([1.0, 1.0, 0.0]))

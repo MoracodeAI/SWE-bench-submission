@@ -1,0 +1,21 @@
+Please solve this issue:
+
+Add DISTINCT support for Avg and Sum aggregates.
+Description
+	
+As an extension of #28658, aggregates should be supported for other general aggregates such as Avg and Sum. Before 2.2, these aggregations just ignored the parameter, but now throw an exception.
+This change would just involve setting these classes as allowing DISTINCT, and could also be applied to Min and Max (although pointless).
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

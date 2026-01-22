@@ -1,0 +1,17 @@
+{"ts": "2026-01-07T22:27:40.373598+00:00", "approval_id": "6817c4de-9301-4fc8-a4be-e6a39aea6878", "type": 1, "title": "Modify rst.py", "description": "+6 -3 lines"}
+{"ts": "2026-01-07T22:28:03.541645+00:00", "approval_id": "1ee6dbbe-3d0f-4a19-b517-514e7a2966ea", "type": 0, "title": "Overwrite rst.py", "description": "Overwrite: 4 lines"}
+{"ts": "2026-01-07T22:28:30.495294+00:00", "approval_id": "9f4ad4b8-3c81-49a7-953c-836cd3216a86", "type": 1, "title": "Modify test_rst.py", "description": "+60 -0 lines"}
+{"ts": "2026-01-07T22:29:06.379149+00:00", "approval_id": "c68aaff2-dc64-4970-910d-6bcde9d0e50e", "type": 0, "title": "Overwrite test_rst.py", "description": "Overwrite: 0 lines"}
+{"ts": "2026-01-07T22:29:17.324658+00:00", "approval_id": "213137ef-520f-4568-b01e-6193e1017fc2", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:29:25.130068+00:00", "approval_id": "1e5aa3b3-7696-4413-9ac9-11284bbf702e", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:29:30.291693+00:00", "approval_id": "be7f4cca-1e7d-48da-b82a-2ca531ee45e5", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:29:41.054329+00:00", "approval_id": "dd4255a5-078e-42b8-a996-cab98bffdee7", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:29:58.779185+00:00", "approval_id": "03ee8d74-9c66-4899-a19d-3fa196fd20d2", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:30:20.268756+00:00", "approval_id": "f4cd1118-8cb4-45d9-9710-d98051d80dd3", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:30:32.137781+00:00", "approval_id": "31f54d63-b9c4-4971-8bd7-9dca9f76c690", "type": 2, "title": "Execute: pip install astropy -q && cd /home/ubuntu/swe/repo...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:30:42.950476+00:00", "approval_id": "714f1631-faf3-4bb6-ba2f-3531bb573922", "type": 2, "title": "Execute: cd /tmp && python -c \"\nimport sys\n# Load installed...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:30:51.900086+00:00", "approval_id": "b327f9f2-5154-4be7-9852-da3f106cf00f", "type": 2, "title": "Execute: pip uninstall astropy -y -q 2>/dev/null; pip insta...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:31:02.698235+00:00", "approval_id": "aea9851a-c35d-498a-967f-e96608608b71", "type": 2, "title": "Execute: cd /tmp && PYTHONPATH=/tmp/astropy_pkg python -c \"...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:31:09.954727+00:00", "approval_id": "0dca2960-1db0-4223-8502-a15feea2095b", "type": 2, "title": "Execute: grep -r \"version\" /home/ubuntu/swe/repos/astropy__...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:31:16.135524+00:00", "approval_id": "687a732e-5d17-461e-97b1-ccfd763b1e6e", "type": 2, "title": "Execute: cd /tmp && PYTHONPATH=/tmp/astropy_pkg python -c \"...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:31:23.077464+00:00", "approval_id": "3bbd0a1c-ce74-43a7-a454-476602630dd6", "type": 2, "title": "Execute: diff /tmp/astropy_pkg/astropy/io/ascii/rst.py /hom...", "description": "Risk level: low"}

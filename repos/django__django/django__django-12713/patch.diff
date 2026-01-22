@@ -1,0 +1,112 @@
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 69a5fbf389..db7df891e3 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -249,16 +249,17 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
+             return None
+         db = kwargs.get('using')
+ 
+-        autocomplete_fields = self.get_autocomplete_fields(request)
+-        if db_field.name in autocomplete_fields:
+-            kwargs['widget'] = AutocompleteSelectMultiple(db_field.remote_field, self.admin_site, using=db)
+-        elif db_field.name in self.raw_id_fields:
+-            kwargs['widget'] = widgets.ManyToManyRawIdWidget(db_field.remote_field, self.admin_site, using=db)
+-        elif db_field.name in [*self.filter_vertical, *self.filter_horizontal]:
+-            kwargs['widget'] = widgets.FilteredSelectMultiple(
+-                db_field.verbose_name,
+-                db_field.name in self.filter_vertical
+-            )
++        if 'widget' not in kwargs:
++            autocomplete_fields = self.get_autocomplete_fields(request)
++            if db_field.name in autocomplete_fields:
++                kwargs['widget'] = AutocompleteSelectMultiple(db_field.remote_field, self.admin_site, using=db)
++            elif db_field.name in self.raw_id_fields:
++                kwargs['widget'] = widgets.ManyToManyRawIdWidget(db_field.remote_field, self.admin_site, using=db)
++            elif db_field.name in [*self.filter_vertical, *self.filter_horizontal]:
++                kwargs['widget'] = widgets.FilteredSelectMultiple(
++                    db_field.verbose_name,
++                    db_field.name in self.filter_vertical
++                )
+ 
+         if 'queryset' not in kwargs:
+             queryset = self.get_field_queryset(db, db_field, request)
+diff --git a/tests/admin_widgets/tests.py b/tests/admin_widgets/tests.py
+index 719d0d8095..454401822f 100644
+--- a/tests/admin_widgets/tests.py
++++ b/tests/admin_widgets/tests.py
+@@ -1395,3 +1395,75 @@ class RelatedFieldWidgetSeleniumTests(AdminWidgetSeleniumTestCase):
+         profiles = Profile.objects.all()
+         self.assertEqual(len(profiles), 1)
+         self.assertEqual(profiles[0].user.username, username_value)
++
++
++class AdminFormfieldForManyToManyWidgetOverrideTests(SimpleTestCase):
++    """
++    Tests that the widget can be overridden in formfield_for_manytomany().
++    """
++
++    def test_widget_override_in_formfield_for_manytomany(self):
++        """
++        A custom widget can be passed to formfield_for_manytomany().
++        """
++        class CustomCheckboxSelectMultiple(forms.CheckboxSelectMultiple):
++            pass
++
++        class BandAdmin(admin.ModelAdmin):
++            def formfield_for_manytomany(self, db_field, request, **kwargs):
++                if db_field.name == 'members':
++                    kwargs['widget'] = CustomCheckboxSelectMultiple
++                return super().formfield_for_manytomany(db_field, request, **kwargs)
++
++        ma = BandAdmin(Band, admin.site)
++        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
++        self.assertIsInstance(field.widget, CustomCheckboxSelectMultiple)
++
++    def test_widget_not_overridden_when_not_provided(self):
++        """
++        When no widget is passed, the default widget is used.
++        """
++        class BandAdmin(admin.ModelAdmin):
++            raw_id_fields = ['members']
++
++        ma = BandAdmin(Band, admin.site)
++        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
++        self.assertIsInstance(field.widget, widgets.ManyToManyRawIdWidget)
++
++    def test_widget_override_with_raw_id_fields(self):
++        """
++        A custom widget takes precedence over raw_id_fields widget.
++        """
++        class CustomSelectMultiple(forms.SelectMultiple):
++            pass
++
++        class BandAdmin(admin.ModelAdmin):
++            raw_id_fields = ['members']
++
++            def formfield_for_manytomany(self, db_field, request, **kwargs):
++                if db_field.name == 'members':
++                    kwargs['widget'] = CustomSelectMultiple
++                return super().formfield_for_manytomany(db_field, request, **kwargs)
++
++        ma = BandAdmin(Band, admin.site)
++        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
++        self.assertIsInstance(field.widget, CustomSelectMultiple)
++
++    def test_widget_override_with_filter_vertical(self):
++        """
++        A custom widget takes precedence over filter_vertical widget.
++        """
++        class CustomSelectMultiple(forms.SelectMultiple):
++            pass
++
++        class BandAdmin(admin.ModelAdmin):
++            filter_vertical = ['members']
++
++            def formfield_for_manytomany(self, db_field, request, **kwargs):
++                if db_field.name == 'members':
++                    kwargs['widget'] = CustomSelectMultiple
++                return super().formfield_for_manytomany(db_field, request, **kwargs)
++
++        ma = BandAdmin(Band, admin.site)
++        field = ma.formfield_for_manytomany(Band._meta.get_field('members'), request=None)
++        self.assertIsInstance(field.widget, CustomSelectMultiple)

@@ -1,0 +1,204 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index f8e4be999..9b930c57e 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1036,12 +1036,16 @@ class DocstringSignatureMixin:
+     Mixin for FunctionDocumenter and MethodDocumenter to provide the
+     feature of reading the signature from the docstring.
+     """
++    _new_docstrings = None  # type: List[List[str]]
++    _signatures = None  # type: List[str]
+ 
+     def _find_signature(self, encoding: str = None) -> Tuple[str, str]:
+         if encoding is not None:
+             warnings.warn("The 'encoding' argument to autodoc.%s._find_signature() is "
+                           "deprecated." % self.__class__.__name__,
+                           RemovedInSphinx40Warning, stacklevel=2)
++
++        # get the docstrings
+         docstrings = self.get_doc()
+         self._new_docstrings = docstrings[:]
+         result = None
+@@ -1049,26 +1053,39 @@ class DocstringSignatureMixin:
+             # no lines in docstring, no match
+             if not doclines:
+                 continue
+-            # match first line of docstring against signature RE
+-            match = py_ext_sig_re.match(doclines[0])
+-            if not match:
+-                continue
+-            exmod, path, base, args, retann = match.groups()
+-            # the base name must match ours
++
++            # determine valid names for the signature
+             valid_names = [self.objpath[-1]]  # type: ignore
+             if isinstance(self, ClassDocumenter):
+                 valid_names.append('__init__')
+                 if hasattr(self.object, '__mro__'):
+                     valid_names.extend(cls.__name__ for cls in self.object.__mro__)
+-            if base not in valid_names:
+-                continue
+-            # re-prepare docstring to ignore more leading indentation
+-            tab_width = self.directive.state.document.settings.tab_width  # type: ignore
+-            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[1:]),
+-                                                        tabsize=tab_width)
+-            result = args, retann
+-            # don't look any further
+-            break
++
++            # check for multiple signatures (overloaded methods)
++            # match consecutive lines at the start of the docstring
++            new_doclines = doclines[:]
++            overloads = []  # type: List[Tuple[str, str]]
++            while new_doclines:
++                match = py_ext_sig_re.match(new_doclines[0])
++                if not match:
++                    break
++                exmod, path, base, args, retann = match.groups()
++                # the base name must match ours
++                if base not in valid_names:
++                    break
++                overloads.append((args, retann))
++                new_doclines = new_doclines[1:]
++
++            if overloads:
++                # re-prepare docstring to ignore more leading indentation
++                tab_width = self.directive.state.document.settings.tab_width  # type: ignore
++                self._new_docstrings[i] = prepare_docstring('\n'.join(new_doclines),
++                                                            tabsize=tab_width)
++                result = overloads[0]
++                # store remaining overload signatures for format_signature()
++                self._signatures = overloads[1:]
++                break
++
+         return result
+ 
+     def get_doc(self, encoding: str = None, ignore: int = None) -> List[List[str]]:
+@@ -1088,7 +1105,18 @@ class DocstringSignatureMixin:
+             result = self._find_signature()
+             if result is not None:
+                 self.args, self.retann = result
+-        return super().format_signature(**kwargs)  # type: ignore
++        sig = super().format_signature(**kwargs)  # type: ignore
++
++        # append overloaded signatures (if any)
++        if self._signatures:
++            sigs = [sig]
++            for args, retann in self._signatures:
++                sigs.append("(%s)" % args if args else "()")
++                if retann:
++                    sigs[-1] += " -> " + retann
++            return "\n".join(sigs)
++        else:
++            return sig
+ 
+ 
+ class DocstringStripSignatureMixin(DocstringSignatureMixin):
+diff --git a/tests/roots/test-ext-autodoc/target/docstring_signature_overloaded.py b/tests/roots/test-ext-autodoc/target/docstring_signature_overloaded.py
+new file mode 100644
+index 000000000..7d2dc8537
+--- /dev/null
++++ b/tests/roots/test-ext-autodoc/target/docstring_signature_overloaded.py
+@@ -0,0 +1,28 @@
++# Test classes with multiple overloaded signatures in docstrings
++# This tests the autodoc_docstring_signature feature with SWIG-style overloaded methods
++
++
++class A:
++    """A(foo, bar)
++    A(foo, bar, baz)
++    A(foo, bar, baz, qux)
++    """
++
++
++class B:
++    def __init__(self):
++        """B(foo, bar)
++        B(foo, bar, baz)
++        """
++
++
++class C:
++    """C(foo, bar)
++    C(foo, bar, baz)
++    Some class description.
++    """
++    def __init__(self):
++        """C(x, y)
++        C(x, y, z)
++        Some init description.
++        """
+diff --git a/tests/test_ext_autodoc_docstring_signature.py b/tests/test_ext_autodoc_docstring_signature.py
+new file mode 100644
+index 000000000..bf1616087
+--- /dev/null
++++ b/tests/test_ext_autodoc_docstring_signature.py
+@@ -0,0 +1,68 @@
++"""
++    test_ext_autodoc_docstring_signature
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Test autodoc_docstring_signature with overloaded method signatures.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from test_ext_autodoc import do_autodoc
++
++
++class TestAutodocDocstringSignatureOverloaded:
++    """Test suite for autodoc_docstring_signature with multiple overloaded signatures."""
++
++    @pytest.mark.sphinx('html', testroot='ext-autodoc')
++    def test_overloaded_class_signatures(self, app):
++        """Test that multiple signatures in class docstring are recognized."""
++        app.config.autoclass_content = 'class'
++        options = {"members": None, "undoc-members": None}
++        actual = do_autodoc(app, 'module', 'target.docstring_signature_overloaded', options)
++
++        # Class A has three signatures in the class docstring
++        assert '.. py:class:: A(foo, bar)' in actual
++        assert '              A(foo, bar, baz)' in actual
++        assert '              A(foo, bar, baz, qux)' in actual
++
++    @pytest.mark.sphinx('html', testroot='ext-autodoc')
++    def test_overloaded_init_signatures(self, app):
++        """Test that multiple signatures in __init__ docstring are recognized when autoclass_content='init'."""
++        app.config.autoclass_content = 'init'
++        options = {"members": None, "undoc-members": None}
++        actual = do_autodoc(app, 'module', 'target.docstring_signature_overloaded', options)
++
++        # Class B uses __init__ docstring for signature when autoclass_content='init'
++        # The __init__ has two overloaded signatures
++        assert '.. py:class:: B(foo, bar)' in actual
++        assert '              B(foo, bar, baz)' in actual
++
++    @pytest.mark.sphinx('html', testroot='ext-autodoc')
++    def test_overloaded_class_signatures_with_both_content(self, app):
++        """Test that multiple signatures in class docstring are recognized when autoclass_content='both'."""
++        app.config.autoclass_content = 'both'
++        options = {"members": None, "undoc-members": None}
++        actual = do_autodoc(app, 'module', 'target.docstring_signature_overloaded', options)
++
++        # Class C has two signatures in the class docstring
++        # When autoclass_content='both', class docstring is used for signature
++        assert '.. py:class:: C(foo, bar)' in actual
++        assert '              C(foo, bar, baz)' in actual
++        # And the docstring content should be preserved
++        actual_text = '\n'.join(actual)
++        assert 'Some class description.' in actual_text
++
++    @pytest.mark.sphinx('html', testroot='ext-autodoc')
++    def test_docstring_preserved_after_signatures(self, app):
++        """Test that docstring content after signatures is preserved."""
++        app.config.autoclass_content = 'both'
++        actual = do_autodoc(app, 'class', 'target.docstring_signature_overloaded.C', {"members": None})
++        actual_text = '\n'.join(actual)
++
++        # The class docstring has content after the signatures
++        assert 'Some class description.' in actual_text
++        # The __init__ docstring should also be included with 'both'
++        assert 'Some init description.' in actual_text

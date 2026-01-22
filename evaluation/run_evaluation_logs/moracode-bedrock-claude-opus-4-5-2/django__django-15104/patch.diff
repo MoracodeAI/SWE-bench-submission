@@ -1,0 +1,56 @@
+diff --git a/django/db/migrations/autodetector.py b/django/db/migrations/autodetector.py
+index 97977d72ef..bf9c2acd26 100644
+--- a/django/db/migrations/autodetector.py
++++ b/django/db/migrations/autodetector.py
+@@ -96,7 +96,7 @@ class MigrationAutodetector:
+         for name, field in sorted(fields.items()):
+             deconstruction = self.deep_deconstruct(field)
+             if field.remote_field and field.remote_field.model:
+-                del deconstruction[2]['to']
++                deconstruction[2].pop('to', None)
+             fields_def.append(deconstruction)
+         return fields_def
+ 
+diff --git a/tests/migrations/test_autodetector.py b/tests/migrations/test_autodetector.py
+index 3b46601145..37b79b38b2 100644
+--- a/tests/migrations/test_autodetector.py
++++ b/tests/migrations/test_autodetector.py
+@@ -2948,3 +2948,38 @@ class MigrationSuggestNameTests(SimpleTestCase):
+         migration = migrations.Migration('0001_initial', 'test_app')
+         suggest_name = migration.suggest_name()
+         self.assertIs(suggest_name.startswith('auto_'), True)
++
++
++class AutodetectorForeignKeyWithHardcodedTargetTests(TestCase):
++    """
++    Tests for ForeignKey fields with hardcoded 'to' argument that is removed
++    from deconstruct() kwargs.
++    """
++
++    def test_hardcoded_fk_to_in_deconstruct(self):
++        """
++        Regression test for KeyError when a custom ForeignKey field hardcodes
++        the 'to' argument and removes it from deconstructed kwargs.
++        """
++        class CustomFKField(models.ForeignKey):
++            """FK that hardcodes its target and removes 'to' from deconstruct."""
++            def __init__(self, *args, **kwargs):
++                kwargs['to'] = 'testapp.HardcodedModel'
++                super().__init__(*args, **kwargs)
++
++            def deconstruct(self):
++                name, path, args, kwargs = super().deconstruct()
++                del kwargs["to"]
++                return name, path, args, kwargs
++
++        before = ProjectState()
++        before.add_model(ModelState('testapp', 'HardcodedModel', []))
++        after = ProjectState()
++        after.add_model(ModelState('testapp', 'HardcodedModel', []))
++        after.add_model(ModelState('testapp', 'TestModel', [
++            ('id', models.AutoField(primary_key=True)),
++            ('custom', CustomFKField(on_delete=models.CASCADE)),
++        ]))
++        # This should not raise KeyError.
++        changes = MigrationAutodetector(before, after)._detect_changes()
++        self.assertEqual(len(changes['testapp']), 1)

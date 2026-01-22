@@ -1,0 +1,85 @@
+2026-01-09 06:29:19,043 - INFO - Creating container for sphinx-doc__sphinx-8721...
+2026-01-09 06:29:19,093 - INFO - Container for sphinx-doc__sphinx-8721 created: e491e9fd9b0d5d35dec660726e23d7842e5587049f7521156be71c6f58f0119b
+2026-01-09 06:29:19,209 - INFO - Container for sphinx-doc__sphinx-8721 started: e491e9fd9b0d5d35dec660726e23d7842e5587049f7521156be71c6f58f0119b
+2026-01-09 06:29:19,209 - INFO - Intermediate patch for sphinx-doc__sphinx-8721 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8721/patch.diff, now applying to container...
+2026-01-09 06:29:19,305 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:29: trailing whitespace.
+    
+Checking patch sphinx/ext/viewcode.py...
+Checking patch tests/test_ext_viewcode.py...
+Applied patch sphinx/ext/viewcode.py cleanly.
+Applied patch tests/test_ext_viewcode.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 06:29:20,472 - INFO - Git diff before:
+diff --git a/sphinx/ext/viewcode.py b/sphinx/ext/viewcode.py
+index a7d52a91c..060604e25 100644
+--- a/sphinx/ext/viewcode.py
++++ b/sphinx/ext/viewcode.py
+@@ -182,6 +182,8 @@ def collect_pages(app: Sphinx) -> Generator[Tuple[str, Dict[str, Any], str], Non
+     env = app.builder.env
+     if not hasattr(env, '_viewcode_modules'):
+         return
++    if app.builder.name.startswith("epub") and not env.config.viewcode_enable_epub:
++        return
+     highlighter = app.builder.highlighter  # type: ignore
+     urito = app.builder.get_relative_uri
+ 
+diff --git a/tests/test_ext_viewcode.py b/tests/test_ext_viewcode.py
+index 79864095b..fda0b77fb 100644
+--- a/tests/test_ext_viewcode.py
++++ b/tests/test_ext_viewcode.py
+@@ -102,3 +102,30 @@ def test_local_source_files(app, status, warning):
+ 
+     assert result.count('href="_modules/not_a_package/submodule.html#not_a_package.submodule.Class3.class_attr"') == 1
+     assert result.count('This is the class attribute class_attr') == 1
++
++
++@pytest.mark.sphinx('epub', testroot='ext-viewcode', freshenv=True)
++def test_viewcode_epub_default(app, status, warning):
++    """
++    Test that viewcode does not create pages for epub by default
++    (when viewcode_enable_epub=False, which is the default).
++    
++    This is a regression test for a bug where viewcode was creating
++    module pages for epub even when viewcode_enable_epub=False.
++    """
++    app.builder.build_all()
++
++    # _modules directory should not exist in epub output
++    assert not (app.outdir / '_modules').exists()
++
++
++@pytest.mark.sphinx('epub', testroot='ext-viewcode', freshenv=True,
++                    confoverrides={'viewcode_enable_epub': True})
++def test_viewcode_epub_enabled(app, status, warning):
++    """
++    Test that viewcode creates pages for epub when viewcode_enable_epub=True.
++    """
++    app.builder.build_all()
++
++    # _modules directory should exist when viewcode_enable_epub=True
++    assert (app.outdir / '_modules/spam/mod1.xhtml').exists()
+2026-01-09 06:29:20,472 - INFO - Eval script for sphinx-doc__sphinx-8721 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8721/eval.sh; copying to container...
+2026-01-09 06:29:25,640 - INFO - Test runtime: 5.13 seconds
+2026-01-09 06:29:25,640 - INFO - Test output for sphinx-doc__sphinx-8721 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8721/test_output.txt
+2026-01-09 06:29:25,686 - INFO - Git diff after:
+diff --git a/sphinx/ext/viewcode.py b/sphinx/ext/viewcode.py
+index a7d52a91c..060604e25 100644
+--- a/sphinx/ext/viewcode.py
++++ b/sphinx/ext/viewcode.py
+@@ -182,6 +182,8 @@ def collect_pages(app: Sphinx) -> Generator[Tuple[str, Dict[str, Any], str], Non
+     env = app.builder.env
+     if not hasattr(env, '_viewcode_modules'):
+         return
++    if app.builder.name.startswith("epub") and not env.config.viewcode_enable_epub:
++        return
+     highlighter = app.builder.highlighter  # type: ignore
+     urito = app.builder.get_relative_uri
+2026-01-09 06:29:25,686 - INFO - Git diff changed after running eval script
+2026-01-09 06:29:25,686 - INFO - Grading answer for sphinx-doc__sphinx-8721...
+2026-01-09 06:29:25,691 - INFO - report: {'sphinx-doc__sphinx-8721': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_ext_viewcode.py::test_viewcode_epub_default'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_ext_viewcode.py::test_viewcode_epub_enabled', 'tests/test_ext_viewcode.py::test_linkcode', 'tests/test_ext_viewcode.py::test_local_source_files'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8721: resolved: True
+2026-01-09 06:29:25,691 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8721.moracode-run-007...
+2026-01-09 06:29:40,828 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8721.moracode-run-007...
+2026-01-09 06:29:40,851 - INFO - Container sweb.eval.sphinx-doc__sphinx-8721.moracode-run-007 removed.

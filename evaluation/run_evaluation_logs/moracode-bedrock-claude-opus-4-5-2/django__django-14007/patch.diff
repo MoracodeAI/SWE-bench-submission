@@ -1,0 +1,180 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 55b1691166..3da7ecfdf4 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -872,6 +872,10 @@ class Model(metaclass=ModelBase):
+             results = self._do_insert(cls._base_manager, using, fields, returning_fields, raw)
+             if results:
+                 for value, field in zip(results[0], returning_fields):
++                    if value is not None:
++                        converters = field.get_db_converters(connections[using])
++                        for converter in converters:
++                            value = converter(value, field, connections[using])
+                     setattr(self, field.attname, value)
+         return updated
+ 
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 387deca527..8c370900db 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -505,6 +505,10 @@ class QuerySet:
+                 for obj_with_pk, results in zip(objs_with_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
+                         if field != opts.pk:
++                            if result is not None:
++                                converters = field.get_db_converters(connection)
++                                for converter in converters:
++                                    result = converter(result, field, connection)
+                             setattr(obj_with_pk, field.attname, result)
+                 for obj_with_pk in objs_with_pk:
+                     obj_with_pk._state.adding = False
+@@ -518,6 +522,10 @@ class QuerySet:
+                     assert len(returned_columns) == len(objs_without_pk)
+                 for obj_without_pk, results in zip(objs_without_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
++                        if result is not None:
++                            converters = field.get_db_converters(connection)
++                            for converter in converters:
++                                result = converter(result, field, connection)
+                         setattr(obj_without_pk, field.attname, result)
+                     obj_without_pk._state.adding = False
+                     obj_without_pk._state.db = self.db
+diff --git a/tests/custom_pk/test_returning_converter.py b/tests/custom_pk/test_returning_converter.py
+new file mode 100644
+index 0000000000..8aa819cbd6
+--- /dev/null
++++ b/tests/custom_pk/test_returning_converter.py
+@@ -0,0 +1,133 @@
++"""
++Tests for from_db_value being called on returning_fields during insert.
++Regression test for ticket #32269.
++"""
++from django.db import connection, models
++from django.test import TestCase, skipUnlessDBFeature
++
++from .fields import MyWrapper
++
++
++class MyIntWrapper:
++    """Wrapper class for integer primary key values."""
++    def __init__(self, value):
++        self.value = value
++
++    def __repr__(self):
++        return "<%s: %s>" % (self.__class__.__name__, self.value)
++
++    def __eq__(self, other):
++        if isinstance(other, self.__class__):
++            return self.value == other.value
++        return self.value == other
++
++    def __hash__(self):
++        return hash(self.value)
++
++
++class MyBigAutoField(models.BigAutoField):
++    """Custom BigAutoField that wraps values in MyIntWrapper."""
++
++    def from_db_value(self, value, expression, connection):
++        if value is None:
++            return None
++        return MyIntWrapper(value)
++
++    def get_prep_value(self, value):
++        if value is None:
++            return None
++        if isinstance(value, MyIntWrapper):
++            return value.value
++        return int(value)
++
++
++class ReturningFieldsConverterTests(TestCase):
++    """
++    Test that from_db_value is called for returning_fields on insert.
++    """
++    @classmethod
++    def setUpClass(cls):
++        # Create a test model dynamically using the custom field
++        class AutoModel(models.Model):
++            id = MyBigAutoField(primary_key=True)
++
++            class Meta:
++                app_label = 'custom_pk'
++
++        cls.AutoModel = AutoModel
++        # Create the table
++        with connection.schema_editor() as schema_editor:
++            schema_editor.create_model(AutoModel)
++        super().setUpClass()
++
++    @classmethod
++    def tearDownClass(cls):
++        super().tearDownClass()
++        # Drop the table
++        with connection.schema_editor() as schema_editor:
++            schema_editor.delete_model(cls.AutoModel)
++
++    @skipUnlessDBFeature('can_return_columns_from_insert')
++    def test_create_returns_converted_value(self):
++        """
++        Model.objects.create() should return an instance with the pk
++        converted via from_db_value.
++        """
++        obj = self.AutoModel.objects.create()
++        self.assertIsInstance(obj.id, MyIntWrapper)
++
++    @skipUnlessDBFeature('can_return_columns_from_insert')
++    def test_save_returns_converted_value(self):
++        """
++        Model.save() should set the pk attribute converted via from_db_value.
++        """
++        obj = self.AutoModel()
++        obj.save()
++        self.assertIsInstance(obj.id, MyIntWrapper)
++
++    @skipUnlessDBFeature('can_return_rows_from_bulk_insert')
++    def test_bulk_create_returns_converted_value(self):
++        """
++        bulk_create() should return instances with the pk converted
++        via from_db_value when the database supports returning rows.
++        """
++        objs = [self.AutoModel(), self.AutoModel()]
++        self.AutoModel.objects.bulk_create(objs)
++        for obj in objs:
++            self.assertIsInstance(obj.id, MyIntWrapper)
++
++    @skipUnlessDBFeature('can_return_columns_from_insert')
++    def test_query_returns_converted_value(self):
++        """
++        Verify that normal queries also return converted values (baseline test).
++        """
++        obj = self.AutoModel.objects.create()
++        queried = self.AutoModel.objects.get(pk=obj.pk)
++        self.assertIsInstance(queried.id, MyIntWrapper)
++
++
++class ExistingFieldConverterTests(TestCase):
++    """
++    Test that the existing MyAutoField (CharField-based) also works with
++    from_db_value on returning_fields.
++    """
++    @skipUnlessDBFeature('can_return_columns_from_insert')
++    def test_create_returns_converted_value_charfield_pk(self):
++        """
++        CharField-based custom primary key should also have from_db_value
++        called on create.
++        """
++        from .models import Bar
++        bar = Bar.objects.create()
++        # The Bar model uses MyAutoField which returns MyWrapper
++        self.assertIsInstance(bar.id, MyWrapper)
++
++    @skipUnlessDBFeature('can_return_columns_from_insert')
++    def test_query_returns_converted_value_charfield_pk(self):
++        """
++        Baseline test - verify that queries return converted values for Bar.
++        """
++        from .models import Bar
++        bar = Bar.objects.create()
++        queried = Bar.objects.get(pk=bar.pk)
++        self.assertIsInstance(queried.id, MyWrapper)

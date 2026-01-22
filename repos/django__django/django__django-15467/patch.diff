@@ -1,0 +1,98 @@
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 64be087bf1..6219590924 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -269,7 +269,8 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
+                         "class": get_ul_class(self.radio_fields[db_field.name]),
+                     }
+                 )
+-                kwargs["empty_label"] = _("None") if db_field.blank else None
++                if "empty_label" not in kwargs:
++                    kwargs["empty_label"] = _("None") if db_field.blank else None
+ 
+         if "queryset" not in kwargs:
+             queryset = self.get_field_queryset(db, db_field, request)
+diff --git a/tests/modeladmin/tests.py b/tests/modeladmin/tests.py
+index ede1a09212..01466248bb 100644
+--- a/tests/modeladmin/tests.py
++++ b/tests/modeladmin/tests.py
+@@ -938,3 +938,79 @@ class ModelAdminPermissionTests(SimpleTestCase):
+             self.assertFalse(ma.has_module_permission(request))
+         finally:
+             ma.opts.app_label = original_app_label
++
++
++class RadioFieldsEmptyLabelTests(TestCase):
++    """
++    Tests for radio_fields respecting custom empty_label set via
++    formfield_for_foreignkey.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.band = Band.objects.create(
++            name="The Doors",
++            bio="",
++            sign_date=date(1965, 1, 1),
++        )
++
++    def setUp(self):
++        self.site = AdminSite()
++
++    def test_radio_fields_with_custom_empty_label(self):
++        """
++        Custom empty_label set via formfield_for_foreignkey should be
++        preserved when using radio_fields.
++        """
++
++        class ConcertAdmin(ModelAdmin):
++            radio_fields = {"opening_band": VERTICAL}
++
++            def formfield_for_foreignkey(self, db_field, request, **kwargs):
++                if db_field.name == "opening_band":
++                    kwargs["empty_label"] = "I WANT TO SET MY OWN EMPTY LABEL"
++                return super().formfield_for_foreignkey(db_field, request, **kwargs)
++
++        cma = ConcertAdmin(Concert, self.site)
++        cmafa = cma.get_form(request)
++
++        # Check the widget type is AdminRadioSelect
++        self.assertEqual(
++            type(cmafa.base_fields["opening_band"].widget.widget), AdminRadioSelect
++        )
++        # Check that custom empty_label is preserved
++        self.assertEqual(
++            cmafa.base_fields["opening_band"].empty_label,
++            "I WANT TO SET MY OWN EMPTY LABEL",
++        )
++        # Check the choices include the custom empty label
++        self.assertEqual(
++            list(cmafa.base_fields["opening_band"].widget.choices),
++            [("", "I WANT TO SET MY OWN EMPTY LABEL"), (self.band.id, "The Doors")],
++        )
++
++    def test_radio_fields_default_empty_label_not_overridden(self):
++        """
++        When no custom empty_label is set, the default 'None' should be used.
++        """
++
++        class ConcertAdmin(ModelAdmin):
++            radio_fields = {"opening_band": VERTICAL}
++
++        cma = ConcertAdmin(Concert, self.site)
++        cmafa = cma.get_form(request)
++
++        # Check the widget type is AdminRadioSelect
++        self.assertEqual(
++            type(cmafa.base_fields["opening_band"].widget.widget), AdminRadioSelect
++        )
++        # Check that default empty_label is "None"
++        self.assertEqual(
++            cmafa.base_fields["opening_band"].empty_label,
++            "None",
++        )
++        # Check the choices include the default empty label
++        self.assertEqual(
++            list(cmafa.base_fields["opening_band"].widget.choices),
++            [("", "None"), (self.band.id, "The Doors")],
++        )

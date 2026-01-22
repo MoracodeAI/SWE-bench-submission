@@ -1,0 +1,290 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6af..05ce551a4c 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,6 +12,7 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    dtypes=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +37,10 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : dict, default=None
++        A dictionary mapping column names to dtypes. If provided, the output
++        DataFrame will have its columns cast to the specified dtypes.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -59,7 +64,16 @@ def _wrap_in_pandas_container(
+             data_to_wrap.index = index
+         return data_to_wrap
+ 
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    df = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++
++    if dtypes is not None:
++        # Cast columns to the specified dtypes. Only cast columns that are
++        # present in both the DataFrame and the dtypes dict.
++        for col_name, dtype in dtypes.items():
++            if col_name in df.columns:
++                df[col_name] = df[col_name].astype(dtype, copy=False)
++
++    return df
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -96,6 +110,19 @@ def _get_output_config(method, estimator=None):
+     return {"dense": dense_config}
+ 
+ 
++def _get_adapter_from_container(container):
++    """Get the adapter and column dtypes from a container.
++
++    This is used to preserve the dtypes of the original input when outputting
++    a pandas DataFrame.
++    """
++    # Check if container is a pandas DataFrame
++    pd = check_pandas_support("Setting output container to 'pandas'")
++    if not isinstance(container, pd.DataFrame):
++        return None
++    return dict(zip(container.columns, container.dtypes))
++
++
+ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+     """Wrap output with container based on an estimator's or global config.
+ 
+@@ -127,10 +154,14 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         return data_to_wrap
+ 
+     # dense_config == "pandas"
++    # Get the dtypes from the original input to preserve them in the output.
++    dtypes = _get_adapter_from_container(original_input)
++
+     return _wrap_in_pandas_container(
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=dtypes,
+     )
+ 
+ 
+diff --git a/sklearn/utils/tests/test_set_output.py b/sklearn/utils/tests/test_set_output.py
+index ac73ca0943..3af02bcd75 100644
+--- a/sklearn/utils/tests/test_set_output.py
++++ b/sklearn/utils/tests/test_set_output.py
+@@ -260,3 +260,209 @@ def test_set_output_mro():
+         pass
+ 
+     assert C().transform(None) == "B"
++
++
++class TestDtypePreservation:
++    """Tests for preserving dtypes when outputting pandas DataFrames."""
++
++    def test_wrap_in_pandas_container_with_dtypes(self):
++        """Check that _wrap_in_pandas_container applies dtypes correctly."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
++        columns = ["a", "b", "c"]
++        dtypes = {"a": np.float32, "c": np.float16}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["a"].dtype == np.float32
++        assert df["b"].dtype == np.float64  # unchanged, default from numpy
++        assert df["c"].dtype == np.float16
++
++    def test_wrap_in_pandas_container_with_dtypes_partial_match(self):
++        """Check that dtypes are only applied to matching columns."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[1.0, 2.0], [4.0, 5.0]])
++        columns = ["a", "b"]
++        # dtypes contains a column not in the DataFrame
++        dtypes = {"a": np.float32, "nonexistent": np.float16}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["a"].dtype == np.float32
++        assert df["b"].dtype == np.float64
++
++    def test_wrap_in_pandas_container_with_category_dtype(self):
++        """Check that category dtypes are preserved."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[0.0, 1.0], [1.0, 2.0], [0.0, 3.0]])
++        columns = ["cat", "num"]
++        dtypes = {"cat": "category", "num": np.float32}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["cat"].dtype.name == "category"
++        assert df["num"].dtype == np.float32
++
++    def test_set_output_preserves_dtypes_with_feature_selection(self):
++        """Check that dtypes are preserved through a transformer with pandas output.
++
++        This tests the full pipeline: DataFrame input -> transformer -> DataFrame output
++        with preserved dtypes for columns that are selected/passed through.
++        """
++        pd = pytest.importorskip("pandas")
++        from sklearn.feature_selection import SelectKBest, chi2
++        from sklearn.datasets import load_iris
++
++        X, y = load_iris(return_X_y=True, as_frame=True)
++        X = X.astype(
++            {
++                "petal width (cm)": np.float16,
++                "petal length (cm)": np.float16,
++            }
++        )
++        X["cat"] = y.astype("category")
++
++        selector = SelectKBest(chi2, k=2)
++        selector.set_output(transform="pandas")
++        X_out = selector.fit_transform(X, y)
++
++        # Check the output is a DataFrame
++        assert isinstance(X_out, pd.DataFrame)
++
++        # Check dtypes are preserved for selected columns
++        for col in X_out.columns:
++            assert X_out[col].dtype == X[col].dtype, (
++                f"dtype mismatch for column {col}: "
++                f"expected {X[col].dtype}, got {X_out[col].dtype}"
++            )
++
++    def test_set_output_preserves_dtypes_fit_transform(self):
++        """Check that dtypes are preserved with fit_transform."""
++        pd = pytest.importorskip("pandas")
++        from sklearn.preprocessing import StandardScaler
++
++        X_df = pd.DataFrame(
++            {"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]},
++            dtype=np.float32,
++        )
++
++        scaler = StandardScaler()
++        scaler.set_output(transform="pandas")
++        X_out = scaler.fit_transform(X_df)
++
++        assert isinstance(X_out, pd.DataFrame)
++        assert X_out["a"].dtype == np.float32
++        assert X_out["b"].dtype == np.float32
++
++    def test_set_output_numpy_input_no_dtypes(self):
++        """Check that numpy input doesn't try to preserve dtypes."""
++        pd = pytest.importorskip("pandas")
++
++        X = np.asarray([[1, 0, 3], [0, 0, 1]], dtype=np.float32)
++        est = EstimatorWithSetOutput().fit(X)
++        est.set_output(transform="pandas")
++
++        X_trans_pd = est.transform(X)
++        assert isinstance(X_trans_pd, pd.DataFrame)
++        # When input is numpy, the output dtypes should be from the array dtype
++        assert X_trans_pd["X0"].dtype == np.float32
++
++
++class TestDtypePreservation:
++    """Tests for preserving dtypes when outputting pandas DataFrames."""
++
++    def test_wrap_in_pandas_container_with_dtypes(self):
++        """Check that _wrap_in_pandas_container applies dtypes correctly."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
++        columns = ["a", "b", "c"]
++        dtypes = {"a": np.float32, "c": np.float16}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["a"].dtype == np.float32
++        assert df["b"].dtype == np.float64  # unchanged, default from numpy
++        assert df["c"].dtype == np.float16
++
++    def test_wrap_in_pandas_container_with_dtypes_partial_match(self):
++        """Check that dtypes are only applied to matching columns."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[1.0, 2.0], [4.0, 5.0]])
++        columns = ["a", "b"]
++        # dtypes contains a column not in the DataFrame
++        dtypes = {"a": np.float32, "nonexistent": np.float16}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["a"].dtype == np.float32
++        assert df["b"].dtype == np.float64
++
++    def test_wrap_in_pandas_container_with_category_dtype(self):
++        """Check that category dtypes are preserved."""
++        pd = pytest.importorskip("pandas")
++        X = np.asarray([[0.0, 1.0], [1.0, 2.0], [0.0, 3.0]])
++        columns = ["cat", "num"]
++        dtypes = {"cat": "category", "num": np.float32}
++
++        df = _wrap_in_pandas_container(X, columns=columns, dtypes=dtypes)
++        assert df["cat"].dtype.name == "category"
++        assert df["num"].dtype == np.float32
++
++    def test_set_output_preserves_dtypes_with_feature_selection(self):
++        """Check that dtypes are preserved through a transformer with pandas output.
++
++        This tests the full pipeline: DataFrame input -> transformer -> DataFrame output
++        with preserved dtypes for columns that are selected/passed through.
++        """
++        pd = pytest.importorskip("pandas")
++        from sklearn.feature_selection import SelectKBest, chi2
++        from sklearn.datasets import load_iris
++
++        X, y = load_iris(return_X_y=True, as_frame=True)
++        X = X.astype(
++            {
++                "petal width (cm)": np.float16,
++                "petal length (cm)": np.float16,
++            }
++        )
++        X["cat"] = y.astype("category")
++
++        selector = SelectKBest(chi2, k=2)
++        selector.set_output(transform="pandas")
++        X_out = selector.fit_transform(X, y)
++
++        # Check the output is a DataFrame
++        assert isinstance(X_out, pd.DataFrame)
++
++        # Check dtypes are preserved for selected columns
++        for col in X_out.columns:
++            assert X_out[col].dtype == X[col].dtype, (
++                f"dtype mismatch for column {col}: "
++                f"expected {X[col].dtype}, got {X_out[col].dtype}"
++            )
++
++    def test_set_output_preserves_dtypes_fit_transform(self):
++        """Check that dtypes are preserved with fit_transform."""
++        pd = pytest.importorskip("pandas")
++        from sklearn.preprocessing import StandardScaler
++
++        X_df = pd.DataFrame(
++            {"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]},
++            dtype=np.float32,
++        )
++
++        scaler = StandardScaler()
++        scaler.set_output(transform="pandas")
++        X_out = scaler.fit_transform(X_df)
++
++        assert isinstance(X_out, pd.DataFrame)
++        assert X_out["a"].dtype == np.float32
++        assert X_out["b"].dtype == np.float32
++
++    def test_set_output_numpy_input_no_dtypes(self):
++        """Check that numpy input doesn't try to preserve dtypes."""
++        pd = pytest.importorskip("pandas")
++
++        X = np.asarray([[1, 0, 3], [0, 0, 1]], dtype=np.float32)
++        est = EstimatorWithSetOutput().fit(X)
++        est.set_output(transform="pandas")
++
++        X_trans_pd = est.transform(X)
++        assert isinstance(X_trans_pd, pd.DataFrame)
++        # When input is numpy, the output dtypes should be from the array dtype
++        assert X_trans_pd["X0"].dtype == np.float32

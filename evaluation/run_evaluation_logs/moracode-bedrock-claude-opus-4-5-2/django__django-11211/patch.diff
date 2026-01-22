@@ -1,0 +1,108 @@
+diff --git a/django/contrib/contenttypes/fields.py b/django/contrib/contenttypes/fields.py
+index ed98ecb48c..6098b71a39 100644
+--- a/django/contrib/contenttypes/fields.py
++++ b/django/contrib/contenttypes/fields.py
+@@ -202,7 +202,7 @@ class GenericForeignKey(FieldCacheMixin):
+             else:
+                 model = self.get_content_type(id=ct_id,
+                                               using=obj._state.db).model_class()
+-                return (model._meta.pk.get_prep_value(getattr(obj, self.fk_field)),
++                return (model._meta.pk.to_python(getattr(obj, self.fk_field)),
+                         model)
+ 
+         return (
+diff --git a/tests/prefetch_related/models.py b/tests/prefetch_related/models.py
+index 091d600475..294ceb8e1c 100644
+--- a/tests/prefetch_related/models.py
++++ b/tests/prefetch_related/models.py
+@@ -295,3 +295,35 @@ class Flea(models.Model):
+     current_room = models.ForeignKey(Room, models.SET_NULL, related_name='fleas', null=True)
+     pets_visited = models.ManyToManyField(Pet, related_name='fleas_hosted')
+     people_visited = models.ManyToManyField(Person, related_name='fleas_hosted')
++
++
++# Models for GFK with UUID PK tests
++class Article(models.Model):
++    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
++    name = models.CharField(max_length=100)
++
++    class Meta:
++        ordering = ['name']
++
++
++class Publication(models.Model):
++    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
++    title = models.CharField(max_length=100)
++
++    class Meta:
++        ordering = ['title']
++
++
++class Tag(models.Model):
++    """GFK model with CharField object_id to test prefetch with UUID FK models."""
++    content_type = models.ForeignKey(
++        ContentType,
++        models.CASCADE,
++        related_name='prefetch_tags',
++    )
++    object_id = models.CharField(max_length=255)
++    content_object = GenericForeignKey('content_type', 'object_id')
++    name = models.CharField(max_length=100)
++
++    class Meta:
++        ordering = ['name']
+diff --git a/tests/prefetch_related/tests.py b/tests/prefetch_related/tests.py
+index 24982dda14..6a63393dc5 100644
+--- a/tests/prefetch_related/tests.py
++++ b/tests/prefetch_related/tests.py
+@@ -1510,3 +1510,50 @@ class ReadPrefetchedObjectsCacheTests(TestCase):
+         with self.assertNumQueries(4):
+             # AuthorWithAge -> Author -> FavoriteAuthors, Book
+             self.assertQuerysetEqual(authors, ['<AuthorWithAge: Rousseau>', '<AuthorWithAge: Voltaire>'])
++
++
++class GFKWithUUIDPKTests(TestCase):
++    """
++    Test prefetch_related for GenericForeignKey with UUID primary key models.
++    Regression test for the bug where prefetch_related() returns None for GFK
++    when the target model uses UUID as primary key and the GFK object_id field
++    is a CharField.
++    """
++
++    def test_prefetch_GFK_uuid_pk(self):
++        """
++        prefetch_related should work with GFK pointing to a model with UUID PK.
++        """
++        from .models import Article, Tag
++
++        article = Article.objects.create(name='Test Article')
++        tag = Tag.objects.create(content_object=article, name='test-tag')
++
++        # Without prefetch - this should work
++        tag_refresh = Tag.objects.get(pk=tag.pk)
++        self.assertEqual(tag_refresh.content_object, article)
++
++        # With prefetch_related - this was returning None before the fix
++        with self.assertNumQueries(2):
++            tags = Tag.objects.prefetch_related('content_object')
++            tag_prefetched = list(tags)[0]
++            self.assertEqual(tag_prefetched.content_object, article)
++
++    def test_prefetch_GFK_uuid_pk_multiple_content_types(self):
++        """
++        prefetch_related should work with GFK pointing to multiple models with UUID PK.
++        """
++        from .models import Article, Publication, Tag
++
++        article = Article.objects.create(name='Test Article')
++        publication = Publication.objects.create(title='Test Publication')
++
++        tag1 = Tag.objects.create(content_object=article, name='article-tag')
++        tag2 = Tag.objects.create(content_object=publication, name='publication-tag')
++
++        # With prefetch_related - should correctly resolve both content objects
++        with self.assertNumQueries(3):  # 1 for tags, 1 for articles, 1 for publications
++            tags = list(Tag.objects.prefetch_related('content_object').order_by('name'))
++
++        self.assertEqual(tags[0].content_object, article)
++        self.assertEqual(tags[1].content_object, publication)

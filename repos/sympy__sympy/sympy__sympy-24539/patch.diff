@@ -1,0 +1,100 @@
+diff --git a/sympy/polys/rings.py b/sympy/polys/rings.py
+index 12bd2fc920..be6e35d06d 100644
+--- a/sympy/polys/rings.py
++++ b/sympy/polys/rings.py
+@@ -618,7 +618,7 @@ def set_ring(self, new_ring):
+     def as_expr(self, *symbols):
+         if symbols and len(symbols) != self.ring.ngens:
+             raise ValueError("not enough symbols, expected %s got %s" % (self.ring.ngens, len(symbols)))
+-        else:
++        elif not symbols:
+             symbols = self.ring.symbols
+ 
+         return expr_from_dict(self.as_expr_dict(), *symbols)
+diff --git a/sympy/polys/tests/test_rings_as_expr_issue.py b/sympy/polys/tests/test_rings_as_expr_issue.py
+new file mode 100644
+index 0000000000..1374f315f2
+--- /dev/null
++++ b/sympy/polys/tests/test_rings_as_expr_issue.py
+@@ -0,0 +1,81 @@
++"""Test for PolyElement.as_expr() with custom symbols.
++
++This test module validates the fix for the issue where PolyElement.as_expr()
++was ignoring user-provided symbols and always using self.ring.symbols instead.
++"""
++
++from sympy.polys.rings import ring
++from sympy.polys.domains import ZZ
++from sympy.core import symbols
++from sympy.testing.pytest import raises
++
++
++def test_as_expr_with_different_symbols():
++    """Test that as_expr uses the provided symbols instead of ring symbols."""
++    R, x, y, z = ring("x,y,z", ZZ)
++    f = 3*x**2*y - x*y*z + 7*z**3 + 1
++
++    # Create different symbols
++    U, V, W = symbols("u,v,w")
++
++    # Convert to expression using custom symbols
++    result = f.as_expr(U, V, W)
++    expected = 3*U**2*V - U*V*W + 7*W**3 + 1
++
++    assert result == expected
++
++
++def test_as_expr_without_symbols_uses_ring_symbols():
++    """Test that as_expr uses ring symbols when no symbols are provided."""
++    R, x, y, z = ring("x,y,z", ZZ)
++    f = 3*x**2*y - x*y*z + 7*z**3 + 1
++
++    X, Y, Z = R.symbols
++    result = f.as_expr()
++    expected = 3*X**2*Y - X*Y*Z + 7*Z**3 + 1
++
++    assert result == expected
++
++
++def test_as_expr_with_same_named_symbols():
++    """Test as_expr with symbols having the same names as ring symbols."""
++    R, x, y, z = ring("x,y,z", ZZ)
++    f = 3*x**2*y - x*y*z + 7*z**3 + 1
++
++    # Create symbols with same names
++    X, Y, Z = symbols("x,y,z")
++
++    result = f.as_expr(X, Y, Z)
++    expected = 3*X**2*Y - X*Y*Z + 7*Z**3 + 1
++
++    assert result == expected
++
++
++def test_as_expr_wrong_number_of_symbols_raises():
++    """Test that as_expr raises ValueError for wrong number of symbols."""
++    R, x, y, z = ring("x,y,z", ZZ)
++    f = 3*x**2*y - x*y*z + 7*z**3 + 1
++
++    U = symbols("u")
++
++    raises(ValueError, lambda: f.as_expr(U))
++
++
++def test_as_expr_constant_polynomial():
++    """Test as_expr with a constant polynomial."""
++    R, = ring("", ZZ)
++    
++    assert R(3).as_expr() == 3
++
++
++def test_as_expr_univariate_with_custom_symbol():
++    """Test as_expr on univariate polynomial with custom symbol."""
++    R, x = ring("x", ZZ)
++    f = x**2 + 2*x + 1
++
++    Y = symbols("y")
++
++    result = f.as_expr(Y)
++    expected = Y**2 + 2*Y + 1
++
++    assert result == expected

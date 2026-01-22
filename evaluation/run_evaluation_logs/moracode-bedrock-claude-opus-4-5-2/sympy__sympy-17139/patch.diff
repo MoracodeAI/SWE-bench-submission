@@ -1,0 +1,96 @@
+diff --git a/sympy/simplify/fu.py b/sympy/simplify/fu.py
+index ad1130ef96..702746006e 100644
+--- a/sympy/simplify/fu.py
++++ b/sympy/simplify/fu.py
+@@ -501,6 +501,9 @@ def _f(rv):
+         if not (rv.is_Pow and rv.base.func == f):
+             return rv
+ 
++        if rv.exp.is_real is False:
++            return rv
++
+         if (rv.exp < 0) == True:
+             return rv
+         if (rv.exp > max) == True:
+diff --git a/sympy/simplify/tests/test_fu_complex_exponents.py b/sympy/simplify/tests/test_fu_complex_exponents.py
+new file mode 100644
+index 0000000000..8a92eba8a9
+--- /dev/null
++++ b/sympy/simplify/tests/test_fu_complex_exponents.py
+@@ -0,0 +1,76 @@
++"""
++Tests for handling complex exponents in fu.py transformations.
++
++This test file specifically addresses the issue where simplify(cos(x)**I)
++raised a TypeError due to invalid comparison of complex exponent I.
++"""
++
++from sympy import (
++    Symbol, cos, sin, I, simplify, S
++)
++from sympy.simplify.fu import TR5, TR6, _TR56
++
++
++def test_TR56_complex_exponent():
++    """Test that _TR56 handles complex exponents without raising TypeError.
++    
++    This tests the fix for the issue where simplify(cos(x)**I) raised:
++    TypeError: Invalid comparison of complex I
++    
++    The fix ensures that expressions with complex exponents are returned
++    unchanged rather than trying to compare them with real numbers.
++    """
++    x = Symbol('x')
++    
++    # Test the original issue - cos(x)**I should not raise TypeError
++    # It should return unchanged since I is not real
++    assert cos(x)**I == cos(x)**I
++    
++    # Test simplify doesn't raise TypeError
++    result = simplify(cos(x)**I)
++    assert result == cos(x)**I
++    
++    # Test sin(x)**I as well
++    result2 = simplify(sin(x)**I)
++    assert result2 == sin(x)**I
++    
++    # Test with 2*I exponent
++    result3 = simplify(cos(x)**(2*I))
++    assert result3 == cos(x)**(2*I)
++    
++    # Test with complex exponent (1 + I)
++    result4 = simplify(cos(x)**(1 + I))
++    assert result4 == cos(x)**(1 + I)
++    
++    # Test TR5 and TR6 directly with complex exponents
++    assert TR5(sin(x)**I) == sin(x)**I
++    assert TR6(cos(x)**I) == cos(x)**I
++    
++    # Ensure regular real exponents still work correctly
++    # TR5 converts sin**2 to 1 - cos**2
++    assert TR5(sin(x)**2) == 1 - cos(x)**2
++    # TR6 converts cos**2 to 1 - sin**2
++    assert TR6(cos(x)**2) == 1 - sin(x)**2
++
++
++def test_TR56_negative_complex_exponent():
++    """Test _TR56 with negative complex exponents."""
++    x = Symbol('x')
++    
++    # Negative imaginary exponents
++    assert simplify(cos(x)**(-I)) == cos(x)**(-I)
++    assert simplify(sin(x)**(-I)) == sin(x)**(-I)
++    
++    # Complex with negative imaginary part
++    assert simplify(cos(x)**(1 - I)) == cos(x)**(1 - I)
++
++
++def test_TR56_symbolic_times_I():
++    """Test _TR56 with symbolic expressions times I."""
++    x = Symbol('x')
++    n = Symbol('n')
++    
++    # n*I as exponent (where n is a symbol) - this has is_real = None
++    # The expression should still not raise an error
++    result = simplify(cos(x)**(n*I))
++    assert result is not None  # Just verify no exception was raised

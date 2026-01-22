@@ -1,0 +1,92 @@
+2026-01-09 05:56:09,185 - INFO - Creating container for django__django-12304...
+2026-01-09 05:56:09,233 - INFO - Container for django__django-12304 created: 843915c4bcaa1a3574eb755137c91907845e960c201bd257091af63957ed62f6
+2026-01-09 05:56:09,363 - INFO - Container for django__django-12304 started: 843915c4bcaa1a3574eb755137c91907845e960c201bd257091af63957ed62f6
+2026-01-09 05:56:09,363 - INFO - Intermediate patch for django__django-12304 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12304/patch.diff, now applying to container...
+2026-01-09 05:56:09,490 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/enums.py...
+Checking patch tests/model_enums/tests.py...
+Applied patch django/db/models/enums.py cleanly.
+Applied patch tests/model_enums/tests.py cleanly.
+
+2026-01-09 05:56:16,188 - INFO - Git diff before:
+diff --git a/django/db/models/enums.py b/django/db/models/enums.py
+index f48143ddaf..642d84921c 100644
+--- a/django/db/models/enums.py
++++ b/django/db/models/enums.py
+@@ -8,6 +8,8 @@ __all__ = ['Choices', 'IntegerChoices', 'TextChoices']
+ class ChoicesMeta(enum.EnumMeta):
+     """A metaclass for creating a enum choices."""
+ 
++    do_not_call_in_templates = True
++
+     def __new__(metacls, classname, bases, classdict):
+         labels = []
+         for key in classdict._member_names:
+diff --git a/tests/model_enums/tests.py b/tests/model_enums/tests.py
+index b9356479de..3359e70d0b 100644
+--- a/tests/model_enums/tests.py
++++ b/tests/model_enums/tests.py
+@@ -257,3 +257,39 @@ class CustomChoicesTests(SimpleTestCase):
+         with self.assertRaisesMessage(TypeError, msg):
+             class Identifier(uuid.UUID, models.Choices):
+                 A = '972ce4eb-a95f-4a56-9339-68c208a76f18'
++
++
++class ChoicesTemplateTests(SimpleTestCase):
++    """Tests for using Choices enums in Django templates."""
++
++    def test_do_not_call_in_templates(self):
++        """
++        Choices classes have do_not_call_in_templates set to prevent
++        Django templates from calling them as callables.
++        """
++        self.assertIs(YearInSchool.do_not_call_in_templates, True)
++        self.assertIs(Suit.do_not_call_in_templates, True)
++        self.assertIs(Vehicle.do_not_call_in_templates, True)
++        self.assertIs(Gender.do_not_call_in_templates, True)
++
++    def test_choices_in_templates(self):
++        """
++        Enum types can be used in templates to compare against model fields.
++        """
++        from django.template import Context, Engine
++
++        engine = Engine()
++        t = engine.from_string('{{ year_in_school.FRESHMAN }}')
++        c = Context({'year_in_school': YearInSchool})
++        output = t.render(c)
++        self.assertEqual(output, 'FR')
++
++        # Test equality comparison works in templates
++        t = engine.from_string(
++            '{% if student_year == year_in_school.FRESHMAN %}yes{% else %}no{% endif %}'
++        )
++        c = Context({'student_year': 'FR', 'year_in_school': YearInSchool})
++        self.assertEqual(t.render(c), 'yes')
++
++        c = Context({'student_year': 'SO', 'year_in_school': YearInSchool})
++        self.assertEqual(t.render(c), 'no')
+2026-01-09 05:56:16,188 - INFO - Eval script for django__django-12304 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12304/eval.sh; copying to container...
+2026-01-09 05:56:24,776 - INFO - Test runtime: 8.55 seconds
+2026-01-09 05:56:24,776 - INFO - Test output for django__django-12304 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12304/test_output.txt
+2026-01-09 05:56:24,823 - INFO - Git diff after:
+diff --git a/django/db/models/enums.py b/django/db/models/enums.py
+index f48143ddaf..642d84921c 100644
+--- a/django/db/models/enums.py
++++ b/django/db/models/enums.py
+@@ -8,6 +8,8 @@ __all__ = ['Choices', 'IntegerChoices', 'TextChoices']
+ class ChoicesMeta(enum.EnumMeta):
+     """A metaclass for creating a enum choices."""
+ 
++    do_not_call_in_templates = True
++
+     def __new__(metacls, classname, bases, classdict):
+         labels = []
+         for key in classdict._member_names:
+2026-01-09 05:56:24,826 - INFO - Git diff changed after running eval script
+2026-01-09 05:56:24,826 - INFO - Grading answer for django__django-12304...
+2026-01-09 05:56:24,826 - INFO - report: {'django__django-12304': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_templates (model_enums.tests.ChoicesTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_integerchoices (model_enums.tests.ChoicesTests)', 'test_integerchoices_auto_label (model_enums.tests.ChoicesTests)', 'test_integerchoices_containment (model_enums.tests.ChoicesTests)', 'test_integerchoices_empty_label (model_enums.tests.ChoicesTests)', 'test_integerchoices_functional_api (model_enums.tests.ChoicesTests)', 'test_invalid_definition (model_enums.tests.ChoicesTests)', 'test_str (model_enums.tests.ChoicesTests)', 'test_textchoices (model_enums.tests.ChoicesTests)', 'test_textchoices_auto_label (model_enums.tests.ChoicesTests)', 'test_textchoices_blank_value (model_enums.tests.ChoicesTests)', 'test_textchoices_containment (model_enums.tests.ChoicesTests)', 'test_textchoices_empty_label (model_enums.tests.ChoicesTests)', 'test_textchoices_functional_api (model_enums.tests.ChoicesTests)', 'test_bool_unsupported (model_enums.tests.CustomChoicesTests)', 'test_labels_valid (model_enums.tests.CustomChoicesTests)', 'test_timezone_unsupported (model_enums.tests.CustomChoicesTests)', 'test_uuid_unsupported (model_enums.tests.CustomChoicesTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12304: resolved: True
+2026-01-09 05:56:24,828 - INFO - Attempting to stop container sweb.eval.django__django-12304.moracode-run-007...
+2026-01-09 05:56:40,009 - INFO - Attempting to remove container sweb.eval.django__django-12304.moracode-run-007...
+2026-01-09 05:56:40,035 - INFO - Container sweb.eval.django__django-12304.moracode-run-007 removed.

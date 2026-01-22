@@ -1,0 +1,122 @@
+diff --git a/lib/matplotlib/colorbar.py b/lib/matplotlib/colorbar.py
+index c59b0ac815..909013e92f 100644
+--- a/lib/matplotlib/colorbar.py
++++ b/lib/matplotlib/colorbar.py
+@@ -651,8 +651,17 @@ class Colorbar:
+             if not self.drawedges:
+                 if len(self._y) >= self.n_rasterize:
+                     self.solids.set_rasterized(True)
+-        self.dividers.set_segments(
+-            np.dstack([X, Y])[1:-1] if self.drawedges else [])
++        if self.drawedges:
++            # Add edge lines at color boundaries.
++            # By default, we skip the outer edges (first and last boundary),
++            # but when there are extensions, we draw them at the junction
++            # between the extension and the main colorbar.
++            y_start = 0 if self._extend_lower() else 1
++            y_end = None if self._extend_upper() else -1
++            self.dividers.set_segments(
++                np.dstack([X, Y])[y_start:y_end])
++        else:
++            self.dividers.set_segments([])
+ 
+     def _add_solids_patches(self, X, Y, C, mappable):
+         hatches = mappable.hatches * len(C)  # Have enough hatches.
+diff --git a/lib/matplotlib/tests/test_colorbar.py b/lib/matplotlib/tests/test_colorbar.py
+index ae3ab92c0d..942a477751 100644
+--- a/lib/matplotlib/tests/test_colorbar.py
++++ b/lib/matplotlib/tests/test_colorbar.py
+@@ -1037,3 +1037,93 @@ def test_title_text_loc():
+     # colorbar axes, including its extend triangles....
+     assert (cb.ax.title.get_window_extent(fig.canvas.get_renderer()).ymax >
+             cb.ax.spines['outline'].get_window_extent().ymax)
++
++
++class TestColorbarDrawEdgesWithExtend:
++    """Test that colorbar edges are drawn correctly when extend is used."""
++
++    @pytest.mark.parametrize("extend", ['neither', 'min', 'max', 'both'])
++    @pytest.mark.parametrize("orientation", ['horizontal', 'vertical'])
++    def test_drawedges_with_extend(self, extend, orientation):
++        """Test that drawedges includes edges at extensions.
++
++        Issue: When creating a colorbar with drawedges=True and extend='both',
++        the edges at the extremities were not being drawn.
++        """
++        fig, ax = plt.subplots()
++        cmap = cm.get_cmap('viridis')
++        bounds = np.arange(10)
++        nb_colors = len(bounds) + 1
++        colors = cmap(np.linspace(100, 255, nb_colors).astype(int))
++        from matplotlib.colors import from_levels_and_colors
++        my_cmap, my_norm = from_levels_and_colors(bounds, colors, extend=extend)
++
++        cbar = Colorbar(ax, cmap=my_cmap, norm=my_norm,
++                        orientation=orientation, drawedges=True)
++
++        # Get the dividers (edge lines) segments
++        segments = cbar.dividers.get_segments()
++
++        # Calculate expected number of divider lines
++        # The inner region has len(bounds)-1 = 9 boundaries between colors
++        # However, the dividers should also include boundaries at extensions.
++        # With neither: N-1 inner boundaries - 2 (skip first and last) = N-3
++        # With min/max: N-1 inner + 1 extension boundary - 1 skipped = N-1
++        # With both: N-1 inner + 2 extension boundaries = N+1
++        n_boundaries = len(bounds) - 1  # Inner boundaries between colors
++        if extend == 'neither':
++            # Skip first and last boundary
++            expected_segments = n_boundaries - 2
++        elif extend == 'both':
++            # Include both extension boundaries
++            expected_segments = n_boundaries
++        else:  # 'min' or 'max'
++            # Include one extension boundary, skip the other end
++            expected_segments = n_boundaries - 1
++
++        assert len(segments) == expected_segments, \
++            f"Expected {expected_segments} segments for extend='{extend}', got {len(segments)}"
++
++        plt.close(fig)
++
++    def test_drawedges_with_extend_both_regression(self):
++        """Regression test for the original bug report.
++
++        Reproduces the exact scenario from the bug report:
++        Colorbar with drawedges=True and extend='both' should draw edges
++        at the extremities.
++        """
++        import matplotlib as mpl
++        from matplotlib.colors import from_levels_and_colors
++
++        my_cmap = mpl.cm.viridis
++        bounds = np.arange(10)
++        nb_colors = len(bounds) + 1
++        colors = my_cmap(np.linspace(100, 255, nb_colors).astype(int))
++        my_cmap, my_norm = from_levels_and_colors(bounds, colors, extend='both')
++
++        fig = plt.figure(figsize=(5, 1))
++        ax = plt.subplot(111)
++        cbar = Colorbar(ax, cmap=my_cmap, norm=my_norm,
++                        orientation='horizontal', drawedges=True)
++
++        # With extend='both', we should have divider lines at the extension
++        # boundaries. The bug was that these were missing.
++        segments = cbar.dividers.get_segments()
++
++        # We have 9 colors in the main colorbar (from bounds 0-9)
++        # Plus 2 extension colors (under and over)
++        # So we should have 8 inner boundaries + 2 extension boundaries = 10
++        # But we use N-1 inner boundaries for the main part = 8
++        # With extend='both', we add first and last = 8 total dividers
++        # Actually: bounds has 10 values (0-9), so 9 intervals
++        # Inner boundaries between colors = 8 (between each adjacent pair)
++        # With extend='both', we need to show the boundary at both ends
++        # So total should be 8 segments
++        assert len(segments) > 0, "No edge lines were drawn!"
++        # The key assertion: with the fix, we should have more segments than
++        # the buggy version which would show only 6 (skipping first and last)
++        assert len(segments) == 8, \
++            f"Expected 8 segments with extend='both', got {len(segments)}"
++
++        plt.close(fig)

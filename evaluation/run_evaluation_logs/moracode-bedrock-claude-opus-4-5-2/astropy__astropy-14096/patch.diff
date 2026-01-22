@@ -1,0 +1,208 @@
+diff --git a/astropy/coordinates/sky_coordinate.py b/astropy/coordinates/sky_coordinate.py
+index ab475f7d0d..3fc26bf415 100644
+--- a/astropy/coordinates/sky_coordinate.py
++++ b/astropy/coordinates/sky_coordinate.py
+@@ -894,7 +894,13 @@ class SkyCoord(ShapedLikeNDArray):
+             if frame_cls is not None and self.frame.is_transformable_to(frame_cls):
+                 return self.transform_to(attr)
+ 
+-        # Fail
++        # Call __getattribute__ to get the correct error message
++        # by accessing the attribute through the class hierarchy.
++        # If the attribute is a descriptor (e.g., a property) that raises
++        # AttributeError, this will propagate that error correctly.
++        self.__class__.__getattribute__(self, attr)
++
++        # This should be unreachable, but is included as a fallback
+         raise AttributeError(
+             f"'{self.__class__.__name__}' object has no attribute '{attr}'"
+         )
+diff --git a/astropy/coordinates/tests/test_sky_coord.py b/astropy/coordinates/tests/test_sky_coord.py
+index 4dcfba0d4d..0a86ceb6c2 100644
+--- a/astropy/coordinates/tests/test_sky_coord.py
++++ b/astropy/coordinates/tests/test_sky_coord.py
+@@ -2165,3 +2165,76 @@ def test_match_to_catalog_3d_and_sky():
+     npt.assert_array_equal(idx, [0, 1, 2, 3])
+     assert_allclose(angle, 0 * u.deg, atol=1e-14 * u.deg, rtol=0)
+     assert_allclose(distance, 0 * u.kpc, atol=1e-14 * u.kpc, rtol=0)
++
++
++class TestSubclassedSkyCoordAttributeError:
++    """
++    Regression tests for subclassed SkyCoord giving misleading attribute
++    access error messages. See GitHub issue #.
++
++    When a subclass property raises an AttributeError internally, the
++    error message should indicate the actual missing attribute, not the
++    property name.
++    """
++
++    def test_property_raises_attributeerror_for_missing_attr(self):
++        """
++        Test that accessing a property that tries to access a non-existent
++        attribute raises an error mentioning the actual missing attribute.
++        """
++
++        class custom_coord(SkyCoord):
++            @property
++            def prop(self):
++                return self.random_attr
++
++        c = custom_coord("00h42m30s", "+41d12m00s", frame="icrs")
++
++        with pytest.raises(AttributeError, match="random_attr"):
++            c.prop
++
++    def test_property_chain_raises_correct_attributeerror(self):
++        """
++        Test that a property calling another property that raises
++        AttributeError gets the right error message.
++        """
++
++        class custom_coord(SkyCoord):
++            @property
++            def prop1(self):
++                return self.prop2
++
++            @property
++            def prop2(self):
++                return self.nonexistent
++
++        c = custom_coord("00h42m30s", "+41d12m00s", frame="icrs")
++
++        with pytest.raises(AttributeError, match="nonexistent"):
++            c.prop1
++
++    def test_normal_missing_attribute_error(self):
++        """
++        Test that accessing a truly non-existent attribute still raises
++        the expected error with the attribute name.
++        """
++        c = SkyCoord("00h42m30s", "+41d12m00s", frame="icrs")
++
++        with pytest.raises(AttributeError, match="totally_fake_attr"):
++            c.totally_fake_attr
++
++    def test_existing_property_works(self):
++        """
++        Test that a working property still functions correctly.
++        """
++
++        class custom_coord(SkyCoord):
++            @property
++            def prop(self):
++                return self.ra
++
++        c = custom_coord("00h42m30s", "+41d12m00s", frame="icrs")
++
++        # Should not raise
++        result = c.prop
++        assert result == c.ra
+diff --git a/astropy/coordinates/tests/test_subclass_attribute_error.py b/astropy/coordinates/tests/test_subclass_attribute_error.py
+new file mode 100644
+index 0000000000..09612baa17
+--- /dev/null
++++ b/astropy/coordinates/tests/test_subclass_attribute_error.py
+@@ -0,0 +1,102 @@
++# Licensed under a 3-clause BSD style license - see LICENSE.rst
++
++"""
++Tests for the issue where subclassed SkyCoord gives misleading attribute access message.
++This is a regression test for GitHub issue tracking:
++- Subclassed SkyCoord with a property that raises AttributeError should show the correct
++  error message (the actual missing attribute) rather than claiming the property doesn't exist.
++"""
++
++import pytest
++
++from astropy.coordinates import SkyCoord
++
++
++class TestSubclassedSkyCoordAttributeError:
++    """
++    Test that AttributeError from properties in SkyCoord subclasses
++    are properly propagated with the correct error message.
++    """
++
++    def test_subclass_property_attribute_error(self):
++        """
++        When a subclassed SkyCoord has a property that accesses a non-existent
++        attribute, the AttributeError should reference the missing attribute
++        ('random_attr'), not the property name ('prop').
++        
++        This is a regression test for the bug where __getattr__ would incorrectly
++        report that 'prop' doesn't exist rather than 'random_attr'.
++        """
++        class CustomCoord(SkyCoord):
++            @property
++            def prop(self):
++                return self.random_attr  # This attribute doesn't exist
++        
++        c = CustomCoord('00h42m30s', '+41d12m00s', frame='icrs')
++        
++        # The error message should mention 'random_attr', not 'prop'
++        with pytest.raises(AttributeError, match='random_attr'):
++            c.prop
++
++    def test_subclass_property_attribute_error_message_content(self):
++        """
++        Additional test to ensure the error message doesn't incorrectly
++        claim that the property itself doesn't exist.
++        """
++        class CustomCoord(SkyCoord):
++            @property
++            def prop(self):
++                return self.random_attr
++        
++        c = CustomCoord('00h42m30s', '+41d12m00s', frame='icrs')
++        
++        # Ensure the error does NOT say 'prop' doesn't exist
++        with pytest.raises(AttributeError) as exc_info:
++            c.prop
++        
++        # The error message should NOT be about 'prop' not existing
++        assert "object has no attribute 'prop'" not in str(exc_info.value)
++
++    def test_subclass_regular_missing_attribute(self):
++        """
++        Test that a truly missing attribute still raises the correct error.
++        """
++        class CustomCoord(SkyCoord):
++            pass
++        
++        c = CustomCoord('00h42m30s', '+41d12m00s', frame='icrs')
++        
++        with pytest.raises(AttributeError, match='definitely_missing'):
++            c.definitely_missing
++
++    def test_subclass_property_works_when_correct(self):
++        """
++        Test that a properly implemented property still works.
++        """
++        class CustomCoord(SkyCoord):
++            @property
++            def my_ra(self):
++                return self.ra
++        
++        c = CustomCoord('00h42m30s', '+41d12m00s', frame='icrs')
++        
++        # This should work without error
++        assert c.my_ra == c.ra
++
++    def test_subclass_nested_attribute_error(self):
++        """
++        Test that AttributeError from nested property access is propagated correctly.
++        """
++        class CustomCoord(SkyCoord):
++            @property
++            def nested_prop(self):
++                # This should trigger AttributeError for 'nonexistent_nested'
++                return self.frame.nonexistent_nested
++        
++        c = CustomCoord('00h42m30s', '+41d12m00s', frame='icrs')
++        
++        with pytest.raises(AttributeError) as exc_info:
++            c.nested_prop
++        
++        # Should mention the actual missing attribute, not 'nested_prop'
++        assert "object has no attribute 'nested_prop'" not in str(exc_info.value)

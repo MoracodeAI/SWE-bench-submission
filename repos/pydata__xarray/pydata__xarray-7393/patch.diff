@@ -1,0 +1,69 @@
+diff --git a/xarray/core/indexing.py b/xarray/core/indexing.py
+index ba937183..e49a072d 100644
+--- a/xarray/core/indexing.py
++++ b/xarray/core/indexing.py
+@@ -1531,8 +1531,12 @@ class PandasMultiIndexingAdapter(PandasIndexingAdapter):
+         self.level = level
+ 
+     def __array__(self, dtype: DTypeLike = None) -> np.ndarray:
++        if dtype is None:
++            dtype = self.dtype
+         if self.level is not None:
+-            return self.array.get_level_values(self.level).values
++            return np.asarray(
++                self.array.get_level_values(self.level).values, dtype=dtype
++            )
+         else:
+             return super().__array__(dtype)
+ 
+diff --git a/xarray/tests/test_dataarray.py b/xarray/tests/test_dataarray.py
+index 7cc20fdb..6e7fcc80 100644
+--- a/xarray/tests/test_dataarray.py
++++ b/xarray/tests/test_dataarray.py
+@@ -6730,3 +6730,46 @@ class TestStackEllipsis:
+         da = DataArray([[1, 2], [1, 2]], dims=("x", "y"))
+         with pytest.raises(ValueError):
+             da.stack(flat=...)  # type: ignore
++
++
++class TestStackDtypePreservation:
++    """Test that stacking operations preserve coordinate dtypes.
++
++    Regression tests for https://github.com/pydata/xarray/issues/XXX
++    """
++
++    def test_stack_preserves_int32_dtype(self) -> None:
++        # Test that int32 coordinate dtype is preserved when stacking
++        ds = xr.Dataset(coords={"a": np.array([0], dtype="i4")})
++        original_dtype = ds["a"].values.dtype
++        stacked = ds.stack(b=("a",))
++        stacked_dtype = stacked["a"].values.dtype
++        assert original_dtype == stacked_dtype
++
++    def test_stack_preserves_various_int_dtypes(self) -> None:
++        # Test various integer dtypes are preserved
++        for dtype in ["int8", "int16", "int32", "uint8", "uint16", "uint32"]:
++            ds = xr.Dataset(coords={"a": np.array([0, 1, 2], dtype=dtype)})
++            original_dtype = ds["a"].values.dtype
++            stacked = ds.stack(b=("a",))
++            stacked_dtype = stacked["a"].values.dtype
++            assert original_dtype == stacked_dtype, f"dtype {dtype} not preserved"
++
++    def test_stack_preserves_float_dtypes(self) -> None:
++        # Test that float32 dtype is preserved
++        ds = xr.Dataset(coords={"a": np.array([0.0, 1.0], dtype="float32")})
++        original_dtype = ds["a"].values.dtype
++        stacked = ds.stack(b=("a",))
++        stacked_dtype = stacked["a"].values.dtype
++        assert original_dtype == stacked_dtype
++
++    def test_stack_dataarray_preserves_dtype(self) -> None:
++        # Test DataArray stacking preserves dtype
++        da = DataArray(
++            np.arange(6).reshape(2, 3),
++            coords={"x": np.array([0, 1], dtype="int32"), "y": np.array([0, 1, 2], dtype="int16")},
++            dims=["x", "y"],
++        )
++        stacked = da.stack(z=("x", "y"))
++        assert stacked.coords["x"].dtype == np.dtype("int32")
++        assert stacked.coords["y"].dtype == np.dtype("int16")

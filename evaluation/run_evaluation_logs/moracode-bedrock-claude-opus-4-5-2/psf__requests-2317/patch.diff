@@ -1,0 +1,99 @@
+diff --git a/requests/sessions.py b/requests/sessions.py
+index d701ff2e..af17d2f0 100644
+--- a/requests/sessions.py
++++ b/requests/sessions.py
+@@ -362,7 +362,7 @@ class Session(SessionRedirectMixin):
+ 
+         p = PreparedRequest()
+         p.prepare(
+-            method=request.method.upper(),
++            method=to_native_string(request.method).upper(),
+             url=request.url,
+             files=request.files,
+             data=request.data,
+@@ -425,9 +425,9 @@ class Session(SessionRedirectMixin):
+             If Tuple, ('cert', 'key') pair.
+         """
+ 
+-        method = builtin_str(method)
+-
+         # Create the Request.
++        method = to_native_string(method)
++
+         req = Request(
+             method = method.upper(),
+             url = url,
+diff --git a/test_requests.py b/test_requests.py
+index 467c5bc6..d2144417 100755
+--- a/test_requests.py
++++ b/test_requests.py
+@@ -1516,5 +1516,69 @@ def test_prepare_unicode_url():
+     )
+     assert_copy(p, p.copy())
+ 
++
++class TestBinaryMethodConversion(unittest.TestCase):
++    """Tests for handling of binary string HTTP methods.
++    
++    When a binary string like b'GET' is passed as the method parameter,
++    it should be properly decoded to 'GET', not converted to the string
++    representation "b'GET'".
++    
++    This is a regression test for the issue where builtin_str(b'GET') in
++    Python 3 would return "b'GET'" instead of 'GET'.
++    """
++
++    def test_binary_method_is_decoded_properly(self):
++        """Test that binary method names are properly decoded to strings."""
++        # Create a session and prepare a request with binary method
++        s = requests.Session()
++        req = requests.Request(b'GET', 'http://localhost/')
++        prep = s.prepare_request(req)
++        # The method should be 'GET', not "b'GET'"
++        assert prep.method == 'GET'
++
++    def test_binary_method_via_session_request(self):
++        """Test that binary method names work correctly through Session.request.
++        
++        This tests the fix in Session.request() where to_native_string is used
++        instead of builtin_str to properly handle binary strings.
++        """
++        s = requests.Session()
++        # Mock the send method to avoid making actual requests
++        # and to capture what was prepared
++        prepared_requests = []
++        original_send = s.send
++        
++        def mock_send(prep, **kwargs):
++            prepared_requests.append(prep)
++            # Return a mock response
++            r = requests.Response()
++            r.status_code = 200
++            r._content = b''
++            return r
++        
++        s.send = mock_send
++        
++        # Call request with a binary method
++        s.request(b'GET', 'http://localhost/')
++        
++        # Verify the prepared request has the correct method
++        assert len(prepared_requests) == 1
++        assert prepared_requests[0].method == 'GET'
++        assert prepared_requests[0].method != "b'GET'"
++
++    def test_various_binary_methods(self):
++        """Test that various binary HTTP methods are decoded correctly."""
++        methods = [b'GET', b'POST', b'PUT', b'DELETE', b'PATCH', b'HEAD', b'OPTIONS']
++        s = requests.Session()
++        
++        for method in methods:
++            req = requests.Request(method, 'http://localhost/')
++            prep = s.prepare_request(req)
++            expected = method.decode('ascii')
++            assert prep.method == expected, \
++                f"Expected {expected!r}, got {prep.method!r} for method {method!r}"
++
++
+ if __name__ == '__main__':
+     unittest.main()

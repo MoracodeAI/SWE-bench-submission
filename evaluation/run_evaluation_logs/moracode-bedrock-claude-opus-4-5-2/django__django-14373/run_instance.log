@@ -1,0 +1,85 @@
+2026-01-09 06:03:26,237 - INFO - Creating container for django__django-14373...
+2026-01-09 06:03:26,286 - INFO - Container for django__django-14373 created: 54e2bb6360f990f8b9123419f1c96cf6a48a23b1302f9e3656f4cc2e6e7d0d1d
+2026-01-09 06:03:26,397 - INFO - Container for django__django-14373 started: 54e2bb6360f990f8b9123419f1c96cf6a48a23b1302f9e3656f4cc2e6e7d0d1d
+2026-01-09 06:03:26,398 - INFO - Intermediate patch for django__django-14373 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14373/patch.diff, now applying to container...
+2026-01-09 06:03:26,493 - INFO - >>>>> Applied Patch:
+Checking patch django/utils/dateformat.py...
+Checking patch tests/utils_tests/test_dateformat.py...
+Applied patch django/utils/dateformat.py cleanly.
+Applied patch tests/utils_tests/test_dateformat.py cleanly.
+
+2026-01-09 06:03:32,677 - INFO - Git diff before:
+diff --git a/django/utils/dateformat.py b/django/utils/dateformat.py
+index 38e89c47bb..7e0d602bf4 100644
+--- a/django/utils/dateformat.py
++++ b/django/utils/dateformat.py
+@@ -313,8 +313,8 @@ class DateFormat(TimeFormat):
+         return '%02d' % (self.data.year % 100)
+ 
+     def Y(self):
+-        "Year, 4 digits; e.g. '1999'"
+-        return self.data.year
++        "Year, 4 digits with leading zeros; e.g. '1999'"
++        return '%04d' % self.data.year
+ 
+     def z(self):
+         """Day of the year, i.e. 1 to 366."""
+diff --git a/tests/utils_tests/test_dateformat.py b/tests/utils_tests/test_dateformat.py
+index c6d3ded80f..971a25a670 100644
+--- a/tests/utils_tests/test_dateformat.py
++++ b/tests/utils_tests/test_dateformat.py
+@@ -194,3 +194,28 @@ class DateFormatTests(SimpleTestCase):
+                     dateformat.format(datetime(2000, 1, 1, hour), 'g'),
+                     expected,
+                 )
++
++
++class DateFormatYearZeroPaddingTests(SimpleTestCase):
++    """Tests for Y specifier zero-padding with years < 1000."""
++
++    def test_Y_year_before_1000(self):
++        """Y specifier should return a 4-digit year with leading zeros."""
++        tests = [
++            (1, '0001'),
++            (4, '0004'),
++            (42, '0042'),
++            (99, '0099'),
++            (100, '0100'),
++            (476, '0476'),
++            (999, '0999'),
++            (1000, '1000'),
++            (1979, '1979'),
++            (2000, '2000'),
++        ]
++        for year, expected_year in tests:
++            with self.subTest(year=year):
++                self.assertEqual(
++                    dateformat.format(datetime(year, 1, 1), 'Y'),
++                    expected_year,
++                )
+2026-01-09 06:03:32,677 - INFO - Eval script for django__django-14373 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14373/eval.sh; copying to container...
+2026-01-09 06:03:37,656 - INFO - Test runtime: 4.93 seconds
+2026-01-09 06:03:37,656 - INFO - Test output for django__django-14373 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14373/test_output.txt
+2026-01-09 06:03:37,703 - INFO - Git diff after:
+diff --git a/django/utils/dateformat.py b/django/utils/dateformat.py
+index 38e89c47bb..7e0d602bf4 100644
+--- a/django/utils/dateformat.py
++++ b/django/utils/dateformat.py
+@@ -313,8 +313,8 @@ class DateFormat(TimeFormat):
+         return '%02d' % (self.data.year % 100)
+ 
+     def Y(self):
+-        "Year, 4 digits; e.g. '1999'"
+-        return self.data.year
++        "Year, 4 digits with leading zeros; e.g. '1999'"
++        return '%04d' % self.data.year
+ 
+     def z(self):
+         """Day of the year, i.e. 1 to 366."""
+2026-01-09 06:03:37,703 - INFO - Git diff changed after running eval script
+2026-01-09 06:03:37,703 - INFO - Grading answer for django__django-14373...
+2026-01-09 06:03:37,703 - INFO - report: {'django__django-14373': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_Y_format_year_before_1000 (utils_tests.test_dateformat.DateFormatTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_am_pm (utils_tests.test_dateformat.DateFormatTests)', 'test_date (utils_tests.test_dateformat.DateFormatTests)', 'test_date_formats (utils_tests.test_dateformat.DateFormatTests)', 'test_dateformat (utils_tests.test_dateformat.DateFormatTests)', 'test_datetime_with_local_tzinfo (utils_tests.test_dateformat.DateFormatTests)', 'test_datetime_with_tzinfo (utils_tests.test_dateformat.DateFormatTests)', 'test_day_of_year_leap (utils_tests.test_dateformat.DateFormatTests)', 'test_empty_format (utils_tests.test_dateformat.DateFormatTests)', 'test_epoch (utils_tests.test_dateformat.DateFormatTests)', 'test_futuredates (utils_tests.test_dateformat.DateFormatTests)', 'test_invalid_time_format_specifiers (utils_tests.test_dateformat.DateFormatTests)', 'test_microsecond (utils_tests.test_dateformat.DateFormatTests)', 'test_naive_ambiguous_datetime (utils_tests.test_dateformat.DateFormatTests)', 'test_naive_datetime (utils_tests.test_dateformat.DateFormatTests)', 'test_r_format_with_non_en_locale (utils_tests.test_dateformat.DateFormatTests)', 'test_time_formats (utils_tests.test_dateformat.DateFormatTests)', 'test_timezones (utils_tests.test_dateformat.DateFormatTests)', 'test_twelve_hour_format (utils_tests.test_dateformat.DateFormatTests)', 'test_y_format_year_before_1000 (utils_tests.test_dateformat.DateFormatTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14373: resolved: True
+2026-01-09 06:03:37,703 - INFO - Attempting to stop container sweb.eval.django__django-14373.moracode-run-007...
+2026-01-09 06:03:52,867 - INFO - Attempting to remove container sweb.eval.django__django-14373.moracode-run-007...
+2026-01-09 06:03:52,892 - INFO - Container sweb.eval.django__django-14373.moracode-run-007 removed.

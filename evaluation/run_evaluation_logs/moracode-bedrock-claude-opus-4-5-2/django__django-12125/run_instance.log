@@ -1,0 +1,143 @@
+2026-01-09 05:55:21,572 - INFO - Creating container for django__django-12125...
+2026-01-09 05:55:21,619 - INFO - Container for django__django-12125 created: 61c043c2b380e8ccf040cce331cae7dcdf2a241632bc218399699627b27abe69
+2026-01-09 05:55:21,735 - INFO - Container for django__django-12125 started: 61c043c2b380e8ccf040cce331cae7dcdf2a241632bc218399699627b27abe69
+2026-01-09 05:55:21,735 - INFO - Intermediate patch for django__django-12125 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12125/patch.diff, now applying to container...
+2026-01-09 05:55:21,836 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:54: trailing whitespace.
+        
+Checking patch django/db/migrations/serializer.py...
+Checking patch tests/migrations/test_writer.py...
+Applied patch django/db/migrations/serializer.py cleanly.
+Applied patch tests/migrations/test_writer.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 05:55:27,728 - INFO - Git diff before:
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 7d226955d5..13ad43af79 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -8,6 +8,7 @@ import math
+ import re
+ import types
+ import uuid
++from importlib import import_module
+ 
+ from django.conf import SettingsReference
+ from django.db import models
+@@ -95,7 +96,19 @@ class DeconstructableSerializer(BaseSerializer):
+             imports = {"from django.db import models"}
+             name = "models.%s" % name
+         else:
+-            imports = {"import %s" % module}
++            # Handle nested classes (e.g., "module.Outer.Inner" path)
++            # by finding the actual importable module.
++            module_parts = module.split(".")
++            for i in range(len(module_parts), 0, -1):
++                try:
++                    import_module(".".join(module_parts[:i]))
++                    # Found the actual module - use it for the import
++                    imports = {"import %s" % ".".join(module_parts[:i])}
++                    break
++                except ImportError:
++                    continue
++            else:
++                imports = {"import %s" % module}
+             name = path
+         return name, imports
+ 
+diff --git a/tests/migrations/test_writer.py b/tests/migrations/test_writer.py
+index ca924f35ec..54ecc20054 100644
+--- a/tests/migrations/test_writer.py
++++ b/tests/migrations/test_writer.py
+@@ -747,3 +747,48 @@ class WriterTests(SimpleTestCase):
+     def test_register_non_serializer(self):
+         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
+             MigrationWriter.register_serializer(complex, TestModel1)
++
++
++class NestedClassSerializationTests(SimpleTestCase):
++    """
++    Tests for serialization of nested/inner classes to ensure
++    makemigrations produces correct paths.
++    """
++
++    def test_serialize_nested_class_path(self):
++        """
++        Nested classes should have import pointing to the actual module,
++        not the outer class.
++        
++        Regression test for: makemigrations produces incorrect path for inner classes
++        """
++        # Define an outer class with a nested field class
++        class Outer:
++            class Inner(models.CharField):
++                pass
++
++        # Create field instance
++        field = Outer.Inner(max_length=20)
++        string, imports = MigrationWriter.serialize(field)
++
++        # The serialized string should contain the full path including Outer
++        self.assertIn('Outer.Inner', string)
++        # The import should be for the module, not 'migrations.test_writer.Outer'
++        self.assertEqual(imports, {'import migrations.test_writer'})
++
++    def test_serialize_nested_enum_class(self):
++        """
++        Test serialization of a nested enum class (as would be used as an
++        argument to fields like django-enumfields' EnumField).
++        """
++        class Thing:
++            class State(enum.Enum):
++                on = 'on'
++                off = 'off'
++
++        # Test that nested enum classes serialize with full path
++        string, imports = MigrationWriter.serialize(Thing.State.on)
++        # The serialized enum reference should include the full path through Thing
++        self.assertIn('Thing.State', string)
++        # The import should be for the module only, not 'migrations.test_writer.Thing'
++        self.assertEqual(imports, {'import migrations.test_writer'})
+2026-01-09 05:55:27,729 - INFO - Eval script for django__django-12125 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12125/eval.sh; copying to container...
+2026-01-09 05:55:34,648 - INFO - Test runtime: 6.88 seconds
+2026-01-09 05:55:34,648 - INFO - Test output for django__django-12125 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12125/test_output.txt
+2026-01-09 05:55:34,692 - INFO - Git diff after:
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 7d226955d5..13ad43af79 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -8,6 +8,7 @@ import math
+ import re
+ import types
+ import uuid
++from importlib import import_module
+ 
+ from django.conf import SettingsReference
+ from django.db import models
+@@ -95,7 +96,19 @@ class DeconstructableSerializer(BaseSerializer):
+             imports = {"from django.db import models"}
+             name = "models.%s" % name
+         else:
+-            imports = {"import %s" % module}
++            # Handle nested classes (e.g., "module.Outer.Inner" path)
++            # by finding the actual importable module.
++            module_parts = module.split(".")
++            for i in range(len(module_parts), 0, -1):
++                try:
++                    import_module(".".join(module_parts[:i]))
++                    # Found the actual module - use it for the import
++                    imports = {"import %s" % ".".join(module_parts[:i])}
++                    break
++                except ImportError:
++                    continue
++            else:
++                imports = {"import %s" % module}
+             name = path
+         return name, imports
+2026-01-09 05:55:34,693 - INFO - Git diff changed after running eval script
+2026-01-09 05:55:34,693 - INFO - Grading answer for django__django-12125...
+2026-01-09 05:55:34,693 - INFO - report: {'django__django-12125': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_serialize_nested_class (migrations.test_writer.WriterTests)', 'test_serialize_numbers (migrations.test_writer.WriterTests)']}, 'PASS_TO_PASS': {'success': ['test_args_kwargs_signature (migrations.test_writer.OperationWriterTests)', 'test_args_signature (migrations.test_writer.OperationWriterTests)', 'test_empty_signature (migrations.test_writer.OperationWriterTests)', 'test_expand_args_signature (migrations.test_writer.OperationWriterTests)', 'test_kwargs_signature (migrations.test_writer.OperationWriterTests)', 'test_multiline_args_signature (migrations.test_writer.OperationWriterTests)', 'test_nested_args_signature (migrations.test_writer.OperationWriterTests)', 'test_nested_operation_expand_args_signature (migrations.test_writer.OperationWriterTests)', 'test_custom_operation (migrations.test_writer.WriterTests)', 'test_deconstruct_class_arguments (migrations.test_writer.WriterTests)', 'test_migration_file_header_comments (migrations.test_writer.WriterTests)', 'test_migration_path (migrations.test_writer.WriterTests)', 'test_models_import_omitted (migrations.test_writer.WriterTests)', 'test_register_non_serializer (migrations.test_writer.WriterTests)', 'test_register_serializer (migrations.test_writer.WriterTests)', 'test_serialize_builtin_types (migrations.test_writer.WriterTests)', 'test_serialize_builtins (migrations.test_writer.WriterTests)', 'test_serialize_choices (migrations.test_writer.WriterTests)', 'test_serialize_class_based_validators (migrations.test_writer.WriterTests)', 'test_serialize_collections (migrations.test_writer.WriterTests)', 'test_serialize_compiled_regex (migrations.test_writer.WriterTests)', 'test_serialize_constants (migrations.test_writer.WriterTests)', 'test_serialize_datetime (migrations.test_writer.WriterTests)', 'test_serialize_empty_nonempty_tuple (migrations.test_writer.WriterTests)', 'test_serialize_enums (migrations.test_writer.WriterTests)', 'test_serialize_fields (migrations.test_writer.WriterTests)', 'test_serialize_frozensets (migrations.test_writer.WriterTests)', 'test_serialize_functions (migrations.test_writer.WriterTests)', 'test_serialize_functools_partial (migrations.test_writer.WriterTests)', 'test_serialize_functools_partialmethod (migrations.test_writer.WriterTests)', 'test_serialize_iterators (migrations.test_writer.WriterTests)', 'test_serialize_lazy_objects (migrations.test_writer.WriterTests)', "A reference in a local scope can't be serialized.", 'test_serialize_managers (migrations.test_writer.WriterTests)', 'test_serialize_multiline_strings (migrations.test_writer.WriterTests)', 'test_serialize_range (migrations.test_writer.WriterTests)', 'test_serialize_set (migrations.test_writer.WriterTests)', 'test_serialize_settings (migrations.test_writer.WriterTests)', 'test_serialize_strings (migrations.test_writer.WriterTests)', 'test_serialize_timedelta (migrations.test_writer.WriterTests)', 'test_serialize_type_none (migrations.test_writer.WriterTests)', 'An unbound method used within a class body can be serialized.', 'test_serialize_uuid (migrations.test_writer.WriterTests)', 'test_simple_migration (migrations.test_writer.WriterTests)', 'test_sorted_imports (migrations.test_writer.WriterTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12125: resolved: False
+2026-01-09 05:55:34,694 - INFO - Attempting to stop container sweb.eval.django__django-12125.moracode-run-007...
+2026-01-09 05:55:49,875 - INFO - Attempting to remove container sweb.eval.django__django-12125.moracode-run-007...
+2026-01-09 05:55:49,939 - INFO - Container sweb.eval.django__django-12125.moracode-run-007 removed.

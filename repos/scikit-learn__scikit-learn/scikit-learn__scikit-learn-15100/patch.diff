@@ -1,0 +1,132 @@
+diff --git a/sklearn/feature_extraction/tests/test_strip_accents_nfkd.py b/sklearn/feature_extraction/tests/test_strip_accents_nfkd.py
+new file mode 100644
+index 0000000000..4d3872fdd7
+--- /dev/null
++++ b/sklearn/feature_extraction/tests/test_strip_accents_nfkd.py
+@@ -0,0 +1,110 @@
++# -*- coding: utf-8 -*-
++"""
++Test for strip_accents_unicode handling strings already in NFKD form.
++
++This test validates the fix for the issue:
++https://github.com/scikit-learn/scikit-learn/issues/XXXXX
++
++strip_accents_unicode was incorrectly returning strings unchanged when
++they were already in NFKD form, even though they contained combining
++characters that should have been stripped.
++"""
++import unicodedata
++from sklearn.feature_extraction.text import strip_accents_unicode
++
++
++class TestStripAccentsUnicodeNFKD:
++    """Tests for strip_accents_unicode with strings already in NFKD form."""
++
++    def test_strip_accents_unicode_nfkd_input(self):
++        """Test that strings already in NFKD form are processed correctly.
++
++        This is a regression test for the bug where strip_accents_unicode
++        would return strings unchanged if they were already in NFKD form,
++        even if they contained combining characters that should be stripped.
++        """
++        # String with one code point: "LATIN SMALL LETTER N WITH TILDE"
++        s1 = chr(241)  # ñ
++
++        # String with two code points already in NFKD form:
++        # "LATIN SMALL LETTER N" followed by "COMBINING TILDE"
++        s2 = chr(110) + chr(771)  # n + combining tilde = ñ
++
++        # Both should be visually identical
++        assert s1 != s2  # But they are different strings
++        
++        # Verify s2 is already in NFKD form
++        assert unicodedata.normalize('NFKD', s2) == s2
++
++        # Both should produce the same result: "n"
++        result1 = strip_accents_unicode(s1)
++        result2 = strip_accents_unicode(s2)
++
++        assert result1 == 'n', f"Expected 'n', got {result1!r}"
++        assert result2 == 'n', f"Expected 'n', got {result2!r}"
++        assert result1 == result2
++
++    def test_strip_accents_unicode_already_normalized_with_multiple_accents(self):
++        """Test NFKD strings with multiple combining characters."""
++        # Create a string in NFKD form with multiple combining characters
++        # "a" + combining acute accent
++        s = 'a' + chr(769)  # a + combining acute = á
++        
++        # Verify it's already in NFKD form
++        assert unicodedata.normalize('NFKD', s) == s
++        
++        # Should strip all combining characters
++        result = strip_accents_unicode(s)
++        assert result == 'a', f"Expected 'a', got {result!r}"
++        
++        # Also test with multiple combining marks
++        s2 = 'o' + chr(771) + chr(769)  # o + combining tilde + combining acute
++        # NFKD will normalize to: o + combining acute + combining tilde (reorder)
++        s2_nfkd = unicodedata.normalize('NFKD', s2)
++        result2 = strip_accents_unicode(s2_nfkd)
++        assert result2 == 'o', f"Expected 'o', got {result2!r}"
++
++    def test_strip_accents_unicode_mixed_normalized_and_unnormalized(self):
++        """Test strings with both NFC and NFKD parts."""
++        # Mix of composed (NFC) and decomposed (NFKD) characters
++        # é (composed) + n + combining tilde (decomposed)
++        s = chr(233) + chr(110) + chr(771)  # é + n + combining tilde
++        
++        result = strip_accents_unicode(s)
++        assert result == 'en', f"Expected 'en', got {result!r}"
++
++    def test_strip_accents_unicode_all_combining_characters(self):
++        """Test string with only combining characters after base char."""
++        # Various combining diacritical marks after 'e'
++        combining_chars = [
++            chr(769),   # COMBINING ACUTE ACCENT
++            chr(768),   # COMBINING GRAVE ACCENT
++            chr(770),   # COMBINING CIRCUMFLEX ACCENT
++            chr(771),   # COMBINING TILDE
++            chr(772),   # COMBINING MACRON
++        ]
++        
++        for cc in combining_chars:
++            s = 'e' + cc
++            # Verify it's in NFKD form
++            assert unicodedata.normalize('NFKD', s) == s
++            result = strip_accents_unicode(s)
++            assert result == 'e', f"Expected 'e' for {s!r}, got {result!r}"
++
++    def test_strip_accents_unicode_pure_ascii_unchanged(self):
++        """Test that pure ASCII strings are returned correctly."""
++        s = 'hello world'
++        result = strip_accents_unicode(s)
++        assert result == s
++
++    def test_strip_accents_unicode_empty_string(self):
++        """Test that empty string returns empty string."""
++        result = strip_accents_unicode('')
++        assert result == ''
++
++    def test_strip_accents_unicode_text_with_spaces(self):
++        """Test text with spaces and NFKD characters."""
++        # "café" but with é in NFKD form (e + combining acute)
++        s = 'caf' + chr(101) + chr(769)
++        result = strip_accents_unicode(s)
++        assert result == 'cafe', f"Expected 'cafe', got {result!r}"
+diff --git a/sklearn/feature_extraction/text.py b/sklearn/feature_extraction/text.py
+index bb5a9d6467..11236d9582 100644
+--- a/sklearn/feature_extraction/text.py
++++ b/sklearn/feature_extraction/text.py
+@@ -130,10 +130,7 @@ def strip_accents_unicode(s):
+         ASCII equivalent.
+     """
+     normalized = unicodedata.normalize('NFKD', s)
+-    if normalized == s:
+-        return s
+-    else:
+-        return ''.join([c for c in normalized if not unicodedata.combining(c)])
++    return ''.join([c for c in normalized if not unicodedata.combining(c)])
+ 
+ 
+ def strip_accents_ascii(s):

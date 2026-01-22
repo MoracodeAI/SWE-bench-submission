@@ -1,0 +1,9 @@
+{"ts": "2026-01-08T02:36:23.990750+00:00", "approval_id": "92a1901f-3e02-4dcb-8596-02934517d5bf", "type": 1, "title": "Modify application.py", "description": "+1 -1 lines"}
+{"ts": "2026-01-08T02:37:06.836509+00:00", "approval_id": "a85f90f2-9827-422a-af1c-218a548e6945", "type": 0, "title": "Create conf.py", "description": "Create: 4 lines"}
+{"ts": "2026-01-08T02:37:11.124927+00:00", "approval_id": "1e63d6bf-673a-49e3-89e8-43d45d1eab64", "type": 0, "title": "Create index.rst", "description": "Create: 4 lines"}
+{"ts": "2026-01-08T02:37:19.057971+00:00", "approval_id": "e44cb98f-847d-49e9-b465-7b46c89198c3", "type": 0, "title": "Create sphinx.po", "description": "Create: 15 lines"}
+{"ts": "2026-01-08T02:37:33.376934+00:00", "approval_id": "9b0ee7b4-6ca3-480c-925b-def11c16ea61", "type": 0, "title": "Create test_locale_override.py", "description": "Create: 72 lines"}
+{"ts": "2026-01-08T02:37:38.808078+00:00", "approval_id": "a48e9092-224f-4b7c-a350-6b28706c921a", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:37:45.531336+00:00", "approval_id": "13708a12-f27a-4491-b33a-8ac2bfff63d0", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:37:51.205183+00:00", "approval_id": "41e1613d-9cfb-4606-9a05-d1a807e65b2d", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}
+{"ts": "2026-01-08T02:38:02.186832+00:00", "approval_id": "3106ccea-ee2b-4227-8da3-f1096d9a690f", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/sphinx-doc__sphinx/commi...", "description": "Risk level: low"}

@@ -1,0 +1,132 @@
+diff --git a/sphinx/application.py b/sphinx/application.py
+index 385b74d8a..776db7b51 100644
+--- a/sphinx/application.py
++++ b/sphinx/application.py
+@@ -293,7 +293,7 @@ class Sphinx:
+                 if catalog.domain == 'sphinx' and catalog.is_outdated():
+                     catalog.write_mo(self.config.language)
+ 
+-            locale_dirs = [None, path.join(package_dir, 'locale')] + list(repo.locale_dirs)
++            locale_dirs = list(repo.locale_dirs) + [path.join(package_dir, 'locale'), None]
+             self.translator, has_translation = locale.init(locale_dirs, self.config.language)
+             if has_translation or self.config.language == 'en':
+                 # "en" never needs to be translated
+diff --git a/tests/roots/test-locale-override/conf.py b/tests/roots/test-locale-override/conf.py
+new file mode 100644
+index 000000000..7e3ac025f
+--- /dev/null
++++ b/tests/roots/test-locale-override/conf.py
+@@ -0,0 +1,4 @@
++project = 'Locale Override Test'
++source_suffix = '.rst'
++language = 'xx'
++locale_dirs = ['locale']
+diff --git a/tests/roots/test-locale-override/index.rst b/tests/roots/test-locale-override/index.rst
+new file mode 100644
+index 000000000..0cb289c4a
+--- /dev/null
++++ b/tests/roots/test-locale-override/index.rst
+@@ -0,0 +1,4 @@
++Test
++====
++
++This is a test document.
+diff --git a/tests/roots/test-locale-override/locale/xx/LC_MESSAGES/sphinx.po b/tests/roots/test-locale-override/locale/xx/LC_MESSAGES/sphinx.po
+new file mode 100644
+index 000000000..4db8fc8a5
+--- /dev/null
++++ b/tests/roots/test-locale-override/locale/xx/LC_MESSAGES/sphinx.po
+@@ -0,0 +1,15 @@
++# Test PO file for overriding Sphinx built-in messages.
++msgid ""
++msgstr ""
++"Project-Id-Version: test 1.0\n"
++"Language: xx\n"
++"Content-Type: text/plain; charset=UTF-8\n"
++
++msgid "Fig. %s"
++msgstr "FIGURE %s"
++
++msgid "Table %s"
++msgstr "TABLE %s"
++
++msgid "Listing %s"
++msgstr "CODE-BLOCK %s"
+diff --git a/tests/test_locale_override.py b/tests/test_locale_override.py
+new file mode 100644
+index 000000000..7a464350e
+--- /dev/null
++++ b/tests/test_locale_override.py
+@@ -0,0 +1,72 @@
++"""
++    test_locale_override
++    ~~~~~~~~~~~~~~~~~~~~
++
++    Test that user-provided locale/<language>/LC_MESSAGES/sphinx.po 
++    translations take priority over built-in Sphinx translations.
++
++    This is a regression test for the bug reported where custom sphinx.po
++    translations were being ignored in favor of the official translations.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx import locale
++
++
++class TestLocaleOverride:
++    """Test class for locale override functionality."""
++
++    @pytest.fixture(autouse=True)
++    def cleanup_translations(self):
++        """Clean up translations after each test."""
++        yield
++        locale.translators.clear()
++
++    @pytest.mark.sphinx('dummy', testroot='locale-override')
++    def test_locale_override(self, app):
++        """
++        Test that user-provided sphinx.po translations override built-in ones.
++        
++        This verifies that when a user provides locale/<language>/LC_MESSAGES/sphinx.po
++        with custom translations, those translations take priority over the built-in
++        Sphinx translations for the same language.
++        """
++        # Build the app to trigger i18n initialization
++        app.build()
++        
++        # Get the translator function for the sphinx catalog
++        translator = locale.get_translator('sphinx')
++        
++        # These messages should use our custom translations from the user's sphinx.po
++        # Not the built-in Sphinx translations
++        assert translator.gettext('Fig. %s') == 'FIGURE %s'
++        assert translator.gettext('Table %s') == 'TABLE %s'
++        assert translator.gettext('Listing %s') == 'CODE-BLOCK %s'
++
++    @pytest.mark.sphinx('dummy', testroot='locale-override')
++    def test_locale_dirs_order(self, app):
++        """
++        Test that locale_dirs from config are properly ordered for priority.
++        
++        User-provided locale directories should come before the built-in 
++        Sphinx locale directory in the search order.
++        """
++        # The app initialization should have set up the translations
++        # with user directories having higher priority
++        app.build()
++        
++        # Verify the translation is from user's locale, not built-in
++        translator = locale.get_translator('sphinx')
++        result = translator.gettext('Fig. %s')
++        
++        # If the fix is working, this should NOT be the original 'Fig. %s'
++        # but rather our override 'FIGURE %s'
++        assert result != 'Fig. %s', (
++            "User's sphinx.po translation was not applied. "
++            "The locale directory order may be incorrect."
++        )
++        assert result == 'FIGURE %s'

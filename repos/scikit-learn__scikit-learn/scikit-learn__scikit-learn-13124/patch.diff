@@ -1,0 +1,220 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f8691..74259de7da 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -620,7 +620,7 @@ class StratifiedKFold(_BaseKFold):
+         super().__init__(n_splits, shuffle, random_state)
+ 
+     def _make_test_folds(self, X, y=None):
+-        rng = self.random_state
++        rng = check_random_state(self.random_state)
+         y = np.asarray(y)
+         type_of_target_y = type_of_target(y)
+         allowed_target_types = ('binary', 'multiclass')
+diff --git a/sklearn/model_selection/tests/test_stratified_kfold_shuffle.py b/sklearn/model_selection/tests/test_stratified_kfold_shuffle.py
+new file mode 100644
+index 0000000000..285529df2d
+--- /dev/null
++++ b/sklearn/model_selection/tests/test_stratified_kfold_shuffle.py
+@@ -0,0 +1,201 @@
++"""
++Tests for StratifiedKFold shuffle behavior.
++
++This test module verifies that StratifiedKFold properly shuffles samples
++within each class when shuffle=True, ensuring that different random_state
++values produce different fold assignments, not just different fold orders.
++
++Regression test for: https://github.com/scikit-learn/scikit-learn/issues/13164
++"""
++
++import numpy as np
++import pytest
++from sklearn.model_selection import StratifiedKFold
++
++
++class TestStratifiedKFoldShuffle:
++    """Test class for StratifiedKFold shuffle functionality."""
++    
++    def test_shuffle_produces_different_sample_pairings(self):
++        """Test that shuffle=True produces different sample pairings with different seeds.
++        
++        This is the core test for the bug fix. With the bug, samples from different
++        classes would always be paired together regardless of shuffle setting
++        (e.g., sample 0 from class 0 always with sample 0 from class 1).
++        
++        After the fix, different random_state values should produce different
++        sample pairings across classes.
++        """
++        samples_per_class = 10
++        n_splits = 10
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        # Get test indices from two different random states
++        kf1 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=1)
++        kf2 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=2)
++        
++        test_sets_1 = [set(test) for _, test in kf1.split(X, y)]
++        test_sets_2 = [set(test) for _, test in kf2.split(X, y)]
++        
++        # The actual test folds (not just their order) should be different
++        # At least some of the test sets should have different compositions
++        all_same = all(ts1 == ts2 for ts1, ts2 in zip(test_sets_1, test_sets_2))
++        assert not all_same, (
++            "Different random states should produce different fold compositions, "
++            "not just different fold orders"
++        )
++    
++    def test_shuffle_different_from_no_shuffle(self):
++        """Test that shuffle=True produces different folds than shuffle=False."""
++        samples_per_class = 10
++        n_splits = 5
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        kf_no_shuffle = StratifiedKFold(n_splits=n_splits, shuffle=False)
++        kf_shuffle = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        
++        folds_no_shuffle = list(kf_no_shuffle.split(X, y))
++        folds_shuffle = list(kf_shuffle.split(X, y))
++        
++        # Check that at least one fold is different
++        some_different = False
++        for (train1, test1), (train2, test2) in zip(folds_no_shuffle, folds_shuffle):
++            if set(test1) != set(test2):
++                some_different = True
++                break
++        
++        assert some_different, (
++            "Shuffled folds should differ from non-shuffled folds"
++        )
++    
++    def test_shuffle_reproducibility_with_same_seed(self):
++        """Test that the same random_state produces the same splits."""
++        samples_per_class = 10
++        n_splits = 5
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        kf1 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        kf2 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        
++        folds1 = [(list(train), list(test)) for train, test in kf1.split(X, y)]
++        folds2 = [(list(train), list(test)) for train, test in kf2.split(X, y)]
++        
++        assert folds1 == folds2, (
++            "Same random_state should produce identical splits"
++        )
++    
++    def test_shuffle_with_multiple_calls(self):
++        """Test that multiple calls with same instance produce same splits."""
++        samples_per_class = 10
++        n_splits = 5
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        kf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        
++        folds1 = [(list(train), list(test)) for train, test in kf.split(X, y)]
++        folds2 = [(list(train), list(test)) for train, test in kf.split(X, y)]
++        
++        assert folds1 == folds2, (
++            "Multiple calls to split() with same instance should produce same splits"
++        )
++    
++    def test_shuffle_maintains_stratification(self):
++        """Test that shuffling still maintains class balance in each fold."""
++        samples_per_class = 20
++        n_splits = 5
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        kf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        
++        for train_idx, test_idx in kf.split(X, y):
++            # Check that test set has equal representation from each class
++            y_test = y[test_idx]
++            class_counts = np.bincount(y_test)
++            
++            # With 20 samples per class and 5 folds, we expect 4 samples per class per fold
++            expected_per_class = samples_per_class // n_splits
++            assert np.allclose(class_counts, expected_per_class), (
++                f"Expected {expected_per_class} samples per class in test set, "
++                f"got {class_counts}"
++            )
++    
++    def test_shuffle_with_unbalanced_classes(self):
++        """Test shuffle works correctly with unbalanced classes."""
++        X = np.arange(30)
++        y = np.array([0] * 20 + [1] * 10)  # 2:1 ratio
++        
++        n_splits = 5
++        kf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
++        
++        for train_idx, test_idx in kf.split(X, y):
++            y_test = y[test_idx]
++            class_0_count = np.sum(y_test == 0)
++            class_1_count = np.sum(y_test == 1)
++            
++            # With 20 class-0 and 10 class-1, and 5 folds:
++            # expect 4 class-0 and 2 class-1 per fold
++            assert class_0_count == 4, f"Expected 4 class-0 samples, got {class_0_count}"
++            assert class_1_count == 2, f"Expected 2 class-1 samples, got {class_1_count}"
++    
++    def test_shuffle_cross_class_pairing_varies(self):
++        """Test that which samples from different classes end up together varies.
++        
++        This is the specific test case from the bug report. Before the fix,
++        sample i from class 0 would always be paired with sample i from class 1.
++        """
++        samples_per_class = 10
++        n_splits = 10
++        
++        X = np.arange(samples_per_class * 2)
++        y = np.array([0] * samples_per_class + [1] * samples_per_class)
++        
++        # Indices for class 0 are 0-9, for class 1 are 10-19
++        class_0_indices = set(range(samples_per_class))
++        class_1_indices = set(range(samples_per_class, samples_per_class * 2))
++        
++        def get_pairings(kf):
++            """Get which class-0 sample is paired with which class-1 sample in each fold."""
++            pairings = []
++            for _, test_idx in kf.split(X, y):
++                test_set = set(test_idx)
++                c0 = test_set & class_0_indices
++                c1 = test_set & class_1_indices
++                # Store as (class_0_idx, class_1_idx - offset)
++                pairings.append((
++                    sorted(c0),
++                    sorted(i - samples_per_class for i in c1)
++                ))
++            return pairings
++        
++        kf1 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=1)
++        kf2 = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=2)
++        
++        pairings1 = get_pairings(kf1)
++        pairings2 = get_pairings(kf2)
++        
++        # The pairings should be different - not just reordered
++        # Check that at least one fold has a different pairing pattern
++        different_pairings = False
++        for (c0_1, c1_1), (c0_2, c1_2) in zip(pairings1, pairings2):
++            if c0_1 != c1_1 or c0_2 != c1_2:
++                # At least one has different class-0 and class-1 indices
++                different_pairings = True
++                break
++        
++        # More importantly, check the pairings themselves differ across seeds
++        pairings1_flat = set(tuple(c0 + c1) for c0, c1 in pairings1)
++        pairings2_flat = set(tuple(c0 + c1) for c0, c1 in pairings2)
++        
++        assert pairings1_flat != pairings2_flat, (
++            "Different random states should produce different cross-class pairings"
++        )

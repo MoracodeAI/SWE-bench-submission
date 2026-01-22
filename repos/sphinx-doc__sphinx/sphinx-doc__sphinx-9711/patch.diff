@@ -1,0 +1,128 @@
+diff --git a/sphinx/extension.py b/sphinx/extension.py
+index 7ec6c8518..f455e675c 100644
+--- a/sphinx/extension.py
++++ b/sphinx/extension.py
+@@ -10,6 +10,8 @@
+ 
+ from typing import TYPE_CHECKING, Any, Dict
+ 
++from packaging.version import Version
++
+ from sphinx.config import Config
+ from sphinx.errors import VersionRequirementError
+ from sphinx.locale import __
+@@ -51,7 +53,13 @@ def verify_needs_extensions(app: "Sphinx", config: Config) -> None:
+                               'but it is not loaded.'), extname)
+             continue
+ 
+-        if extension.version == 'unknown version' or reqversion > extension.version:
++        if extension.version == 'unknown version':
++            raise VersionRequirementError(__('This project needs the extension %s at least in '
++                                             'version %s and therefore cannot be built with '
++                                             'the loaded version (%s).') %
++                                          (extname, reqversion, extension.version))
++
++        if Version(extension.version) < Version(reqversion):
+             raise VersionRequirementError(__('This project needs the extension %s at least in '
+                                              'version %s and therefore cannot be built with '
+                                              'the loaded version (%s).') %
+diff --git a/tests/test_extension.py b/tests/test_extension.py
+new file mode 100644
+index 000000000..2932f10f1
+--- /dev/null
++++ b/tests/test_extension.py
+@@ -0,0 +1,94 @@
++"""
++    test_extension
++    ~~~~~~~~~~~~~~
++
++    Test sphinx.extension module.
++
++    :copyright: Copyright 2007-2021 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx.errors import VersionRequirementError
++from sphinx.extension import Extension, verify_needs_extensions
++
++
++class TestVerifyNeedsExtensions:
++    """Tests for verify_needs_extensions function.
++
++    This test class validates that needs_extensions properly compares
++    version numbers using semantic versioning instead of string comparison.
++    See: https://github.com/sphinx-doc/sphinx/issues/9382
++    """
++
++    def test_version_comparison_with_double_digit_minor(self, app):
++        """Test that version 0.10.0 is correctly considered >= 0.6.0.
++
++        This tests the bug where string comparison would incorrectly
++        determine that '0.6' > '0.10' (because '6' > '1' in string comparison).
++        """
++        # Create a mock extension with version 0.10.0
++        ext = Extension('mockext', None, version='0.10.0')
++        app.extensions['mockext'] = ext
++
++        # This should NOT raise an error - 0.10.0 >= 0.6.0
++        app.config.needs_extensions = {'mockext': '0.6.0'}
++        # Should not raise - version 0.10.0 satisfies requirement 0.6.0
++        verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_higher_version_satisfies_lower_requirement(self, app):
++        """Test that a higher version satisfies a lower version requirement."""
++        ext = Extension('mockext', None, version='2.0.0')
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '1.0.0'}
++        # Should not raise - version 2.0.0 satisfies requirement 1.0.0
++        verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_same_version(self, app):
++        """Test that the same version satisfies the requirement."""
++        ext = Extension('mockext', None, version='1.5.0')
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '1.5.0'}
++        # Should not raise - version 1.5.0 satisfies requirement 1.5.0
++        verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_lower_version_fails(self, app):
++        """Test that a lower version fails the requirement check."""
++        ext = Extension('mockext', None, version='0.5.0')
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '0.6.0'}
++        # Should raise - version 0.5.0 does not satisfy requirement 0.6.0
++        with pytest.raises(VersionRequirementError):
++            verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_unknown_version_fails(self, app):
++        """Test that unknown version fails the requirement check."""
++        ext = Extension('mockext', None)  # No version specified, defaults to 'unknown version'
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '0.6.0'}
++        # Should raise - unknown version cannot satisfy any requirement
++        with pytest.raises(VersionRequirementError):
++            verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_patch_versions(self, app):
++        """Test version comparison with patch version numbers."""
++        ext = Extension('mockext', None, version='1.2.10')
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '1.2.9'}
++        # Should not raise - version 1.2.10 satisfies requirement 1.2.9
++        verify_needs_extensions(app, app.config)
++
++    def test_version_comparison_without_patch(self, app):
++        """Test version comparison with versions that lack patch numbers."""
++        ext = Extension('mockext', None, version='0.10')
++        app.extensions['mockext'] = ext
++
++        app.config.needs_extensions = {'mockext': '0.6'}
++        # Should not raise - version 0.10 satisfies requirement 0.6
++        verify_needs_extensions(app, app.config)

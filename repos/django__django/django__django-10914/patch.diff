@@ -1,0 +1,54 @@
+diff --git a/django/conf/global_settings.py b/django/conf/global_settings.py
+index acee9887d2..bdeec80610 100644
+--- a/django/conf/global_settings.py
++++ b/django/conf/global_settings.py
+@@ -304,7 +304,7 @@ FILE_UPLOAD_TEMP_DIR = None
+ 
+ # The numeric mode to set newly-uploaded files to. The value should be a mode
+ # you'd pass directly to os.chmod; see https://docs.python.org/library/os.html#files-and-directories.
+-FILE_UPLOAD_PERMISSIONS = None
++FILE_UPLOAD_PERMISSIONS = 0o644
+ 
+ # The numeric mode to assign to newly-created directories, when uploading files.
+ # The value should be a mode as you'd pass to os.chmod;
+diff --git a/tests/file_storage/tests.py b/tests/file_storage/tests.py
+index 434869554c..4b217c48b5 100644
+--- a/tests/file_storage/tests.py
++++ b/tests/file_storage/tests.py
+@@ -996,3 +996,36 @@ class FileLikeObjectTestCase(LiveServerTestCase):
+         remote_file = urlopen(self.live_server_url + '/')
+         with self.storage.open(stored_filename) as stored_file:
+             self.assertEqual(stored_file.read(), remote_file.read())
++
++
++@unittest.skipIf(sys.platform.startswith('win'), "Windows only partially supports umasks and chmod.")
++class FileUploadPermissionsDefaultTests(unittest.TestCase):
++    """
++    Tests for the default FILE_UPLOAD_PERMISSIONS setting (0o644).
++    
++    This ensures that uploaded files have consistent permissions regardless
++    of whether they were stored via MemoryUploadedFile or TemporaryUploadedFile.
++    """
++    def setUp(self):
++        self.storage_dir = tempfile.mkdtemp()
++
++    def tearDown(self):
++        shutil.rmtree(self.storage_dir)
++
++    def test_default_file_upload_permissions(self):
++        """
++        The default FILE_UPLOAD_PERMISSIONS should be 0o644 to ensure
++        consistent file permissions for uploaded files.
++        """
++        from django.conf import settings
++        self.assertEqual(settings.FILE_UPLOAD_PERMISSIONS, 0o644)
++
++    def test_file_upload_default_permissions_applied(self):
++        """
++        Files uploaded using the default FILE_UPLOAD_PERMISSIONS setting
++        should have permissions of 0o644.
++        """
++        storage = FileSystemStorage(self.storage_dir)
++        name = storage.save("test_file", ContentFile("test content"))
++        actual_mode = os.stat(storage.path(name))[0] & 0o777
++        self.assertEqual(actual_mode, 0o644)

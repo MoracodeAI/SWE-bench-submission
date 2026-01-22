@@ -1,0 +1,69 @@
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index 3a72ab606c..b4364113c6 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -465,6 +465,12 @@ def _print_Symbol(self, expr):
+         else:
+             return name
+ 
++    def _print_Min(self, expr):
++        return "min({})".format(", ".join(self._print(arg) for arg in expr.args))
++
++    def _print_Max(self, expr):
++        return "max({})".format(", ".join(self._print(arg) for arg in expr.args))
++
+     _print_lowergamma = CodePrinter._print_not_supported
+     _print_uppergamma = CodePrinter._print_not_supported
+     _print_fresnelc = CodePrinter._print_not_supported
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index 9c1285d7dd..e4278fb675 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -392,3 +392,47 @@ def test_numerical_accuracy_functions():
+     assert prntr.doprint(expm1(x)) == 'numpy.expm1(x)'
+     assert prntr.doprint(log1p(x)) == 'numpy.log1p(x)'
+     assert prntr.doprint(cosm1(x)) == 'scipy.special.cosm1(x)'
++
++
++class TestPythonCodePrinterMinMax:
++    """Test class for Min and Max support in PythonCodePrinter."""
++
++    def test_pycode_min_basic(self):
++        from sympy.functions.elementary.miscellaneous import Min
++        a, b = symbols('a b')
++        assert pycode(Min(a, b)) == 'min(a, b)'
++
++    def test_pycode_max_basic(self):
++        from sympy.functions.elementary.miscellaneous import Max
++        a, b = symbols('a b')
++        assert pycode(Max(a, b)) == 'max(a, b)'
++
++    def test_pycode_min_multiple_args(self):
++        from sympy.functions.elementary.miscellaneous import Min
++        a, b, c = symbols('a b c')
++        assert pycode(Min(a, b, c)) == 'min(a, b, c)'
++
++    def test_pycode_max_multiple_args(self):
++        from sympy.functions.elementary.miscellaneous import Max
++        a, b, c = symbols('a b c')
++        assert pycode(Max(a, b, c)) == 'max(a, b, c)'
++
++    def test_pycode_min_max_combined(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        a, b = symbols('a b')
++        assert pycode(Min(a, b) + Max(a, b)) == 'max(a, b) + min(a, b)'
++
++    def test_pycode_nested_min_max(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        a, b, c = symbols('a b c')
++        assert pycode(Min(a, Max(b, c))) == 'min(a, max(b, c))'
++        assert pycode(Max(a, Min(b, c))) == 'max(a, min(b, c))'
++
++    def test_PythonCodePrinter_min_max(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        prntr = PythonCodePrinter()
++        a, b, c = symbols('a b c')
++        assert prntr.doprint(Min(a, b)) == 'min(a, b)'
++        assert prntr.doprint(Max(a, b)) == 'max(a, b)'
++        assert prntr.doprint(Min(a, b, c)) == 'min(a, b, c)'
++        assert prntr.doprint(Max(a, b, c)) == 'max(a, b, c)'

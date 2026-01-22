@@ -1,0 +1,80 @@
+diff --git a/django/urls/base.py b/django/urls/base.py
+index 0e1c3d909c..a63475beeb 100644
+--- a/django/urls/base.py
++++ b/django/urls/base.py
+@@ -7,7 +7,7 @@ from django.utils.functional import lazy
+ from django.utils.translation import override
+ 
+ from .exceptions import NoReverseMatch, Resolver404
+-from .resolvers import get_ns_resolver, get_resolver
++from .resolvers import _get_resolver, get_ns_resolver, get_resolver
+ from .utils import get_callable
+ 
+ # SCRIPT_NAME prefixes for each thread are stored here. If there's no entry for
+@@ -92,7 +92,7 @@ reverse_lazy = lazy(reverse, str)
+ 
+ def clear_url_caches():
+     get_callable.cache_clear()
+-    get_resolver.cache_clear()
++    _get_resolver.cache_clear()
+     get_ns_resolver.cache_clear()
+ 
+ 
+diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
+index 247e3680c0..2c9657b0c7 100644
+--- a/django/urls/resolvers.py
++++ b/django/urls/resolvers.py
+@@ -63,10 +63,14 @@ class ResolverMatch:
+         )
+ 
+ 
+-@functools.lru_cache(maxsize=None)
+ def get_resolver(urlconf=None):
+     if urlconf is None:
+         urlconf = settings.ROOT_URLCONF
++    return _get_resolver(urlconf)
++
++
++@functools.lru_cache(maxsize=None)
++def _get_resolver(urlconf):
+     return URLResolver(RegexPattern(r'^/'), urlconf)
+ 
+ 
+diff --git a/tests/urlpatterns_reverse/tests.py b/tests/urlpatterns_reverse/tests.py
+index d26923ab9d..b653bf97f1 100644
+--- a/tests/urlpatterns_reverse/tests.py
++++ b/tests/urlpatterns_reverse/tests.py
+@@ -1302,3 +1302,33 @@ class LookaheadTests(SimpleTestCase):
+             with self.subTest(name=name, kwargs=kwargs):
+                 with self.assertRaises(NoReverseMatch):
+                     reverse(name, kwargs=kwargs)
++
++
++@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
++class GetResolverCacheTests(SimpleTestCase):
++    """
++    Tests for get_resolver() caching behavior to ensure the same URLResolver
++    instance is returned when called with None and with settings.ROOT_URLCONF.
++    """
++
++    def test_resolver_cache_with_none_and_explicit_urlconf(self):
++        """
++        get_resolver(None) and get_resolver(settings.ROOT_URLCONF) should
++        return the same cached URLResolver instance.
++
++        This ensures that URLResolver._populate() is not called multiple times
++        unnecessarily, which is wasteful for applications with many routes.
++        """
++        from django.urls import clear_url_caches
++
++        # Clear caches to start fresh
++        clear_url_caches()
++
++        # Get resolver with None (should use ROOT_URLCONF internally)
++        resolver_none = get_resolver(None)
++
++        # Get resolver with explicit ROOT_URLCONF
++        resolver_explicit = get_resolver(settings.ROOT_URLCONF)
++
++        # They should be the same instance (cached)
++        self.assertIs(resolver_none, resolver_explicit)

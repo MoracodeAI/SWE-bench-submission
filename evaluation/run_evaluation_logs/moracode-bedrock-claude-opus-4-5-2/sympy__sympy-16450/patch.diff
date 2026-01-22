@@ -1,0 +1,221 @@
+diff --git a/sympy/simplify/simplify.py b/sympy/simplify/simplify.py
+index c6b511f206..29c994c0ef 100644
+--- a/sympy/simplify/simplify.py
++++ b/sympy/simplify/simplify.py
+@@ -251,8 +251,17 @@ def posify(eq):
+             eq[i] = e.subs(reps)
+         return f(eq), {r: s for s, r in reps.items()}
+ 
+-    reps = {s: Dummy(s.name, positive=True)
+-                 for s in eq.free_symbols if s.is_positive is None}
++    reps = {}
++    for s in eq.free_symbols:
++        if s.is_positive is None:
++            # Preserve assumptions that are compatible with positive
++            assumptions = {'positive': True}
++            # Copy over assumptions that should be preserved
++            for key in ('finite', 'integer', 'rational', 'prime',
++                        'even', 'odd', 'commutative'):
++                if key in s._assumptions.generator:
++                    assumptions[key] = s._assumptions.generator[key]
++            reps[s] = Dummy(s.name, **assumptions)
+     eq = eq.subs(reps)
+     return eq, {r: s for s, r in reps.items()}
+ 
+diff --git a/sympy/simplify/tests/test_posify_assumptions.py b/sympy/simplify/tests/test_posify_assumptions.py
+new file mode 100644
+index 0000000000..ede8f79f63
+--- /dev/null
++++ b/sympy/simplify/tests/test_posify_assumptions.py
+@@ -0,0 +1,191 @@
++"""
++Tests for posify preserving assumptions.
++
++Issue: posify was ignoring is_finite (and other) assumptions when creating
++replacement symbols.
++"""
++from sympy import Symbol, posify, symbols
++
++
++class TestPosifyPreservesAssumptions:
++    """Test class for posify assumption preservation."""
++
++    def test_posify_preserves_finite(self):
++        """Test that posify preserves the finite assumption."""
++        x = Symbol('x', finite=True)
++        assert x.is_finite is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_finite is True
++
++    def test_posify_preserves_integer(self):
++        """Test that posify preserves the integer assumption."""
++        x = Symbol('x', integer=True)
++        assert x.is_integer is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_integer is True
++
++    def test_posify_preserves_rational(self):
++        """Test that posify preserves the rational assumption."""
++        x = Symbol('x', rational=True)
++        assert x.is_rational is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_rational is True
++
++    def test_posify_preserves_prime(self):
++        """Test that posify preserves the prime assumption."""
++        x = Symbol('x', prime=True)
++        # prime implies positive, so posify doesn't need to replace it
++        # Let's test with a symbol that needs replacement but also has prime
++        # Actually prime implies positive, so let's check a different case
++        xp, reps = posify(x)
++        # Since prime implies positive, x won't be replaced
++        assert xp == x
++        assert reps == {}
++
++    def test_posify_preserves_even(self):
++        """Test that posify preserves the even assumption."""
++        x = Symbol('x', even=True)
++        assert x.is_even is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_even is True
++
++    def test_posify_preserves_odd(self):
++        """Test that posify preserves the odd assumption."""
++        x = Symbol('x', odd=True)
++        assert x.is_odd is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_odd is True
++
++    def test_posify_preserves_commutative_false(self):
++        """Test that posify preserves the commutative=False assumption."""
++        x = Symbol('x', commutative=False)
++        assert x.is_commutative is False
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_commutative is False
++
++    def test_posify_preserves_multiple_assumptions(self):
++        """Test that posify preserves multiple assumptions at once."""
++        x = Symbol('x', finite=True, integer=True)
++        assert x.is_finite is True
++        assert x.is_integer is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_finite is True
++        assert xp.is_integer is True
++
++    def test_posify_preserves_finite_rational(self):
++        """Test that posify preserves finite and rational assumptions."""
++        x = Symbol('x', finite=True, rational=True)
++        assert x.is_finite is True
++        assert x.is_rational is True
++
++        xp, reps = posify(x)
++        assert xp.is_positive is True
++        assert xp.is_finite is True
++        assert xp.is_rational is True
++
++    def test_posify_with_expression(self):
++        """Test that posify preserves assumptions in expressions."""
++        x = Symbol('x', finite=True)
++        y = Symbol('y', integer=True)
++
++        expr = x + y
++        expr_p, reps = posify(expr)
++
++        # Find the posified symbols
++        for new_sym, old_sym in reps.items():
++            if old_sym == x:
++                assert new_sym.is_finite is True
++                assert new_sym.is_positive is True
++            elif old_sym == y:
++                assert new_sym.is_integer is True
++                assert new_sym.is_positive is True
++
++    def test_posify_does_not_replace_positive(self):
++        """Test that posify doesn't replace already positive symbols."""
++        p = Symbol('p', positive=True)
++        xp, reps = posify(p)
++        assert xp == p
++        assert reps == {}
++
++    def test_posify_does_not_replace_negative(self):
++        """Test that posify doesn't replace negative symbols."""
++        n = Symbol('n', negative=True)
++        xp, reps = posify(n)
++        assert xp == n
++        assert reps == {}
++
++    def test_posify_issue_example(self):
++        """Test the exact example from the issue."""
++        x = Symbol('x', finite=True)
++        assert x._assumptions.generator.get('finite') is True
++        assert x.is_finite is True
++
++        xp, _ = posify(x)
++        # The main fix: xp.is_finite should be True, not None
++        assert xp.is_finite is True
++
++
++def test_posify_finite_assumption():
++    """Test posify preserves finite assumption - function-style test."""
++    x = Symbol('x', finite=True)
++    xp, _ = posify(x)
++    assert xp.is_finite is True
++
++
++def test_posify_integer_assumption():
++    """Test posify preserves integer assumption - function-style test."""
++    x = Symbol('x', integer=True)
++    xp, _ = posify(x)
++    assert xp.is_integer is True
++
++
++def test_posify_rational_assumption():
++    """Test posify preserves rational assumption - function-style test."""
++    x = Symbol('x', rational=True)
++    xp, _ = posify(x)
++    assert xp.is_rational is True
++
++
++def test_posify_even_assumption():
++    """Test posify preserves even assumption - function-style test."""
++    x = Symbol('x', even=True)
++    xp, _ = posify(x)
++    assert xp.is_even is True
++
++
++def test_posify_odd_assumption():
++    """Test posify preserves odd assumption - function-style test."""
++    x = Symbol('x', odd=True)
++    xp, _ = posify(x)
++    assert xp.is_odd is True
++
++
++def test_posify_commutative_false_assumption():
++    """Test posify preserves commutative=False assumption - function-style test."""
++    x = Symbol('x', commutative=False)
++    xp, _ = posify(x)
++    assert xp.is_commutative is False
++
++
++def test_posify_multiple_assumptions():
++    """Test posify preserves multiple assumptions - function-style test."""
++    x = Symbol('x', finite=True, integer=True, odd=True)
++    xp, _ = posify(x)
++    assert xp.is_finite is True
++    assert xp.is_integer is True
++    assert xp.is_odd is True
++    assert xp.is_positive is True

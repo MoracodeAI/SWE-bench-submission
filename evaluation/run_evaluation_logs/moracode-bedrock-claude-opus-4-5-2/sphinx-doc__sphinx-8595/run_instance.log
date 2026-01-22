@@ -1,0 +1,145 @@
+2026-01-09 06:29:10,898 - INFO - Creating container for sphinx-doc__sphinx-8595...
+2026-01-09 06:29:10,948 - INFO - Container for sphinx-doc__sphinx-8595 created: 906d8de7573497360f454755f8c13b774f64957578f85d44f4164fe0cc554f88
+2026-01-09 06:29:11,060 - INFO - Container for sphinx-doc__sphinx-8595 started: 906d8de7573497360f454755f8c13b774f64957578f85d44f4164fe0cc554f88
+2026-01-09 06:29:11,060 - INFO - Intermediate patch for sphinx-doc__sphinx-8595 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8595/patch.diff, now applying to container...
+2026-01-09 06:29:11,168 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/ext/autodoc/__init__.py...
+Checking patch tests/roots/test-ext-autodoc/target/empty_all.py...
+Checking patch tests/test_ext_autodoc.py...
+Applied patch sphinx/ext/autodoc/__init__.py cleanly.
+Applied patch tests/roots/test-ext-autodoc/target/empty_all.py cleanly.
+Applied patch tests/test_ext_autodoc.py cleanly.
+
+2026-01-09 06:29:12,338 - INFO - Git diff before:
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index d85d79617..c9f90acca 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1074,7 +1074,7 @@ class ModuleDocumenter(Documenter):
+     def get_object_members(self, want_all: bool) -> Tuple[bool, ObjectMembers]:
+         members = self.get_module_members()
+         if want_all:
+-            if not self.__all__:
++            if self.__all__ is None:
+                 # for implicit module members, check __module__ to avoid
+                 # documenting imported objects
+                 return True, list(members.values())
+diff --git a/tests/test_ext_autodoc.py b/tests/test_ext_autodoc.py
+index 39897eb7d..4ae849f56 100644
+--- a/tests/test_ext_autodoc.py
++++ b/tests/test_ext_autodoc.py
+@@ -2281,3 +2281,43 @@ def test_hide_value(app):
+         '   :meta hide-value:',
+         '',
+     ]
++
++
++@pytest.mark.sphinx('html', testroot='ext-autodoc')
++class TestEmptyAll:
++    """Test that empty __all__ means no members are documented.
++
++    When a module has __all__ = [], no members should be shown
++    because an empty __all__ explicitly states that no public
++    API is exported.
++    """
++
++    def test_empty_all(self, app):
++        """Test that empty __all__ results in no documented members."""
++        options = {"members": None}
++        actual = do_autodoc(app, 'module', 'target.empty_all', options)
++        # Should have the module directive and docstring, but no member functions
++        assert list(actual) == [
++            '',
++            '.. py:module:: target.empty_all',
++            '',
++            'A module with an empty __all__ attribute.',
++            '',
++            'When __all__ is empty, no members should be documented.',
++            '',
++        ]
++
++    def test_empty_all_undoc_members(self, app):
++        """Test that empty __all__ with undoc-members still shows no members."""
++        options = {"members": None, "undoc-members": None}
++        actual = do_autodoc(app, 'module', 'target.empty_all', options)
++        # Should have the module directive and docstring, but no member functions
++        assert list(actual) == [
++            '',
++            '.. py:module:: target.empty_all',
++            '',
++            'A module with an empty __all__ attribute.',
++            '',
++            'When __all__ is empty, no members should be documented.',
++            '',
++        ]
+2026-01-09 06:29:12,338 - INFO - Eval script for sphinx-doc__sphinx-8595 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8595/eval.sh; copying to container...
+2026-01-09 06:29:15,256 - INFO - Test runtime: 2.87 seconds
+2026-01-09 06:29:15,257 - INFO - Test output for sphinx-doc__sphinx-8595 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8595/test_output.txt
+2026-01-09 06:29:15,305 - INFO - Git diff after:
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index d85d79617..c9f90acca 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1074,7 +1074,7 @@ class ModuleDocumenter(Documenter):
+     def get_object_members(self, want_all: bool) -> Tuple[bool, ObjectMembers]:
+         members = self.get_module_members()
+         if want_all:
+-            if not self.__all__:
++            if self.__all__ is None:
+                 # for implicit module members, check __module__ to avoid
+                 # documenting imported objects
+                 return True, list(members.values())
+diff --git a/tests/test_ext_autodoc.py b/tests/test_ext_autodoc.py
+index 39897eb7d..4ae849f56 100644
+--- a/tests/test_ext_autodoc.py
++++ b/tests/test_ext_autodoc.py
+@@ -2281,3 +2281,43 @@ def test_hide_value(app):
+         '   :meta hide-value:',
+         '',
+     ]
++
++
++@pytest.mark.sphinx('html', testroot='ext-autodoc')
++class TestEmptyAll:
++    """Test that empty __all__ means no members are documented.
++
++    When a module has __all__ = [], no members should be shown
++    because an empty __all__ explicitly states that no public
++    API is exported.
++    """
++
++    def test_empty_all(self, app):
++        """Test that empty __all__ results in no documented members."""
++        options = {"members": None}
++        actual = do_autodoc(app, 'module', 'target.empty_all', options)
++        # Should have the module directive and docstring, but no member functions
++        assert list(actual) == [
++            '',
++            '.. py:module:: target.empty_all',
++            '',
++            'A module with an empty __all__ attribute.',
++            '',
++            'When __all__ is empty, no members should be documented.',
++            '',
++        ]
++
++    def test_empty_all_undoc_members(self, app):
++        """Test that empty __all__ with undoc-members still shows no members."""
++        options = {"members": None, "undoc-members": None}
++        actual = do_autodoc(app, 'module', 'target.empty_all', options)
++        # Should have the module directive and docstring, but no member functions
++        assert list(actual) == [
++            '',
++            '.. py:module:: target.empty_all',
++            '',
++            'A module with an empty __all__ attribute.',
++            '',
++            'When __all__ is empty, no members should be documented.',
++            '',
++        ]
+2026-01-09 06:29:15,305 - INFO - Grading answer for sphinx-doc__sphinx-8595...
+2026-01-09 06:29:15,305 - INFO - report: {'sphinx-doc__sphinx-8595': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_ext_autodoc_automodule.py::test_empty_all']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8595: resolved: False
+2026-01-09 06:29:15,306 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8595.moracode-run-007...
+2026-01-09 06:29:30,464 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8595.moracode-run-007...
+2026-01-09 06:29:30,483 - INFO - Container sweb.eval.sphinx-doc__sphinx-8595.moracode-run-007 removed.

@@ -1,0 +1,10 @@
+{"ts": "2026-01-07T21:41:27.216641+00:00", "approval_id": "e633f357-efa7-41a4-a2e3-d786e76cd183", "type": 1, "title": "Modify computation.py", "description": "+3 -1 lines"}
+{"ts": "2026-01-07T21:42:02.229545+00:00", "approval_id": "f0efc170-a9d1-4c82-a96b-61be82e3683f", "type": 0, "title": "Create test_where_coordinate_attrs.py", "description": "Create: 163 lines"}
+{"ts": "2026-01-07T21:42:06.998265+00:00", "approval_id": "4e74114e-f680-454a-8cf6-bf115c73af30", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:46:16.941403+00:00", "approval_id": "33eb2b07-1197-43d0-adf0-aec5e7d4ea7e", "type": 0, "title": "Create test_where_coord_attrs.py", "description": "Create: 129 lines"}
+{"ts": "2026-01-07T21:46:23.020055+00:00", "approval_id": "f26d7b1e-272b-490a-beeb-3d37a7415708", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:46:30.531021+00:00", "approval_id": "41d3016b-e2c6-45f1-bf18-d86e4cadf5b3", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:46:38.194047+00:00", "approval_id": "03371a12-02a5-4f4c-851a-6396ccde806f", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:46:48.485202+00:00", "approval_id": "abd23119-8302-4f0a-a48a-951b06988260", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:46:54.482072+00:00", "approval_id": "7fbee292-95ca-425d-8bb8-6cf8e0c95e33", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}
+{"ts": "2026-01-07T21:47:02.547747+00:00", "approval_id": "da85c57a-6d10-4d4b-91ba-9fd8b04ba4e5", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/pydata__xarray/commits/3...", "description": "Risk level: low"}

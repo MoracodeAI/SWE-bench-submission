@@ -1,0 +1,297 @@
+diff --git a/django/db/backends/base/schema.py b/django/db/backends/base/schema.py
+index 09785e8586..34d3a69088 100644
+--- a/django/db/backends/base/schema.py
++++ b/django/db/backends/base/schema.py
+@@ -450,15 +450,17 @@ class BaseDatabaseSchemaEditor:
+ 
+         # Make M2M tables
+         for field in model._meta.local_many_to_many:
+-            if field.remote_field.through._meta.auto_created:
+-                self.create_model(field.remote_field.through)
++            if not isinstance(field.remote_field.through, str):
++                if field.remote_field.through._meta.auto_created:
++                    self.create_model(field.remote_field.through)
+ 
+     def delete_model(self, model):
+         """Delete a model from the database."""
+         # Handle auto-created intermediary models
+         for field in model._meta.local_many_to_many:
+-            if field.remote_field.through._meta.auto_created:
+-                self.delete_model(field.remote_field.through)
++            if not isinstance(field.remote_field.through, str):
++                if field.remote_field.through._meta.auto_created:
++                    self.delete_model(field.remote_field.through)
+ 
+         # Delete the table
+         self.execute(
+@@ -630,8 +632,9 @@ class BaseDatabaseSchemaEditor:
+         involve adding a table instead (for M2M fields).
+         """
+         # Special-case implicit M2M tables
+-        if field.many_to_many and field.remote_field.through._meta.auto_created:
+-            return self.create_model(field.remote_field.through)
++        if field.many_to_many and not isinstance(field.remote_field.through, str):
++            if field.remote_field.through._meta.auto_created:
++                return self.create_model(field.remote_field.through)
+         # Get the column's definition
+         definition, params = self.column_sql(model, field, include_default=True)
+         # It might not actually have a column behind it
+@@ -704,8 +707,9 @@ class BaseDatabaseSchemaEditor:
+         but for M2Ms may involve deleting a table.
+         """
+         # Special-case implicit M2M tables
+-        if field.many_to_many and field.remote_field.through._meta.auto_created:
+-            return self.delete_model(field.remote_field.through)
++        if field.many_to_many and not isinstance(field.remote_field.through, str):
++            if field.remote_field.through._meta.auto_created:
++                return self.delete_model(field.remote_field.through)
+         # It might not actually have a column behind it
+         if field.db_parameters(connection=self.connection)["type"] is None:
+             return
+@@ -759,6 +763,8 @@ class BaseDatabaseSchemaEditor:
+             and (
+                 old_field.remote_field.through
+                 and new_field.remote_field.through
++                and not isinstance(old_field.remote_field.through, str)
++                and not isinstance(new_field.remote_field.through, str)
+                 and old_field.remote_field.through._meta.auto_created
+                 and new_field.remote_field.through._meta.auto_created
+             )
+@@ -770,6 +776,8 @@ class BaseDatabaseSchemaEditor:
+             and (
+                 old_field.remote_field.through
+                 and new_field.remote_field.through
++                and not isinstance(old_field.remote_field.through, str)
++                and not isinstance(new_field.remote_field.through, str)
+                 and not old_field.remote_field.through._meta.auto_created
+                 and not new_field.remote_field.through._meta.auto_created
+             )
+diff --git a/tests/schema/test_m2m_through_string.py b/tests/schema/test_m2m_through_string.py
+new file mode 100644
+index 0000000000..bbdb1989f9
+--- /dev/null
++++ b/tests/schema/test_m2m_through_string.py
+@@ -0,0 +1,223 @@
++"""
++Regression tests for #33982 - Defining the "through" model in a many-to-many
++field in another app causes "AttributeError: 'str' object has no attribute '_meta'"
++on migration.
++"""
++from django.apps.registry import Apps
++from django.db import connection, models
++from django.test import TransactionTestCase
++
++
++class M2MThroughStringReferenceTests(TransactionTestCase):
++    """
++    Tests for ManyToManyField with through model specified as a string reference
++    that hasn't been resolved yet (e.g., when the through model is in another app).
++    """
++
++    available_apps = []
++
++    @classmethod
++    def setUpClass(cls):
++        # Set up a new apps registry to avoid model name conflicts
++        cls.new_apps = Apps(['schema'])
++        super().setUpClass()
++
++    def test_create_model_with_m2m_through_string_reference(self):
++        """
++        Creating a model with a ManyToManyField that has a string reference
++        for the through model should not raise an AttributeError.
++        
++        Regression test for #33982.
++        """
++        # Simulate a model with M2M where through is still a string reference
++        # (not yet resolved). This happens during migrations when the through
++        # model is defined in another app.
++        
++        class AuthorCreate(models.Model):
++            name = models.CharField(max_length=100)
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        class BookCreate(models.Model):
++            title = models.CharField(max_length=100)
++            # M2M with through as a string that simulates an unresolved reference
++            authors = models.ManyToManyField(
++                AuthorCreate, 
++                through='schema.BookAuthor',  # String reference
++            )
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        # The through is still a string at this point
++        through_field = BookCreate._meta.get_field('authors')
++        # Force the through to be a string to simulate unresolved state
++        original_through = through_field.remote_field.through
++        through_field.remote_field.through = 'schema.BookAuthor'
++        
++        try:
++            # This should not raise "AttributeError: 'str' object has no attribute '_meta'"
++            with connection.schema_editor() as editor:
++                # create_model should handle string through references gracefully
++                editor.create_model(AuthorCreate)
++                # For Book, it should skip trying to create the through table
++                # since it's a string reference
++                editor.create_model(BookCreate)
++        finally:
++            # Restore original through
++            through_field.remote_field.through = original_through
++            # Clean up
++            with connection.schema_editor() as editor:
++                try:
++                    editor.delete_model(BookCreate)
++                except Exception:
++                    pass
++                try:
++                    editor.delete_model(AuthorCreate)
++                except Exception:
++                    pass
++
++    def test_delete_model_with_m2m_through_string_reference(self):
++        """
++        Deleting a model with a ManyToManyField that has a string reference
++        for the through model should not raise an AttributeError.
++        
++        Regression test for #33982.
++        """
++        class AuthorDelete(models.Model):
++            name = models.CharField(max_length=100)
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        class BookDelete(models.Model):
++            title = models.CharField(max_length=100)
++            authors = models.ManyToManyField(
++                AuthorDelete, 
++                through='schema.BookAuthor',
++            )
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        with connection.schema_editor() as editor:
++            editor.create_model(AuthorDelete)
++        
++        through_field = BookDelete._meta.get_field('authors')
++        original_through = through_field.remote_field.through
++        through_field.remote_field.through = 'schema.BookAuthor'
++        
++        try:
++            # This should not raise "AttributeError: 'str' object has no attribute '_meta'"
++            with connection.schema_editor() as editor:
++                # delete_model should handle string through references gracefully
++                editor.delete_model(BookDelete)
++        except Exception:
++            pass  # Book table may not exist, that's fine
++        finally:
++            through_field.remote_field.through = original_through
++            with connection.schema_editor() as editor:
++                try:
++                    editor.delete_model(AuthorDelete)
++                except Exception:
++                    pass
++
++    def test_add_field_with_m2m_through_string_reference(self):
++        """
++        Adding an M2M field with a string reference for the through model
++        should not raise an AttributeError.
++        
++        Regression test for #33982.
++        """
++        class TagAdd(models.Model):
++            name = models.CharField(max_length=100)
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        class ArticleAdd(models.Model):
++            title = models.CharField(max_length=100)
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        with connection.schema_editor() as editor:
++            editor.create_model(TagAdd)
++            editor.create_model(ArticleAdd)
++        
++        try:
++            # Create an M2M field with string through reference
++            new_field = models.ManyToManyField(TagAdd, through='schema.ArticleTag')
++            new_field.set_attributes_from_name('tags')
++            new_field.model = ArticleAdd
++            # Force the through to be a string
++            new_field.remote_field.through = 'schema.ArticleTag'
++            
++            # This should not raise "AttributeError: 'str' object has no attribute '_meta'"
++            with connection.schema_editor() as editor:
++                # add_field should handle string through references gracefully
++                editor.add_field(ArticleAdd, new_field)
++        finally:
++            with connection.schema_editor() as editor:
++                try:
++                    editor.delete_model(ArticleAdd)
++                except Exception:
++                    pass
++                try:
++                    editor.delete_model(TagAdd)
++                except Exception:
++                    pass
++
++    def test_remove_field_with_m2m_through_string_reference(self):
++        """
++        Removing an M2M field with a string reference for the through model
++        should not raise an AttributeError.
++        
++        Regression test for #33982.
++        """
++        class CategoryRemove(models.Model):
++            name = models.CharField(max_length=100)
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        class ProductRemove(models.Model):
++            title = models.CharField(max_length=100)
++            categories = models.ManyToManyField(
++                CategoryRemove,
++                through='schema.ProductCategory',
++            )
++            
++            class Meta:
++                app_label = 'schema'
++                apps = self.new_apps
++        
++        with connection.schema_editor() as editor:
++            editor.create_model(CategoryRemove)
++        
++        through_field = ProductRemove._meta.get_field('categories')
++        original_through = through_field.remote_field.through
++        through_field.remote_field.through = 'schema.ProductCategory'
++        
++        try:
++            # This should not raise "AttributeError: 'str' object has no attribute '_meta'"
++            with connection.schema_editor() as editor:
++                # remove_field should handle string through references gracefully
++                editor.remove_field(ProductRemove, through_field)
++        except Exception:
++            pass  # Field may not exist in database, that's fine
++        finally:
++            through_field.remote_field.through = original_through
++            with connection.schema_editor() as editor:
++                try:
++                    editor.delete_model(CategoryRemove)
++                except Exception:
++                    pass

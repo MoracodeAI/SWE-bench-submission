@@ -1,0 +1,74 @@
+diff --git a/sphinx/writers/latex.py b/sphinx/writers/latex.py
+index e0c7d56f8..ed20ad74b 100644
+--- a/sphinx/writers/latex.py
++++ b/sphinx/writers/latex.py
+@@ -1709,10 +1709,10 @@ class LaTeXTranslator(SphinxTranslator):
+             node.astext(), lang, opts=opts, location=node)
+         # TODO: Use nowrap option once LaTeX formatter supports it
+         # https://github.com/pygments/pygments/pull/1343
+-        hlcode = hlcode.replace(r'\begin{Verbatim}[commandchars=\\\{\}]',
++        hlcode = hlcode.replace(r'\begin{Verbatim}[commandchars=\\\{\}]' + '\n',
+                                 r'\sphinxcode{\sphinxupquote{')
+         # get consistent trailer
+-        hlcode = hlcode.rstrip()[:-14]  # strip \end{Verbatim}
++        hlcode = hlcode.rstrip()[:-14].rstrip()  # strip \end{Verbatim} and trailing whitespace
+         self.body.append(hlcode)
+         self.body.append('}}')
+         raise nodes.SkipNode
+diff --git a/tests/test_build_latex.py b/tests/test_build_latex.py
+index dd0db8aef..9fc66f114 100644
+--- a/tests/test_build_latex.py
++++ b/tests/test_build_latex.py
+@@ -1623,7 +1623,50 @@ def test_latex_code_role(app):
+         r'\PYG{p}{)}'
+         r'\PYG{p}{:} '
+         r'\PYG{k}{pass}')
+-    assert (r'Inline \sphinxcode{\sphinxupquote{' + '\n' +
+-            common_content + '\n}} code block') in content
++    assert (r'Inline \sphinxcode{\sphinxupquote{' +
++            common_content + '}} code block') in content
+     assert (r'\begin{sphinxVerbatim}[commandchars=\\\{\}]' +
+             '\n' + common_content + '\n' + r'\end{sphinxVerbatim}') in content
++
++
++class TestLatexCodeRoleNoWhitespace:
++    """Test class for verifying that inline code highlighting doesn't add whitespace.
++
++    This tests the fix for issue #10251 where the inline code highlighting
++    was adding unwanted space characters at the start and end of inline code
++    in PDF output.
++    """
++
++    @pytest.mark.sphinx('latex', testroot='reST-code-role')
++    def test_inline_code_no_leading_whitespace(self, app):
++        """Test that inline highlighted code doesn't have leading whitespace."""
++        app.build()
++        content = (app.outdir / 'python.tex').read_text()
++
++        # The fix ensures there's no newline or space after \sphinxupquote{
++        # Before fix: \sphinxcode{\sphinxupquote{\n\PYG...
++        # After fix:  \sphinxcode{\sphinxupquote{\PYG...
++        assert r'\sphinxcode{\sphinxupquote{\PYG{k}{def}' in content
++
++    @pytest.mark.sphinx('latex', testroot='reST-code-role')
++    def test_inline_code_no_trailing_whitespace(self, app):
++        """Test that inline highlighted code doesn't have trailing whitespace."""
++        app.build()
++        content = (app.outdir / 'python.tex').read_text()
++
++        # The fix ensures there's no newline or space before }}
++        # Before fix: ...\PYG{k}{pass}\n}} code block
++        # After fix:  ...\PYG{k}{pass}}} code block
++        assert r'\PYG{k}{pass}}} code block' in content
++
++    @pytest.mark.sphinx('latex', testroot='reST-code-role')
++    def test_inline_code_complete_format(self, app):
++        """Test the complete format of inline highlighted code."""
++        app.build()
++        content = (app.outdir / 'python.tex').read_text()
++
++        # Verify the exact format expected: no whitespace around the highlighted content
++        # The inline code should directly follow \sphinxupquote{ and end with }}
++        assert r'\sphinxcode{\sphinxupquote{\PYG' in content
++        # There should NOT be a newline after \sphinxupquote{
++        assert r'\sphinxcode{\sphinxupquote{' + '\n' not in content

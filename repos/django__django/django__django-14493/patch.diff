@@ -1,0 +1,66 @@
+diff --git a/django/contrib/staticfiles/storage.py b/django/contrib/staticfiles/storage.py
+index f957a667b2..720767aa9e 100644
+--- a/django/contrib/staticfiles/storage.py
++++ b/django/contrib/staticfiles/storage.py
+@@ -261,6 +261,7 @@ class HashedFilesMixin:
+ 
+         paths = {path: paths[path] for path in adjustable_paths}
+ 
++        substitutions = False
+         for i in range(self.max_post_process_passes):
+             substitutions = False
+             for name, hashed_name, processed, subst in self._post_process(paths, adjustable_paths, hashed_files):
+diff --git a/tests/staticfiles_tests/storage.py b/tests/staticfiles_tests/storage.py
+index 79f406ca6c..3246e7b7af 100644
+--- a/tests/staticfiles_tests/storage.py
++++ b/tests/staticfiles_tests/storage.py
+@@ -97,3 +97,12 @@ class ExtraPatternsStorage(ManifestStaticFilesStorage):
+ class NoneHashStorage(ManifestStaticFilesStorage):
+     def file_hash(self, name, content=None):
+         return None
++
++
++class NoPostProcessReplacementsStorage(ManifestStaticFilesStorage):
++    """
++    A storage class that sets max_post_process_passes to 0, which means
++    no URL replacements will be done in CSS/JS files. This tests that
++    collectstatic doesn't crash with max_post_process_passes=0.
++    """
++    max_post_process_passes = 0
+diff --git a/tests/staticfiles_tests/test_storage.py b/tests/staticfiles_tests/test_storage.py
+index db655f2453..8c36b1b206 100644
+--- a/tests/staticfiles_tests/test_storage.py
++++ b/tests/staticfiles_tests/test_storage.py
+@@ -463,6 +463,32 @@ class TestCollectionNoneHashStorage(CollectionTestCase):
+         self.assertEqual(relpath, 'cached/styles.css')
+ 
+ 
++@override_settings(STATICFILES_STORAGE='staticfiles_tests.storage.NoPostProcessReplacementsStorage')
++class TestCollectionNoPostProcessReplacementsStorage(CollectionTestCase):
++    """
++    Tests for a ManifestStaticFilesStorage subclass with max_post_process_passes=0.
++    
++    Setting max_post_process_passes to 0 means no *additional* replacement passes
++    are done. The initial pass still processes files. This primarily tests that
++    collectstatic doesn't crash with max_post_process_passes=0 (fixes the
++    UnboundLocalError for 'substitutions' variable).
++    """
++    hashed_file_path = hashed_file_path
++
++    def test_collectstatic_no_post_process_passes(self):
++        """
++        collectstatic doesn't crash when max_post_process_passes=0.
++        Files are still hashed and the initial processing pass still runs.
++        """
++        relpath = self.hashed_file_path('cached/styles.css')
++        # File is still hashed.
++        self.assertEqual(relpath, 'cached/styles.5e0040571e1a.css')
++        with storage.staticfiles_storage.open(relpath) as relfile:
++            content = relfile.read()
++            # URL references are still replaced in the initial pass.
++            self.assertIn(b'other.d41d8cd98f00.css', content)
++
++
+ @override_settings(STATICFILES_STORAGE='staticfiles_tests.storage.SimpleStorage')
+ class TestCollectionSimpleStorage(CollectionTestCase):
+     hashed_file_path = hashed_file_path

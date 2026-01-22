@@ -1,0 +1,156 @@
+diff --git a/django/contrib/auth/__init__.py b/django/contrib/auth/__init__.py
+index 155330c596..65f454f964 100644
+--- a/django/contrib/auth/__init__.py
++++ b/django/contrib/auth/__init__.py
+@@ -199,9 +199,13 @@ def get_user(request):
+             # Verify the session
+             if hasattr(user, "get_session_auth_hash"):
+                 session_hash = request.session.get(HASH_SESSION_KEY)
+-                session_hash_verified = session_hash and constant_time_compare(
+-                    session_hash, user.get_session_auth_hash()
+-                )
++                if session_hash:
++                    session_hash_verified = any(
++                        constant_time_compare(session_hash, user.get_session_auth_hash(secret=secret))
++                        for secret in [settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS]
++                    )
++                else:
++                    session_hash_verified = False
+                 if not session_hash_verified:
+                     request.session.flush()
+                     user = None
+diff --git a/django/contrib/auth/base_user.py b/django/contrib/auth/base_user.py
+index 5ee30bf59c..1bb77a7702 100644
+--- a/django/contrib/auth/base_user.py
++++ b/django/contrib/auth/base_user.py
+@@ -131,7 +131,7 @@ class AbstractBaseUser(models.Model):
+         """
+         return is_password_usable(self.password)
+ 
+-    def get_session_auth_hash(self):
++    def get_session_auth_hash(self, secret=None):
+         """
+         Return an HMAC of the password field.
+         """
+@@ -139,6 +139,7 @@ class AbstractBaseUser(models.Model):
+         return salted_hmac(
+             key_salt,
+             self.password,
++            secret=secret,
+             algorithm="sha256",
+         ).hexdigest()
+ 
+diff --git a/tests/auth_tests/test_middleware.py b/tests/auth_tests/test_middleware.py
+index e7c5a525cd..6233483226 100644
+--- a/tests/auth_tests/test_middleware.py
++++ b/tests/auth_tests/test_middleware.py
+@@ -1,8 +1,9 @@
++from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
+ from django.contrib.auth.middleware import AuthenticationMiddleware
+ from django.contrib.auth.models import User
+ from django.core.exceptions import ImproperlyConfigured
+ from django.http import HttpRequest, HttpResponse
+-from django.test import TestCase
++from django.test import TestCase, override_settings
+ 
+ 
+ class TestAuthenticationMiddleware(TestCase):
+@@ -50,3 +51,98 @@ class TestAuthenticationMiddleware(TestCase):
+         self.assertEqual(auser, self.user)
+         auser_second = await self.request.auser()
+         self.assertIs(auser, auser_second)
++
++
++class TestSessionAuthHashSecretKeyFallbacks(TestCase):
++    """
++    Tests for SECRET_KEY_FALLBACKS support in session authentication hash.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.user = User.objects.create_user(
++            "test_user", "test@example.com", "test_password"
++        )
++
++    def setUp(self):
++        self.middleware = AuthenticationMiddleware(lambda req: HttpResponse())
++
++    @override_settings(
++        SECRET_KEY="new-secret-key",
++        SECRET_KEY_FALLBACKS=["old-secret-key"],
++    )
++    def test_session_auth_hash_with_secret_key_fallbacks(self):
++        """
++        Session authentication hash should be verified against
++        SECRET_KEY_FALLBACKS when SECRET_KEY changes.
++        """
++        # Create session hash with the old secret key (now in fallbacks)
++        old_hash = self.user.get_session_auth_hash(secret="old-secret-key")
++
++        # Set up session with the old hash
++        self.client.force_login(self.user)
++        session = self.client.session
++        session[HASH_SESSION_KEY] = old_hash
++        session.save()
++
++        request = HttpRequest()
++        request.session = session
++
++        # The middleware should successfully authenticate the user
++        self.middleware(request)
++        self.assertIsNotNone(request.user)
++        self.assertFalse(request.user.is_anonymous)
++        self.assertEqual(request.user.pk, self.user.pk)
++
++    @override_settings(
++        SECRET_KEY="new-secret-key",
++        SECRET_KEY_FALLBACKS=[],
++    )
++    def test_session_auth_hash_without_fallback_fails(self):
++        """
++        Session authentication hash should fail if the old secret key
++        is not in SECRET_KEY_FALLBACKS.
++        """
++        # Create session hash with a key that's not in fallbacks
++        old_hash = self.user.get_session_auth_hash(secret="old-secret-key")
++
++        # Set up session with the old hash
++        self.client.force_login(self.user)
++        session = self.client.session
++        session[HASH_SESSION_KEY] = old_hash
++        session.save()
++
++        request = HttpRequest()
++        request.session = session
++
++        # The middleware should NOT authenticate the user
++        self.middleware(request)
++        self.assertIsNotNone(request.user)
++        self.assertTrue(request.user.is_anonymous)
++
++    @override_settings(
++        SECRET_KEY="current-secret-key",
++        SECRET_KEY_FALLBACKS=["old-secret-key"],
++    )
++    def test_session_auth_hash_with_current_key_still_works(self):
++        """
++        Session authentication hash should still work with the current
++        SECRET_KEY even when SECRET_KEY_FALLBACKS is set.
++        """
++        # Create session hash with the current secret key
++        current_hash = self.user.get_session_auth_hash(secret="current-secret-key")
++
++        # Set up session with the current hash
++        self.client.force_login(self.user)
++        session = self.client.session
++        session[HASH_SESSION_KEY] = current_hash
++        session.save()
++
++        request = HttpRequest()
++        request.session = session
++
++        # The middleware should successfully authenticate the user
++        self.middleware(request)
++        self.assertIsNotNone(request.user)
++        self.assertFalse(request.user.is_anonymous)
++        self.assertEqual(request.user.pk, self.user.pk)

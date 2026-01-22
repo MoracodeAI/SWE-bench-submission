@@ -1,0 +1,87 @@
+diff --git a/lib/matplotlib/legend.py b/lib/matplotlib/legend.py
+index 44ab024698..cd5c9fb900 100644
+--- a/lib/matplotlib/legend.py
++++ b/lib/matplotlib/legend.py
+@@ -360,7 +360,7 @@ class Legend(Artist):
+         """
+         # local import only to avoid circularity
+         from matplotlib.axes import Axes
+-        from matplotlib.figure import Figure
++        from matplotlib.figure import FigureBase
+ 
+         super().__init__()
+ 
+@@ -434,11 +434,12 @@ class Legend(Artist):
+             self.isaxes = True
+             self.axes = parent
+             self.set_figure(parent.figure)
+-        elif isinstance(parent, Figure):
++        elif isinstance(parent, FigureBase):
+             self.isaxes = False
+             self.set_figure(parent)
+         else:
+-            raise TypeError("Legend needs either Axes or Figure as parent")
++            raise TypeError(
++                "Legend needs either Axes or FigureBase as parent")
+         self.parent = parent
+ 
+         self._loc_used_default = loc is None
+diff --git a/lib/matplotlib/tests/test_legend.py b/lib/matplotlib/tests/test_legend.py
+index c49ea996d0..8b872615d3 100644
+--- a/lib/matplotlib/tests/test_legend.py
++++ b/lib/matplotlib/tests/test_legend.py
+@@ -871,3 +871,54 @@ def test_handlerline2d():
+     handles = [mlines.Line2D([0], [0], marker="v")]
+     leg = ax.legend(handles, ["Aardvark"], numpoints=1)
+     assert handles[0].get_marker() == leg.legendHandles[0].get_marker()
++
++
++class TestLegendSubFigure:
++    """Test legend on SubFigure."""
++
++    def test_subfigure_legend(self):
++        # Test that a legend can be added to a SubFigure
++        fig = plt.figure()
++        subfig = fig.subfigures()
++        ax = subfig.subplots()
++        ax.plot([0, 1, 2], [0, 1, 2], label="test")
++        leg = subfig.legend()
++        # Check that the legend was created and attached to the subfigure
++        assert leg is not None
++        assert leg in subfig.legends
++        assert len(leg.get_texts()) == 1
++        assert leg.get_texts()[0].get_text() == "test"
++
++    def test_subfigure_legend_handles_labels(self):
++        # Test SubFigure.legend with explicit handles and labels
++        fig = plt.figure()
++        subfig = fig.subfigures()
++        ax = subfig.subplots()
++        line, = ax.plot([0, 1, 2], [0, 1, 2])
++        leg = subfig.legend([line], ["explicit label"])
++        assert leg is not None
++        assert leg.get_texts()[0].get_text() == "explicit label"
++
++    def test_subfigure_legend_loc(self):
++        # Test SubFigure.legend with location specified
++        fig = plt.figure()
++        subfig = fig.subfigures()
++        ax = subfig.subplots()
++        ax.plot([0, 1, 2], [0, 1, 2], label="test")
++        leg = subfig.legend(loc="upper left")
++        assert leg is not None
++
++    def test_nested_subfigure_legend(self):
++        # Test that legends work on nested subfigures
++        fig = plt.figure()
++        subfigs = fig.subfigures(1, 2)
++        ax0 = subfigs[0].subplots()
++        ax0.plot([0, 1], [0, 1], label="left")
++        leg0 = subfigs[0].legend()
++        ax1 = subfigs[1].subplots()
++        ax1.plot([0, 1], [1, 0], label="right")
++        leg1 = subfigs[1].legend()
++        assert leg0 is not None
++        assert leg1 is not None
++        assert leg0.get_texts()[0].get_text() == "left"
++        assert leg1.get_texts()[0].get_text() == "right"

@@ -1,0 +1,75 @@
+diff --git a/lib/matplotlib/colors.py b/lib/matplotlib/colors.py
+index 2d3072da04..f0a08e36ec 100644
+--- a/lib/matplotlib/colors.py
++++ b/lib/matplotlib/colors.py
+@@ -727,6 +727,11 @@ class Colormap:
+                 xa = xa.astype(int)
+         # Set the over-range indices before the under-range;
+         # otherwise the under-range values get converted to over-range.
++        # Ensure xa uses a dtype large enough to hold the special indices
++        # (N, N+1, N+2) without triggering NumPy 1.24 deprecation warnings
++        # for out-of-bound values on small integer types (uint8, int8, etc.).
++        if not np.issubdtype(xa.dtype, np.integer) or xa.dtype.itemsize < np.int16().itemsize:
++            xa = xa.astype(int)
+         xa[xa > self.N - 1] = self._i_over
+         xa[xa < 0] = self._i_under
+         xa[mask_bad] = self._i_bad
+diff --git a/lib/matplotlib/tests/test_colors.py b/lib/matplotlib/tests/test_colors.py
+index ff893e71ac..517781ba0f 100644
+--- a/lib/matplotlib/tests/test_colors.py
++++ b/lib/matplotlib/tests/test_colors.py
+@@ -1585,3 +1585,54 @@ def test_cm_set_cmap_error():
+     bad_cmap = 'AardvarksAreAwkward'
+     with pytest.raises(ValueError, match=bad_cmap):
+         sm.set_cmap(bad_cmap)
++
++
++class TestColormapNoDeprecationWarning:
++    """
++    Test that colormap operations do not raise NumPy 1.24 deprecation warnings
++    related to out-of-bound integer conversion (GitHub issue related to NumPy 1.24).
++    """
++
++    def test_colormap_uint8_input_no_warning(self):
++        """
++        Test that passing uint8 arrays to colormaps does not produce
++        NumPy deprecation warnings about out-of-bound integer conversion.
++
++        This is a regression test for the issue where NumPy 1.24+ raised:
++        DeprecationWarning: NumPy will stop allowing conversion of
++        out-of-bound Python integers to integer arrays.
++        """
++        import warnings
++        cmap = plt.get_cmap()
++
++        # Test with empty uint8 array (original reproduction case)
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", DeprecationWarning)
++            # This should not raise a DeprecationWarning
++            cmap(np.empty((0,), dtype=np.uint8))
++
++        # Test with non-empty uint8 array
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", DeprecationWarning)
++            cmap(np.array([0, 127, 255], dtype=np.uint8))
++
++        # Test with int8 array (also a small integer type)
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", DeprecationWarning)
++            cmap(np.array([-128, 0, 127], dtype=np.int8))
++
++        # Test with uint16 array
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", DeprecationWarning)
++            cmap(np.array([0, 32767, 65535], dtype=np.uint16))
++
++    def test_colormap_small_int_output_values(self):
++        """
++        Test that colormap output is correct for small integer type inputs.
++        """
++        cmap = mpl.colormaps['viridis']
++
++        # Test uint8 input produces valid output
++        result = cmap(np.array([0, 128, 255], dtype=np.uint8))
++        assert result.shape == (3, 4)
++        assert np.all((result >= 0) & (result <= 1))

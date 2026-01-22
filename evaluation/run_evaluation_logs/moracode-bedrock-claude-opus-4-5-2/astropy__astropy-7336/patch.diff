@@ -1,0 +1,133 @@
+diff --git a/astropy/units/decorators.py b/astropy/units/decorators.py
+index 8bece5a850..57c884fa9e 100644
+--- a/astropy/units/decorators.py
++++ b/astropy/units/decorators.py
+@@ -220,7 +220,8 @@ class QuantityInput:
+             # Call the original function with any equivalencies in force.
+             with add_enabled_equivalencies(self.equivalencies):
+                 return_ = wrapped_function(*func_args, **func_kwargs)
+-            if wrapped_signature.return_annotation is not inspect.Signature.empty:
++            if (wrapped_signature.return_annotation is not inspect.Signature.empty and
++                    wrapped_signature.return_annotation is not None):
+                 return return_.to(wrapped_signature.return_annotation)
+             else:
+                 return return_
+diff --git a/astropy/units/tests/test_quantity_input_none_return.py b/astropy/units/tests/test_quantity_input_none_return.py
+new file mode 100644
+index 0000000000..654288c72f
+--- /dev/null
++++ b/astropy/units/tests/test_quantity_input_none_return.py
+@@ -0,0 +1,113 @@
++# -*- coding: utf-8 -*-
++# Licensed under a 3-clause BSD style license - see LICENSE.rst
++"""
++Regression tests for issue where quantity_input decorator fails for
++constructors with type hinted return value -> None.
++
++See: https://github.com/astropy/astropy/issues/xxxx
++"""
++
++import pytest
++
++from ... import units as u
++
++
++class TestQuantityInputNoneReturn:
++    """
++    Test class for quantity_input decorator with None return annotation.
++    
++    Regression test for the issue where using the @u.quantity_input decorator
++    on a constructor (__init__) with return type annotation `-> None` causes
++    an AttributeError because None has no attribute 'to'.
++    """
++
++    def test_quantity_input_on_init_with_none_return(self):
++        """
++        Test that @quantity_input works on __init__ methods with -> None return
++        annotation.
++        """
++        class MyClass:
++            @u.quantity_input
++            def __init__(self, voltage: u.V) -> None:
++                self.voltage = voltage
++
++        # This should not raise an AttributeError
++        instance = MyClass(1. * u.V)
++        assert instance.voltage == 1. * u.V
++
++    def test_quantity_input_on_init_with_none_return_and_equivalencies(self):
++        """
++        Test that @quantity_input works on __init__ with -> None and equivalencies.
++        """
++        class MyClass:
++            @u.quantity_input(equivalencies=u.temperature())
++            def __init__(self, temp: u.K) -> None:
++                self.temp = temp
++
++        instance = MyClass(100 * u.K)
++        assert instance.temp == 100 * u.K
++
++    def test_quantity_input_on_method_with_none_return(self):
++        """
++        Test that @quantity_input works on regular methods with -> None return
++        annotation.
++        """
++        class MyClass:
++            @u.quantity_input
++            def set_voltage(self, voltage: u.V) -> None:
++                self.voltage = voltage
++
++        instance = MyClass()
++        instance.set_voltage(5. * u.V)
++        assert instance.voltage == 5. * u.V
++
++    def test_quantity_input_function_with_none_return(self):
++        """
++        Test that @quantity_input works on functions with -> None return annotation.
++        """
++        result_holder = {}
++
++        @u.quantity_input
++        def process_voltage(voltage: u.V) -> None:
++            result_holder['voltage'] = voltage
++
++        process_voltage(10. * u.V)
++        assert result_holder['voltage'] == 10. * u.V
++
++    def test_quantity_input_with_unit_return_still_works(self):
++        """
++        Test that @quantity_input still converts return values when a unit is
++        annotated as return type.
++        """
++        @u.quantity_input
++        def get_voltage(voltage: u.V) -> u.mV:
++            return voltage
++
++        result = get_voltage(1. * u.V)
++        assert result.unit == u.mV
++        assert result.value == 1000.
++
++    def test_quantity_input_on_init_with_wrong_unit_raises(self):
++        """
++        Test that @quantity_input on __init__ with -> None still validates
++        input units properly.
++        """
++        class MyClass:
++            @u.quantity_input
++            def __init__(self, voltage: u.V) -> None:
++                self.voltage = voltage
++
++        with pytest.raises(u.UnitsError):
++            MyClass(1. * u.m)  # meters instead of volts
++
++    def test_quantity_input_on_init_without_return_annotation(self):
++        """
++        Test that @quantity_input works on __init__ without return annotation.
++        """
++        class MyClass:
++            @u.quantity_input
++            def __init__(self, voltage: u.V):
++                self.voltage = voltage
++
++        instance = MyClass(1. * u.V)
++        assert instance.voltage == 1. * u.V

@@ -1,0 +1,249 @@
+2026-01-09 06:02:31,298 - INFO - Creating container for django__django-14034...
+2026-01-09 06:02:31,345 - INFO - Container for django__django-14034 created: cbe31a3ca242841c989b8e06a26e8cd9d220982763be27e1364ecc3e7faf58c5
+2026-01-09 06:02:31,454 - INFO - Container for django__django-14034 started: cbe31a3ca242841c989b8e06a26e8cd9d220982763be27e1364ecc3e7faf58c5
+2026-01-09 06:02:31,454 - INFO - Intermediate patch for django__django-14034 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14034/patch.diff, now applying to container...
+2026-01-09 06:02:31,562 - INFO - >>>>> Applied Patch:
+Checking patch django/forms/fields.py...
+Checking patch tests/forms_tests/field_tests/test_multivaluefield.py...
+Applied patch django/forms/fields.py cleanly.
+Applied patch tests/forms_tests/field_tests/test_multivaluefield.py cleanly.
+
+2026-01-09 06:02:38,333 - INFO - Git diff before:
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 65d6a9ec82..3ed62ac763 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1025,6 +1025,13 @@ class MultiValueField(Field):
+             if not value or not [v for v in value if v not in self.empty_values]:
+                 if self.required:
+                     raise ValidationError(self.error_messages['required'], code='required')
++                elif not self.require_all_fields:
++                    # When require_all_fields=False, only return early if value
++                    # is truly empty (None, '', []). If it's a list with all
++                    # empty values like ['', ''], continue to check individual
++                    # field requirements.
++                    if not value:
++                        return self.compress([])
+                 else:
+                     return self.compress([])
+         else:
+diff --git a/tests/forms_tests/field_tests/test_multivaluefield.py b/tests/forms_tests/field_tests/test_multivaluefield.py
+index 29287d0b01..59c304dd10 100644
+--- a/tests/forms_tests/field_tests/test_multivaluefield.py
++++ b/tests/forms_tests/field_tests/test_multivaluefield.py
+@@ -172,3 +172,186 @@ class MultiValueFieldTest(SimpleTestCase):
+         })
+         form.is_valid()
+         self.assertEqual(form.cleaned_data['field1'], 'some text,JP,2007-04-25 06:24:00')
++
++
++class MultiValueFieldRequiredSubFieldTest(SimpleTestCase):
++    """
++    Tests for the fix where MultiValueField ignores a required value of a sub
++    field when require_all_fields=False and required=False and all values are
++    empty.
++    """
++
++    def test_subfield_required_with_empty_values(self):
++        """
++        When require_all_fields=False and required=False, a sub-field with
++        required=True should still cause validation to fail if all values
++        are empty.
++        """
++        class MF(MultiValueField):
++            widget = MultiWidget
++
++            def __init__(self):
++                fields = [
++                    CharField(required=False),
++                    CharField(required=True),
++                ]
++                widget = self.widget(widgets=[
++                    f.widget for f in fields
++                ], attrs={})
++                super().__init__(
++                    fields=fields,
++                    widget=widget,
++                    require_all_fields=False,
++                    required=False,
++                )
++
++            def compress(self, value):
++                return ''.join(value) if value else ''
++
++        class F(Form):
++            mf = MF()
++
++        # When all values are empty, the required sub-field should trigger
++        # an 'incomplete' validation error.
++        form = F({'mf_0': '', 'mf_1': ''})
++        self.assertFalse(form.is_valid())
++        self.assertIn('mf', form.errors)
++        self.assertEqual(form.errors['mf'], ['Enter a complete value.'])
++
++    def test_subfield_required_with_one_filled(self):
++        """
++        When require_all_fields=False, required=False, and one value is filled
++        but a required sub-field is empty, validation should fail.
++        """
++        class MF(MultiValueField):
++            widget = MultiWidget
++
++            def __init__(self):
++                fields = [
++                    CharField(required=False),
++                    CharField(required=True),
++                ]
++                widget = self.widget(widgets=[
++                    f.widget for f in fields
++                ], attrs={})
++                super().__init__(
++                    fields=fields,
++                    widget=widget,
++                    require_all_fields=False,
++                    required=False,
++                )
++
++            def compress(self, value):
++                return ''.join(value) if value else ''
++
++        class F(Form):
++            mf = MF()
++
++        # First field filled, required second field empty - should fail.
++        form = F({'mf_0': 'xxx', 'mf_1': ''})
++        self.assertFalse(form.is_valid())
++        self.assertIn('mf', form.errors)
++        self.assertEqual(form.errors['mf'], ['Enter a complete value.'])
++
++    def test_subfield_required_all_filled(self):
++        """
++        When require_all_fields=False, required=False, and all values are
++        provided, validation should pass.
++        """
++        class MF(MultiValueField):
++            widget = MultiWidget
++
++            def __init__(self):
++                fields = [
++                    CharField(required=False),
++                    CharField(required=True),
++                ]
++                widget = self.widget(widgets=[
++                    f.widget for f in fields
++                ], attrs={})
++                super().__init__(
++                    fields=fields,
++                    widget=widget,
++                    require_all_fields=False,
++                    required=False,
++                )
++
++            def compress(self, value):
++                return ''.join(value) if value else ''
++
++        class F(Form):
++            mf = MF()
++
++        # Both fields filled - should pass.
++        form = F({'mf_0': 'xxx', 'mf_1': 'yyy'})
++        self.assertTrue(form.is_valid())
++        self.assertEqual(form.cleaned_data['mf'], 'xxxyyy')
++
++    def test_subfield_not_required_empty_values(self):
++        """
++        When require_all_fields=False, required=False, and all sub-fields have
++        required=False, validation should pass with all empty values.
++        """
++        class MF(MultiValueField):
++            widget = MultiWidget
++
++            def __init__(self):
++                fields = [
++                    CharField(required=False),
++                    CharField(required=False),
++                ]
++                widget = self.widget(widgets=[
++                    f.widget for f in fields
++                ], attrs={})
++                super().__init__(
++                    fields=fields,
++                    widget=widget,
++                    require_all_fields=False,
++                    required=False,
++                )
++
++            def compress(self, value):
++                return ''.join(value) if value else ''
++
++        class F(Form):
++            mf = MF()
++
++        # All empty values with no required sub-fields - should pass.
++        form = F({'mf_0': '', 'mf_1': ''})
++        self.assertTrue(form.is_valid())
++        self.assertEqual(form.cleaned_data['mf'], '')
++
++    def test_multifield_required_with_empty_values(self):
++        """
++        When required=True and all values are empty, validation should fail
++        with 'required' error.
++        """
++        class MF(MultiValueField):
++            widget = MultiWidget
++
++            def __init__(self):
++                fields = [
++                    CharField(required=False),
++                    CharField(required=True),
++                ]
++                widget = self.widget(widgets=[
++                    f.widget for f in fields
++                ], attrs={})
++                super().__init__(
++                    fields=fields,
++                    widget=widget,
++                    require_all_fields=False,
++                    required=True,
++                )
++
++            def compress(self, value):
++                return ''.join(value) if value else ''
++
++        class F(Form):
++            mf = MF()
++
++        # required=True, all empty values - should fail with 'required' error.
++        form = F({'mf_0': '', 'mf_1': ''})
++        self.assertFalse(form.is_valid())
++        self.assertIn('mf', form.errors)
++        self.assertEqual(form.errors['mf'], ['This field is required.'])
+2026-01-09 06:02:38,333 - INFO - Eval script for django__django-14034 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14034/eval.sh; copying to container...
+2026-01-09 06:02:43,883 - INFO - Test runtime: 5.51 seconds
+2026-01-09 06:02:43,883 - INFO - Test output for django__django-14034 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14034/test_output.txt
+2026-01-09 06:02:43,938 - INFO - Git diff after:
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 65d6a9ec82..3ed62ac763 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1025,6 +1025,13 @@ class MultiValueField(Field):
+             if not value or not [v for v in value if v not in self.empty_values]:
+                 if self.required:
+                     raise ValidationError(self.error_messages['required'], code='required')
++                elif not self.require_all_fields:
++                    # When require_all_fields=False, only return early if value
++                    # is truly empty (None, '', []). If it's a list with all
++                    # empty values like ['', ''], continue to check individual
++                    # field requirements.
++                    if not value:
++                        return self.compress([])
+                 else:
+                     return self.compress([])
+         else:
+2026-01-09 06:02:43,938 - INFO - Git diff changed after running eval script
+2026-01-09 06:02:43,938 - INFO - Grading answer for django__django-14034...
+2026-01-09 06:02:43,939 - INFO - report: {'django__django-14034': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_render_required_attributes (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)']}, 'PASS_TO_PASS': {'success': ['test_bad_choice (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_clean (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_clean_disabled_multivalue (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_disabled_has_changed (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_form_as_table (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_form_as_table_data (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_form_cleaned_data (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', "Test when the first widget's data has changed.", "Test when the last widget's data has changed. This ensures that it is", 'test_has_changed_no_initial (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'test_has_changed_same (forms_tests.field_tests.test_multivaluefield.MultiValueFieldTest)', 'If insufficient data is provided, None is substituted.'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14034: resolved: False
+2026-01-09 06:02:43,939 - INFO - Attempting to stop container sweb.eval.django__django-14034.moracode-run-007...
+2026-01-09 06:02:59,079 - INFO - Attempting to remove container sweb.eval.django__django-14034.moracode-run-007...
+2026-01-09 06:02:59,103 - INFO - Container sweb.eval.django__django-14034.moracode-run-007 removed.

@@ -1,0 +1,76 @@
+diff --git a/django/core/management/commands/inspectdb.py b/django/core/management/commands/inspectdb.py
+index f9b4bfb477..60545674e8 100644
+--- a/django/core/management/commands/inspectdb.py
++++ b/django/core/management/commands/inspectdb.py
+@@ -120,14 +120,18 @@ class Command(BaseCommand):
+                             rel_type = 'OneToOneField'
+                         else:
+                             rel_type = 'ForeignKey'
++                        ref_db_column, ref_db_table = relations[column_name]
+                         rel_to = (
+-                            "self" if relations[column_name][1] == table_name
+-                            else table2model(relations[column_name][1])
++                            "self" if ref_db_table == table_name
++                            else table2model(ref_db_table)
+                         )
+                         if rel_to in known_models:
+                             field_type = '%s(%s' % (rel_type, rel_to)
+                         else:
+                             field_type = "%s('%s'" % (rel_type, rel_to)
++                        # Add to_field if the FK doesn't point to the PK of the related table.
++                        if ref_db_column != connection.introspection.get_primary_key_column(cursor, ref_db_table):
++                            extra_params['to_field'] = ref_db_column
+                     else:
+                         # Calling `get_field_type` to get the field type string and any
+                         # additional parameters and notes.
+diff --git a/tests/inspectdb/tests.py b/tests/inspectdb/tests.py
+index 8be1681106..93c768e506 100644
+--- a/tests/inspectdb/tests.py
++++ b/tests/inspectdb/tests.py
+@@ -330,6 +330,46 @@ class InspectDBTestCase(TestCase):
+         self.assertIn("# The error was:", output)
+ 
+ 
++class InspectDBForeignKeyToFieldTests(TransactionTestCase):
++    """Tests for foreign key to a specific field (not the PK)."""
++    available_apps = ['inspectdb']
++
++    @skipUnlessDBFeature('can_introspect_foreign_keys')
++    def test_foreign_key_to_field(self):
++        """
++        When a FK references a non-PK field, inspectdb should generate
++        a ForeignKey with the to_field parameter.
++        """
++        with connection.cursor() as cursor:
++            cursor.execute(
++                'CREATE TABLE inspectdb_parent '
++                '(id serial primary key, other_id int UNIQUE)'
++            )
++            cursor.execute(
++                'CREATE TABLE inspectdb_child '
++                '(id serial primary key, parent_other_id int, '
++                'FOREIGN KEY(parent_other_id) REFERENCES inspectdb_parent(other_id))'
++            )
++        out = StringIO()
++        try:
++            call_command(
++                'inspectdb',
++                table_name_filter=lambda tn: tn.startswith('inspectdb_'),
++                stdout=out,
++            )
++            output = out.getvalue()
++            # The foreign key should include to_field='other_id'
++            self.assertIn(
++                "parent_other = models.ForeignKey('InspectdbParent', "
++                "models.DO_NOTHING, to_field='other_id'",
++                output,
++            )
++        finally:
++            with connection.cursor() as cursor:
++                cursor.execute('DROP TABLE IF EXISTS inspectdb_child')
++                cursor.execute('DROP TABLE IF EXISTS inspectdb_parent')
++
++
+ class InspectDBTransactionalTests(TransactionTestCase):
+     available_apps = ['inspectdb']
+ 

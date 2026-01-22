@@ -1,0 +1,163 @@
+diff --git a/xarray/core/variable.py b/xarray/core/variable.py
+index 379be8f5..2ede43fe 100644
+--- a/xarray/core/variable.py
++++ b/xarray/core/variable.py
+@@ -1947,7 +1947,8 @@ class IndexVariable(Variable):
+                 # point, which doesn't have a copy method, so make a deep copy
+                 # of the underlying `pandas.MultiIndex` and create a new
+                 # `PandasIndexAdapter` instance with it.
+-                data = PandasIndexAdapter(self._data.array.copy(deep=True))
++                data = PandasIndexAdapter(
++                    self._data.array.copy(deep=True), dtype=self._data.dtype)
+             else:
+                 data = self._data
+         else:
+diff --git a/xarray/tests/test_copy_deep_unicode.py b/xarray/tests/test_copy_deep_unicode.py
+new file mode 100644
+index 00000000..b051456a
+--- /dev/null
++++ b/xarray/tests/test_copy_deep_unicode.py
+@@ -0,0 +1,143 @@
++"""
++Regression test for GitHub issue #3008 (xarray >= 0.12.2)
++
++copy(deep=True) casts unicode indices to object
++"""
++import copy
++
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray import DataArray, Dataset, IndexVariable, Variable
++
++
++class TestCopyDeepUnicodePreservesDtype:
++    """Tests that deep copy preserves unicode dtype in IndexVariable.
++
++    This is a regression test for GitHub issue #3008.
++    """
++
++    def test_dataset_copy_deep_preserves_unicode_index_dtype(self):
++        """Test that Dataset.copy(deep=True) preserves unicode dtype for indices."""
++        ds = xr.Dataset(
++            coords={'x': ['foo'], 'y': ('x', ['bar'])},
++            data_vars={'z': ('x', ['baz'])})
++
++        # Original dtypes
++        assert ds['x'].dtype == np.dtype('<U3')
++        assert ds['y'].dtype == np.dtype('<U3')
++        assert ds['z'].dtype == np.dtype('<U3')
++
++        # Shallow copy should preserve dtypes
++        ds_shallow = ds.copy(deep=False)
++        assert ds_shallow['x'].dtype == np.dtype('<U3')
++        assert ds_shallow['y'].dtype == np.dtype('<U3')
++        assert ds_shallow['z'].dtype == np.dtype('<U3')
++
++        # Deep copy should also preserve dtypes (this was the bug)
++        ds_deep = ds.copy(deep=True)
++        assert ds_deep['x'].dtype == np.dtype('<U3'), \
++            f"Expected dtype '<U3', got '{ds_deep['x'].dtype}'"
++        assert ds_deep['y'].dtype == np.dtype('<U3')
++        assert ds_deep['z'].dtype == np.dtype('<U3')
++
++    def test_dataarray_copy_preserves_unicode_index_dtype(self):
++        """Test that DataArray.copy() preserves unicode dtype for indices."""
++        ds = xr.Dataset(
++            coords={'x': ['foo'], 'y': ('x', ['bar'])},
++            data_vars={'z': ('x', ['baz'])})
++
++        # Test DataArray shallow copy
++        da_shallow = ds.z.copy(deep=False)
++        assert da_shallow.coords['x'].dtype == np.dtype('<U3'), \
++            f"Expected dtype '<U3', got '{da_shallow.coords['x'].dtype}'"
++        assert da_shallow.coords['y'].dtype == np.dtype('<U3')
++
++        # Test DataArray deep copy
++        da_deep = ds.z.copy(deep=True)
++        assert da_deep.coords['x'].dtype == np.dtype('<U3'), \
++            f"Expected dtype '<U3', got '{da_deep.coords['x'].dtype}'"
++        assert da_deep.coords['y'].dtype == np.dtype('<U3')
++
++    def test_python_copy_module_preserves_unicode_index_dtype(self):
++        """Test that copy.copy() and copy.deepcopy() preserve unicode dtype."""
++        ds = xr.Dataset(
++            coords={'x': ['foo'], 'y': ('x', ['bar'])},
++            data_vars={'z': ('x', ['baz'])})
++
++        # copy.copy (shallow)
++        ds_copy = copy.copy(ds)
++        assert ds_copy['x'].dtype == np.dtype('<U3')
++
++        # copy.deepcopy
++        ds_deepcopy = copy.deepcopy(ds)
++        assert ds_deepcopy['x'].dtype == np.dtype('<U3'), \
++            f"Expected dtype '<U3', got '{ds_deepcopy['x'].dtype}'"
++
++    def test_index_variable_copy_preserves_unicode_dtype(self):
++        """Test that IndexVariable.copy() preserves unicode dtype."""
++        v = IndexVariable('x', ['foo', 'bar', 'baz'])
++        assert v.dtype == np.dtype('<U3')
++
++        # Shallow copy
++        v_shallow = v.copy(deep=False)
++        assert v_shallow.dtype == np.dtype('<U3')
++
++        # Deep copy
++        v_deep = v.copy(deep=True)
++        assert v_deep.dtype == np.dtype('<U3'), \
++            f"Expected dtype '<U3', got '{v_deep.dtype}'"
++
++    def test_index_variable_copy_preserves_bytes_dtype(self):
++        """Test that IndexVariable.copy() preserves bytes dtype."""
++        v = IndexVariable('x', np.array([b'foo', b'bar', b'baz']))
++        original_dtype = v.dtype
++
++        # Shallow copy
++        v_shallow = v.copy(deep=False)
++        assert v_shallow.dtype == original_dtype
++
++        # Deep copy
++        v_deep = v.copy(deep=True)
++        assert v_deep.dtype == original_dtype, \
++            f"Expected dtype '{original_dtype}', got '{v_deep.dtype}'"
++
++    def test_various_unicode_lengths(self):
++        """Test that various unicode string lengths are preserved."""
++        for length in [1, 3, 10, 100]:
++            data = ['a' * length, 'b' * length]
++            v = IndexVariable('x', data)
++            expected_dtype = v.dtype
++
++            v_deep = v.copy(deep=True)
++            assert v_deep.dtype == expected_dtype, \
++                f"For length {length}: Expected dtype '{expected_dtype}', got '{v_deep.dtype}'"
++
++    def test_dataset_with_multiple_unicode_coords(self):
++        """Test Dataset with multiple unicode coordinate variables."""
++        ds = xr.Dataset({
++            'data': (['x', 'y'], [[1, 2], [3, 4]]),
++        }, coords={
++            'x': ['a', 'b'],
++            'y': ['foo', 'bar'],
++            'label': ('x', ['first', 'second']),
++        })
++
++        ds_deep = ds.copy(deep=True)
++
++        assert ds_deep.coords['x'].dtype == ds.coords['x'].dtype
++        assert ds_deep.coords['y'].dtype == ds.coords['y'].dtype
++        assert ds_deep.coords['label'].dtype == ds.coords['label'].dtype
++
++    def test_identical_after_copy(self):
++        """Test that copied datasets are identical to originals."""
++        ds = xr.Dataset(
++            coords={'x': ['foo'], 'y': ('x', ['bar'])},
++            data_vars={'z': ('x', ['baz'])})
++
++        # All copies should be identical to original
++        assert ds.identical(ds.copy(deep=False))
++        assert ds.identical(ds.copy(deep=True))
++        assert ds.identical(copy.copy(ds))
++        assert ds.identical(copy.deepcopy(ds))

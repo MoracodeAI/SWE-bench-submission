@@ -1,0 +1,149 @@
+diff --git a/xarray/core/merge.py b/xarray/core/merge.py
+index ca4e29b6..dff00804 100644
+--- a/xarray/core/merge.py
++++ b/xarray/core/merge.py
+@@ -501,7 +501,7 @@ def merge_attrs(variable_attrs, combine_attrs):
+     if combine_attrs == "drop":
+         return {}
+     elif combine_attrs == "override":
+-        return variable_attrs[0]
++        return dict(variable_attrs[0])
+     elif combine_attrs == "no_conflicts":
+         result = dict(variable_attrs[0])
+         for attrs in variable_attrs[1:]:
+diff --git a/xarray/tests/test_merge_attrs_override.py b/xarray/tests/test_merge_attrs_override.py
+new file mode 100644
+index 00000000..5ea72a3f
+--- /dev/null
++++ b/xarray/tests/test_merge_attrs_override.py
+@@ -0,0 +1,130 @@
++"""
++Tests for merge combine_attrs='override' copying attrs properly.
++
++Regression test for: https://github.com/pydata/xarray/issues/XXX
++merge(combine_attrs='override') does not copy attrs but instead references attrs from the first object
++"""
++import pytest
++
++import xarray as xr
++from xarray.core.merge import merge_attrs
++
++
++class TestMergeAttrsOverrideCopy:
++    """Test that merge with combine_attrs='override' copies attrs instead of referencing."""
++
++    def test_merge_combine_attrs_override_copies_attrs(self):
++        """Test that modifying merged dataset attrs doesn't affect source dataset attrs.
++
++        Regression test for issue where merge(combine_attrs='override') returned
++        a direct reference to the first dataset's attrs dict instead of a copy.
++        """
++        xds1 = xr.Dataset(attrs={'a': 'b'})
++        xds2 = xr.Dataset(attrs={'a': 'c'})
++
++        # Verify initial state
++        assert xds1.attrs['a'] == 'b'
++        assert xds2.attrs['a'] == 'c'
++
++        # Merge with combine_attrs='override'
++        xds3 = xr.merge([xds1, xds2], combine_attrs='override')
++
++        # Verify merged dataset has attrs from first dataset
++        assert xds3.attrs['a'] == 'b'
++
++        # Modify the merged dataset's attrs
++        xds3.attrs['a'] = 'd'
++
++        # The key test: source dataset attrs should NOT be affected
++        assert xds1.attrs['a'] == 'b', (
++            "Source dataset attrs should not be modified when merged dataset attrs change"
++        )
++        assert xds2.attrs['a'] == 'c'
++        assert xds3.attrs['a'] == 'd'
++
++    def test_merge_combine_attrs_override_with_nested_attrs(self):
++        """Test that nested attrs are properly handled."""
++        xds1 = xr.Dataset(attrs={'nested': {'key': 'value1'}})
++        xds2 = xr.Dataset(attrs={'nested': {'key': 'value2'}})
++
++        xds3 = xr.merge([xds1, xds2], combine_attrs='override')
++
++        # Verify merged dataset has attrs from first dataset
++        assert xds3.attrs['nested']['key'] == 'value1'
++
++        # Note: This tests shallow copy behavior. The nested dict is still shared.
++        # If deep copy is desired, that would be a separate enhancement.
++        xds3.attrs['new_key'] = 'new_value'
++
++        # Top-level attrs modification should not affect source
++        assert 'new_key' not in xds1.attrs
++
++    def test_merge_attrs_function_override(self):
++        """Test the merge_attrs function directly with combine_attrs='override'."""
++        attrs1 = {'a': 1, 'b': 2}
++        attrs2 = {'a': 3, 'c': 4}
++
++        result = merge_attrs([attrs1, attrs2], combine_attrs='override')
++
++        # Result should equal first attrs
++        assert result == {'a': 1, 'b': 2}
++
++        # Result should be a copy, not the same object
++        assert result is not attrs1
++
++        # Modifying result should not affect original
++        result['a'] = 999
++        assert attrs1['a'] == 1
++
++    def test_merge_combine_attrs_all_options_copy_attrs(self):
++        """Test that all combine_attrs options that return attrs make copies."""
++        attrs1 = {'a': 1, 'b': 2}
++        attrs2 = {'a': 1, 'b': 2}  # Same as attrs1 for 'identical' to work
++
++        # Test 'override'
++        result = merge_attrs([attrs1, attrs2], combine_attrs='override')
++        assert result is not attrs1
++
++        # Test 'identical'
++        result = merge_attrs([attrs1, attrs2], combine_attrs='identical')
++        assert result is not attrs1
++
++        # Test 'no_conflicts'
++        result = merge_attrs([attrs1, attrs2], combine_attrs='no_conflicts')
++        assert result is not attrs1
++
++        # Test 'drop' - returns empty dict, not related to inputs
++        result = merge_attrs([attrs1, attrs2], combine_attrs='drop')
++        assert result == {}
++
++    def test_concat_combine_attrs_override_copies_attrs(self):
++        """Test that concat with combine_attrs='override' also copies attrs."""
++        da1 = xr.DataArray([0], coords=[("x", [0])], attrs={"key": "value1"})
++        da2 = xr.DataArray([1], coords=[("x", [1])], attrs={"key": "value2"})
++
++        result = xr.concat([da1, da2], dim="x", combine_attrs="override")
++
++        # Verify result has attrs from first
++        assert result.attrs["key"] == "value1"
++
++        # Modify result attrs
++        result.attrs["key"] = "modified"
++
++        # Source should be unchanged
++        assert da1.attrs["key"] == "value1"
++
++    def test_combine_nested_combine_attrs_override_copies_attrs(self):
++        """Test that combine_nested with combine_attrs='override' copies attrs."""
++        ds1 = xr.Dataset({"x": [0]}, attrs={"key": "value1"})
++        ds2 = xr.Dataset({"x": [1]}, attrs={"key": "value2"})
++
++        result = xr.combine_nested([ds1, ds2], concat_dim="x", combine_attrs="override")
++
++        # Verify result has attrs from first
++        assert result.attrs["key"] == "value1"
++
++        # Modify result attrs
++        result.attrs["key"] = "modified"
++
++        # Source should be unchanged
++        assert ds1.attrs["key"] == "value1"

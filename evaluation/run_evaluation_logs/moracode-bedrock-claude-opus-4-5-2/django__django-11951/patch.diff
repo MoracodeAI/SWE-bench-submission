@@ -1,0 +1,116 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 794e0faae7..92349cd0c5 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -1209,7 +1209,8 @@ class QuerySet:
+         if ignore_conflicts and not connections[self.db].features.supports_ignore_conflicts:
+             raise NotSupportedError('This database backend does not support ignoring conflicts.')
+         ops = connections[self.db].ops
+-        batch_size = (batch_size or max(ops.bulk_batch_size(fields, objs), 1))
++        max_batch_size = max(ops.bulk_batch_size(fields, objs), 1)
++        batch_size = min(batch_size, max_batch_size) if batch_size else max_batch_size
+         inserted_rows = []
+         bulk_return = connections[self.db].features.can_return_rows_from_bulk_insert
+         for item in [objs[i:i + batch_size] for i in range(0, len(objs), batch_size)]:
+diff --git a/tests/bulk_create/test_batch_size_limit.py b/tests/bulk_create/test_batch_size_limit.py
+new file mode 100644
+index 0000000000..ea54b285a5
+--- /dev/null
++++ b/tests/bulk_create/test_batch_size_limit.py
+@@ -0,0 +1,96 @@
++"""
++Tests for the bulk_create batch_size parameter respecting database limits.
++"""
++from unittest import mock
++
++from django.db import connection
++from django.test import TestCase
++
++from .models import TwoFields
++
++
++class BulkCreateBatchSizeLimitTests(TestCase):
++    """
++    Test that bulk_create's batch_size parameter respects the database's
++    maximum batch size. When batch_size exceeds the database limit, it should
++    be automatically reduced to the compatible batch size.
++    """
++
++    def test_batch_size_respects_max_batch_size(self):
++        """
++        Test that when batch_size is larger than the database's
++        max_batch_size, it is automatically reduced.
++        """
++        objs = [TwoFields(f1=i, f2=i) for i in range(10)]
++        
++        # Mock bulk_batch_size to return a small value (e.g., 5)
++        # This simulates a database that can only handle 5 items per batch
++        with mock.patch.object(
++            connection.ops, 'bulk_batch_size', return_value=5
++        ) as mocked_bulk_batch_size:
++            # Even though we pass batch_size=1000, the actual batch_size
++            # should be limited to 5 (the mocked max_batch_size)
++            TwoFields.objects.bulk_create(objs, batch_size=1000)
++            
++            # Verify bulk_batch_size was called
++            self.assertTrue(mocked_bulk_batch_size.called)
++        
++        # Verify all objects were created
++        self.assertEqual(TwoFields.objects.count(), 10)
++
++    def test_batch_size_uses_provided_when_smaller_than_max(self):
++        """
++        Test that when batch_size is smaller than the database's
++        max_batch_size, the provided batch_size is used.
++        """
++        objs = [TwoFields(f1=i, f2=i) for i in range(10)]
++        
++        # Mock bulk_batch_size to return a large value
++        with mock.patch.object(
++            connection.ops, 'bulk_batch_size', return_value=1000
++        ):
++            # We pass batch_size=2, which is smaller than max_batch_size
++            # This should result in multiple queries (5 queries for 10 objects)
++            TwoFields.objects.bulk_create(objs, batch_size=2)
++        
++        # Verify all objects were created
++        self.assertEqual(TwoFields.objects.count(), 10)
++
++    def test_batch_size_none_uses_max_batch_size(self):
++        """
++        Test that when batch_size is None, the database's
++        max_batch_size is used.
++        """
++        objs = [TwoFields(f1=i, f2=i) for i in range(10)]
++        
++        # Mock bulk_batch_size to return 5
++        with mock.patch.object(
++            connection.ops, 'bulk_batch_size', return_value=5
++        ) as mocked_bulk_batch_size:
++            # No batch_size specified, should use max_batch_size
++            TwoFields.objects.bulk_create(objs)
++            
++            # Verify bulk_batch_size was called
++            self.assertTrue(mocked_bulk_batch_size.called)
++        
++        # Verify all objects were created
++        self.assertEqual(TwoFields.objects.count(), 10)
++
++    def test_large_batch_size_clipped_to_max(self):
++        """
++        Test that a very large batch_size gets clipped to the database's
++        maximum, preventing potential errors from exceeding query parameter
++        limits.
++        """
++        objs = [TwoFields(f1=i, f2=i) for i in range(20)]
++        
++        # Simulate a database with a very restrictive batch size limit
++        with mock.patch.object(
++            connection.ops, 'bulk_batch_size', return_value=3
++        ):
++            # Pass an unreasonably large batch_size
++            TwoFields.objects.bulk_create(objs, batch_size=999999)
++        
++        # All objects should be created despite the large batch_size
++        # because it was automatically reduced to the max allowed
++        self.assertEqual(TwoFields.objects.count(), 20)

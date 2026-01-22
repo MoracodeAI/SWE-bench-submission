@@ -1,0 +1,221 @@
+2026-01-09 06:02:04,450 - INFO - Creating container for django__django-13925...
+2026-01-09 06:02:04,496 - INFO - Container for django__django-13925 created: 7a95a454d4d45aeb47b97bd6a59faaf4f9e0660e006d9e821521f8d035de2f2a
+2026-01-09 06:02:04,610 - INFO - Container for django__django-13925 started: 7a95a454d4d45aeb47b97bd6a59faaf4f9e0660e006d9e821521f8d035de2f2a
+2026-01-09 06:02:04,610 - INFO - Intermediate patch for django__django-13925 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13925/patch.diff, now applying to container...
+2026-01-09 06:02:04,720 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/base.py...
+Checking patch tests/check_framework/test_model_checks.py...
+Applied patch django/db/models/base.py cleanly.
+Applied patch tests/check_framework/test_model_checks.py cleanly.
+
+2026-01-09 06:02:10,888 - INFO - Git diff before:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 4038859cfa..c6e93570eb 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -1298,26 +1298,34 @@ class Model(metaclass=ModelBase):
+     @classmethod
+     def _check_default_pk(cls):
+         if (
+-            cls._meta.pk.auto_created and
+-            not settings.is_overridden('DEFAULT_AUTO_FIELD') and
+-            not cls._meta.app_config._is_default_auto_field_overridden
++            not cls._meta.pk.auto_created or
++            settings.is_overridden('DEFAULT_AUTO_FIELD') or
++            cls._meta.app_config._is_default_auto_field_overridden
+         ):
+-            return [
+-                checks.Warning(
+-                    f"Auto-created primary key used when not defining a "
+-                    f"primary key type, by default "
+-                    f"'{settings.DEFAULT_AUTO_FIELD}'.",
+-                    hint=(
+-                        f"Configure the DEFAULT_AUTO_FIELD setting or the "
+-                        f"{cls._meta.app_config.__class__.__qualname__}."
+-                        f"default_auto_field attribute to point to a subclass "
+-                        f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+-                    ),
+-                    obj=cls,
+-                    id='models.W042',
++            return []
++
++        # If any parent has an explicitly defined primary key, don't warn.
++        # This handles multi-table inheritance where child models inherit
++        # the parent's primary key via an auto-created parent link.
++        for parent in cls._meta.get_parent_list():
++            if not parent._meta.pk.auto_created:
++                return []
++
++        return [
++            checks.Warning(
++                f"Auto-created primary key used when not defining a "
++                f"primary key type, by default "
++                f"'{settings.DEFAULT_AUTO_FIELD}'.",
++                hint=(
++                    f"Configure the DEFAULT_AUTO_FIELD setting or the "
++                    f"{cls._meta.app_config.__class__.__qualname__}."
++                    f"default_auto_field attribute to point to a subclass "
++                    f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+                 ),
+-            ]
+-        return []
++                obj=cls,
++                id='models.W042',
++            ),
++        ]
+ 
+     @classmethod
+     def _check_swappable(cls):
+diff --git a/tests/check_framework/test_model_checks.py b/tests/check_framework/test_model_checks.py
+index d4342ada07..22d932d662 100644
+--- a/tests/check_framework/test_model_checks.py
++++ b/tests/check_framework/test_model_checks.py
+@@ -415,3 +415,80 @@ class ModelDefaultAutoFieldTests(SimpleTestCase):
+                 app_label = 'check_framework.apps.CheckPKConfig'
+ 
+         self.assertEqual(checks.run_checks(app_configs=apps.get_app_configs()), [])
++
++
++@mock.patch('django.conf.UserSettingsHolder.is_overridden', mocked_is_overridden)
++@override_settings(DEFAULT_AUTO_FIELD='django.db.models.AutoField')
++@isolate_apps('check_framework.apps.CheckDefaultPKConfig', attr_name='apps')
++@override_system_checks([checks.model_checks.check_all_models])
++class ModelInheritedPrimaryKeyTests(SimpleTestCase):
++    """
++    Tests for models.W042 warning when primary keys are inherited.
++
++    Regression tests for #32576 - models.W042 should not be raised on inherited
++    manually specified primary key.
++    """
++
++    def test_inherited_explicit_pk_no_warning(self):
++        """
++        A child model that inherits an explicit primary key from its parent
++        should not raise models.W042.
++        """
++        class Parent(models.Model):
++            id = models.BigAutoField(primary_key=True)
++
++        class Child(Parent):
++            pass
++
++        # Only check the Child model - Parent has explicit pk so no warning.
++        self.assertEqual(Child.check(), [])
++
++    def test_inherited_explicit_pk_multi_level_no_warning(self):
++        """
++        A grandchild model that inherits an explicit primary key from its
++        grandparent should not raise models.W042.
++        """
++        class Grandparent(models.Model):
++            id = models.BigAutoField(primary_key=True)
++
++        class Parent(Grandparent):
++            pass
++
++        class Child(Parent):
++            pass
++
++        # Neither Parent nor Child should have warnings.
++        self.assertEqual(Parent.check(), [])
++        self.assertEqual(Child.check(), [])
++
++    def test_auto_created_pk_warning_still_raised(self):
++        """
++        A model without an explicit pk should still raise models.W042.
++        """
++        class Model(models.Model):
++            pass
++
++        # This model has auto_created pk, so should raise warning.
++        warnings = Model.check()
++        self.assertEqual(len(warnings), 1)
++        self.assertEqual(warnings[0].id, 'models.W042')
++
++    def test_inherited_auto_created_pk_still_warns(self):
++        """
++        A child model that inherits from a parent with an auto-created pk
++        should still raise models.W042 for both parent and child.
++        """
++        class Parent(models.Model):
++            pass
++
++        class Child(Parent):
++            pass
++
++        # Both should raise the warning since neither has explicit pk.
++        parent_warnings = Parent.check()
++        self.assertEqual(len(parent_warnings), 1)
++        self.assertEqual(parent_warnings[0].id, 'models.W042')
++
++        child_warnings = Child.check()
++        self.assertEqual(len(child_warnings), 1)
++        self.assertEqual(child_warnings[0].id, 'models.W042')
+2026-01-09 06:02:10,888 - INFO - Eval script for django__django-13925 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13925/eval.sh; copying to container...
+2026-01-09 06:02:14,121 - INFO - Test runtime: 3.18 seconds
+2026-01-09 06:02:14,122 - INFO - Test output for django__django-13925 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13925/test_output.txt
+2026-01-09 06:02:14,183 - INFO - Git diff after:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 4038859cfa..c6e93570eb 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -1298,26 +1298,34 @@ class Model(metaclass=ModelBase):
+     @classmethod
+     def _check_default_pk(cls):
+         if (
+-            cls._meta.pk.auto_created and
+-            not settings.is_overridden('DEFAULT_AUTO_FIELD') and
+-            not cls._meta.app_config._is_default_auto_field_overridden
++            not cls._meta.pk.auto_created or
++            settings.is_overridden('DEFAULT_AUTO_FIELD') or
++            cls._meta.app_config._is_default_auto_field_overridden
+         ):
+-            return [
+-                checks.Warning(
+-                    f"Auto-created primary key used when not defining a "
+-                    f"primary key type, by default "
+-                    f"'{settings.DEFAULT_AUTO_FIELD}'.",
+-                    hint=(
+-                        f"Configure the DEFAULT_AUTO_FIELD setting or the "
+-                        f"{cls._meta.app_config.__class__.__qualname__}."
+-                        f"default_auto_field attribute to point to a subclass "
+-                        f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+-                    ),
+-                    obj=cls,
+-                    id='models.W042',
++            return []
++
++        # If any parent has an explicitly defined primary key, don't warn.
++        # This handles multi-table inheritance where child models inherit
++        # the parent's primary key via an auto-created parent link.
++        for parent in cls._meta.get_parent_list():
++            if not parent._meta.pk.auto_created:
++                return []
++
++        return [
++            checks.Warning(
++                f"Auto-created primary key used when not defining a "
++                f"primary key type, by default "
++                f"'{settings.DEFAULT_AUTO_FIELD}'.",
++                hint=(
++                    f"Configure the DEFAULT_AUTO_FIELD setting or the "
++                    f"{cls._meta.app_config.__class__.__qualname__}."
++                    f"default_auto_field attribute to point to a subclass "
++                    f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+                 ),
+-            ]
+-        return []
++                obj=cls,
++                id='models.W042',
++            ),
++        ]
+ 
+     @classmethod
+     def _check_swappable(cls):
+2026-01-09 06:02:14,183 - INFO - Git diff changed after running eval script
+2026-01-09 06:02:14,183 - INFO - Grading answer for django__django-13925...
+2026-01-09 06:02:14,183 - INFO - report: {'django__django-13925': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_explicit_inherited_pk (check_framework.test_model_checks.ModelDefaultAutoFieldTests)'], 'failure': ['test_auto_created_inherited_pk (check_framework.test_model_checks.ModelDefaultAutoFieldTests)']}, 'PASS_TO_PASS': {'success': ['test_app_default_auto_field (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_auto_created_inherited_parent_link (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_auto_created_pk (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_default_auto_field_setting (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_explicit_inherited_parent_link (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_explicit_pk (check_framework.test_model_checks.ModelDefaultAutoFieldTests)', 'test_collision_abstract_model (check_framework.test_model_checks.IndexNameTests)', 'test_collision_across_apps (check_framework.test_model_checks.IndexNameTests)', 'test_collision_in_different_models (check_framework.test_model_checks.IndexNameTests)', 'test_collision_in_same_model (check_framework.test_model_checks.IndexNameTests)', 'test_no_collision_abstract_model_interpolation (check_framework.test_model_checks.IndexNameTests)', 'test_no_collision_across_apps_interpolation (check_framework.test_model_checks.IndexNameTests)', 'test_collision_abstract_model (check_framework.test_model_checks.ConstraintNameTests)', 'test_collision_across_apps (check_framework.test_model_checks.ConstraintNameTests)', 'test_collision_in_different_models (check_framework.test_model_checks.ConstraintNameTests)', 'test_collision_in_same_model (check_framework.test_model_checks.ConstraintNameTests)', 'test_no_collision_abstract_model_interpolation (check_framework.test_model_checks.ConstraintNameTests)', 'test_no_collision_across_apps_interpolation (check_framework.test_model_checks.ConstraintNameTests)', 'test_collision_across_apps (check_framework.test_model_checks.DuplicateDBTableTests)', 'test_collision_across_apps_database_routers_installed (check_framework.test_model_checks.DuplicateDBTableTests)', 'test_collision_in_same_app (check_framework.test_model_checks.DuplicateDBTableTests)', 'test_collision_in_same_app_database_routers_installed (check_framework.test_model_checks.DuplicateDBTableTests)', 'test_no_collision_for_proxy_models (check_framework.test_model_checks.DuplicateDBTableTests)', 'test_no_collision_for_unmanaged_models (check_framework.test_model_checks.DuplicateDBTableTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13925: resolved: False
+2026-01-09 06:02:14,184 - INFO - Attempting to stop container sweb.eval.django__django-13925.moracode-run-007...
+2026-01-09 06:02:29,365 - INFO - Attempting to remove container sweb.eval.django__django-13925.moracode-run-007...
+2026-01-09 06:02:29,391 - INFO - Container sweb.eval.django__django-13925.moracode-run-007 removed.

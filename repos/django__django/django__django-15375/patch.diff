@@ -1,0 +1,90 @@
+diff --git a/django/db/models/aggregates.py b/django/db/models/aggregates.py
+index 8c4eae7906..bc31b48d8d 100644
+--- a/django/db/models/aggregates.py
++++ b/django/db/models/aggregates.py
+@@ -65,7 +65,9 @@ class Aggregate(Func):
+         if hasattr(default, 'resolve_expression'):
+             default = default.resolve_expression(query, allow_joins, reuse, summarize)
+         c.default = None  # Reset the default argument before wrapping.
+-        return Coalesce(c, default, output_field=c._output_field_or_none)
++        coalesce = Coalesce(c, default, output_field=c._output_field_or_none)
++        coalesce.is_summary = c.is_summary
++        return coalesce
+ 
+     @property
+     def default_alias(self):
+diff --git a/tests/aggregation/tests.py b/tests/aggregation/tests.py
+index 87ae945a7e..c2eb0b8efd 100644
+--- a/tests/aggregation/tests.py
++++ b/tests/aggregation/tests.py
+@@ -1643,3 +1643,70 @@ class AggregateTestCase(TestCase):
+             exists=Exists(Author.objects.extra(where=['1=0'])),
+         )
+         self.assertEqual(len(qs), 6)
++
++
++class AggregateAnnotateTestCase(TestCase):
++    """
++    Regression tests for aggregate() with default after annotate().
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.a1 = Author.objects.create(name='Adrian Holovaty', age=34)
++        cls.p1 = Publisher.objects.create(name='Apress', num_awards=3)
++        cls.b1 = Book.objects.create(
++            isbn='159059725',
++            name='The Definitive Guide to Django',
++            pages=447,
++            rating=4.5,
++            price=Decimal('30.00'),
++            contact=cls.a1,
++            publisher=cls.p1,
++            pubdate=datetime.date(2007, 12, 6),
++        )
++        cls.b1.authors.add(cls.a1)
++
++    def test_aggregate_default_after_annotate(self):
++        """
++        aggregate() with default after annotate() works correctly.
++        Regression test for a crash caused when aggregate with default
++        is used after annotate, where the Coalesce wrapper wasn't
++        marked as is_summary, causing the SQL generation to fail.
++        """
++        result = Book.objects.annotate(
++            idx=F('id'),
++        ).aggregate(
++            Sum('id', default=0),
++        )
++        self.assertEqual(result['id__sum'], self.b1.id)
++
++    def test_aggregate_default_after_annotate_with_alias(self):
++        """aggregate() with default and alias after annotate() works correctly."""
++        result = Book.objects.annotate(
++            idx=F('id'),
++        ).aggregate(
++            total=Sum('id', default=0),
++        )
++        self.assertEqual(result['total'], self.b1.id)
++
++    def test_aggregate_default_after_annotate_empty_result(self):
++        """aggregate() with default returns default for empty result after annotate()."""
++        result = Book.objects.filter(
++            pk__in=[],
++        ).annotate(
++            idx=F('id'),
++        ).aggregate(
++            total=Sum('id', default=0),
++        )
++        self.assertEqual(result['total'], 0)
++
++    def test_aggregate_default_after_annotate_expression_default(self):
++        """aggregate() with expression default after annotate() works correctly."""
++        result = Book.objects.filter(
++            pk__in=[],
++        ).annotate(
++            idx=F('id'),
++        ).aggregate(
++            total=Sum('id', default=Value(42)),
++        )
++        self.assertEqual(result['total'], 42)

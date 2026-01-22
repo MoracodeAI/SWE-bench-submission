@@ -1,0 +1,140 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index b99f03cd88..d69c24419b 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -1338,7 +1338,7 @@ class Query(BaseExpression):
+             if isinstance(child, Node):
+                 child_clause, needed_inner = self._add_q(
+                     child, used_aliases, branch_negated,
+-                    current_negated, allow_joins, split_subq)
++                    current_negated, allow_joins, split_subq, simple_col)
+                 joinpromoter.add_votes(needed_inner)
+             else:
+                 child_clause, needed_inner = self.build_filter(
+diff --git a/tests/queries/test_check_constraint_or.py b/tests/queries/test_check_constraint_or.py
+new file mode 100644
+index 0000000000..d2a0640c91
+--- /dev/null
++++ b/tests/queries/test_check_constraint_or.py
+@@ -0,0 +1,121 @@
++"""
++Tests for CheckConstraint with OR operator generating correct SQL.
++
++This test addresses a bug where CheckConstraint with OR operator generates
++incorrect SQL on SQLite and Oracle by including fully qualified field names
++(e.g., "my_table"."my_field") in part of the check constraint. This happens
++when there is a combination of OR and AND clauses in the CheckConstraint.
++
++The bug was caused by the `simple_col` parameter not being passed to recursive
++`_add_q()` calls, resulting in `Col` being used instead of `SimpleCol` for
++nested Q objects.
++"""
++from django.db.models import Q
++from django.db.models.expressions import Col, SimpleCol
++from django.db.models.sql.query import Query
++from django.test import SimpleTestCase
++
++from .models import Author
++
++
++class CheckConstraintORTests(SimpleTestCase):
++    """Tests that build_where uses SimpleCol consistently for nested Q objects."""
++
++    def get_all_lookup_lhs(self, where_node):
++        """Recursively get all lookup lhs from a where node."""
++        lhs_list = []
++        for child in where_node.children:
++            if hasattr(child, 'children'):
++                # It's a where node, recurse
++                lhs_list.extend(self.get_all_lookup_lhs(child))
++            elif hasattr(child, 'lhs'):
++                # It's a lookup
++                lhs_list.append(child.lhs)
++        return lhs_list
++
++    def test_simple_col_in_or_clause(self):
++        """
++        Test that build_where uses SimpleCol for all parts of an OR clause.
++        
++        This was broken before the fix - the AND clause inside the OR would
++        use Col (with table name) while the simple conditions would use
++        SimpleCol (without table name).
++        """
++        query = Query(Author)
++        # Q(num__gt=2, name='test') | Q(num__lt=5)
++        # This creates an OR with an AND clause (first Q has two conditions)
++        where = query.build_where(Q(num__gt=2, name='test') | Q(num__lt=5))
++        
++        # Get all lhs expressions from the lookups
++        all_lhs = self.get_all_lookup_lhs(where)
++        
++        # All should be SimpleCol, not Col
++        for lhs in all_lhs:
++            # Handle transforms (like Lower) that wrap the column
++            while hasattr(lhs, 'lhs'):
++                lhs = lhs.lhs
++            self.assertIsInstance(
++                lhs, SimpleCol,
++                f"Expected SimpleCol but got {type(lhs).__name__}. "
++                "This indicates the simple_col parameter is not being passed "
++                "correctly to recursive _add_q calls."
++            )
++
++    def test_simple_col_in_nested_or_and(self):
++        """
++        Test the specific case from the bug report:
++        Q(flag__exact=True, field_1__isnull=False) | Q(flag__exact=False)
++        
++        This should use SimpleCol for all lookups when called via build_where,
++        ensuring the constraint SQL doesn't include table names.
++        """
++        query = Query(Author)
++        # Simulating the constraint from the bug report using Author model fields
++        where = query.build_where(
++            Q(name__isnull=False, num__gt=0) | Q(name__exact='')
++        )
++        
++        all_lhs = self.get_all_lookup_lhs(where)
++        self.assertGreater(len(all_lhs), 0, "Should have found some lookups")
++        
++        for lhs in all_lhs:
++            while hasattr(lhs, 'lhs'):
++                lhs = lhs.lhs
++            self.assertIsInstance(lhs, SimpleCol)
++
++    def test_deeply_nested_q_objects(self):
++        """
++        Test that deeply nested Q objects also use SimpleCol.
++        """
++        query = Query(Author)
++        # ((A AND B) OR C) AND D
++        where = query.build_where(
++            (Q(num__gt=1) & Q(num__lt=10)) | Q(name='test')
++        )
++        
++        all_lhs = self.get_all_lookup_lhs(where)
++        self.assertGreater(len(all_lhs), 0)
++        
++        for lhs in all_lhs:
++            while hasattr(lhs, 'lhs'):
++                lhs = lhs.lhs
++            self.assertIsInstance(lhs, SimpleCol)
++
++    def test_multiple_nested_levels(self):
++        """
++        Test Q objects with multiple nesting levels.
++        """
++        query = Query(Author)
++        # (A OR (B AND C)) AND (D OR E)
++        nested_q = (
++            Q(num__gt=0) | Q(Q(num__lt=100) & Q(name__isnull=False))
++        )
++        where = query.build_where(nested_q)
++        
++        all_lhs = self.get_all_lookup_lhs(where)
++        self.assertGreater(len(all_lhs), 0)
++        
++        for lhs in all_lhs:
++            while hasattr(lhs, 'lhs'):
++                lhs = lhs.lhs
++            self.assertIsInstance(lhs, SimpleCol)

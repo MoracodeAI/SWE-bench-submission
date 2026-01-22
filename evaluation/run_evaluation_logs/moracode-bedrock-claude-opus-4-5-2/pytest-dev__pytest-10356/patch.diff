@@ -1,0 +1,207 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..031d9a060 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -355,12 +355,29 @@ class MarkDecorator:
+         return self.with_args(*args, **kwargs)
+ 
+ 
+-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
++def get_unpacked_marks(obj: object) -> List[Mark]:
++    """Obtain the unpacked marks that are stored on an object.
++
++    If the object is a class, marks are collected from all base classes in the
++    MRO to properly handle multiple inheritance.
++    """
++    if inspect.isclass(obj):
++        # For classes, we need to collect marks from all classes in MRO
++        # to handle multiple inheritance correctly.
++        # We use __dict__ directly to avoid MRO attribute lookup which would
++        # only return the first pytestmark found.
++        marks: List[Mark] = []
++        for cls in obj.__mro__:
++            cls_pytestmark = cls.__dict__.get("pytestmark", [])
++            if not isinstance(cls_pytestmark, list):
++                cls_pytestmark = [cls_pytestmark]
++            marks.extend(normalize_mark_list(cls_pytestmark))
++        return marks
++
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++    return list(normalize_mark_list(mark_list))
+ 
+ 
+ def normalize_mark_list(
+diff --git a/testing/test_mark_mro.py b/testing/test_mark_mro.py
+new file mode 100644
+index 000000000..c21cc22af
+--- /dev/null
++++ b/testing/test_mark_mro.py
+@@ -0,0 +1,164 @@
++"""Tests for marks from multiple inheritance being properly collected via MRO."""
++import pytest
++from _pytest.pytester import Pytester
++
++
++class TestMarkMROInheritance:
++    """Test that marks are collected from all classes in the MRO when using multiple inheritance."""
++
++    def test_marks_from_multiple_base_classes(self, pytester: Pytester) -> None:
++        """Test that marks from multiple base classes are all collected.
++
++        This is a regression test for the issue where marks from one base class
++        would be lost when inheriting from multiple marked base classes.
++        """
++        p = pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.foo
++            class Foo:
++                pass
++
++            @pytest.mark.bar
++            class Bar:
++                pass
++
++            class TestDings(Foo, Bar):
++                def test_dings(self):
++                    # This test should have both markers, foo and bar.
++                    pass
++        """
++        )
++        items, rec = pytester.inline_genitems(p)
++        assert len(items) == 1
++        markers = {m.name for m in items[0].iter_markers()}
++        assert "foo" in markers
++        assert "bar" in markers
++
++    def test_marks_from_diamond_inheritance(self, pytester: Pytester) -> None:
++        """Test that marks are collected correctly in diamond inheritance."""
++        p = pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.base
++            class Base:
++                pass
++
++            @pytest.mark.left
++            class Left(Base):
++                pass
++
++            @pytest.mark.right
++            class Right(Base):
++                pass
++
++            class TestDiamond(Left, Right):
++                def test_diamond(self):
++                    pass
++        """
++        )
++        items, rec = pytester.inline_genitems(p)
++        assert len(items) == 1
++        markers = {m.name for m in items[0].iter_markers()}
++        assert "base" in markers
++        assert "left" in markers
++        assert "right" in markers
++
++    def test_marks_selection_with_multiple_inheritance(self, pytester: Pytester) -> None:
++        """Test that -m marker selection works with multiple inheritance."""
++        pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.foo
++            class Foo:
++                pass
++
++            @pytest.mark.bar
++            class Bar:
++                pass
++
++            class TestFooBar(Foo, Bar):
++                def test_foobar(self):
++                    pass
++
++            class TestOnlyFoo(Foo):
++                def test_foo_only(self):
++                    pass
++        """
++        )
++        # Select by "foo" marker - both test classes inherit from Foo
++        result = pytester.runpytest("-m", "foo", "-v")
++        result.assert_outcomes(passed=2)
++
++        # Select by "bar" marker - only TestFooBar inherits from Bar
++        result = pytester.runpytest("-m", "bar", "-v")
++        result.assert_outcomes(passed=1)
++        result.stdout.fnmatch_lines(["*test_foobar*"])
++
++        # Select by both markers with "and"
++        result = pytester.runpytest("-m", "foo and bar", "-v")
++        result.assert_outcomes(passed=1)
++        result.stdout.fnmatch_lines(["*test_foobar*"])
++
++    def test_marks_from_multiple_inheritance_with_class_mark(
++        self, pytester: Pytester
++    ) -> None:
++        """Test that marks on the test class itself are combined with inherited marks."""
++        p = pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.foo
++            class Foo:
++                pass
++
++            @pytest.mark.bar
++            class Bar:
++                pass
++
++            @pytest.mark.baz
++            class TestDings(Foo, Bar):
++                def test_dings(self):
++                    pass
++        """
++        )
++        items, rec = pytester.inline_genitems(p)
++        assert len(items) == 1
++        markers = {m.name for m in items[0].iter_markers()}
++        assert "foo" in markers
++        assert "bar" in markers
++        assert "baz" in markers
++
++    def test_marker_inheritance_order(self, pytester: Pytester) -> None:
++        """Test that markers from MRO are collected in MRO order."""
++        p = pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.base
++            class Base:
++                pass
++
++            @pytest.mark.left
++            class Left(Base):
++                pass
++
++            @pytest.mark.right
++            class Right(Base):
++                pass
++
++            @pytest.mark.test
++            class TestClass(Left, Right):
++                def test_method(self):
++                    pass
++        """
++        )
++        items, rec = pytester.inline_genitems(p)
++        assert len(items) == 1
++        # Get all marker names in the order they are found
++        marker_names = [m.name for m in items[0].iter_markers()]
++        # All markers should be present
++        assert set(marker_names) >= {"base", "left", "right", "test"}

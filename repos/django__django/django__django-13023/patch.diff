@@ -1,0 +1,57 @@
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 0fd69059ee..28374272f4 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -1501,7 +1501,7 @@ class DecimalField(Field):
+             return self.context.create_decimal_from_float(value)
+         try:
+             return decimal.Decimal(value)
+-        except decimal.InvalidOperation:
++        except (decimal.InvalidOperation, TypeError, ValueError):
+             raise exceptions.ValidationError(
+                 self.error_messages['invalid'],
+                 code='invalid',
+diff --git a/tests/model_fields/test_decimalfield.py b/tests/model_fields/test_decimalfield.py
+index e284005aa0..907fc0a0bb 100644
+--- a/tests/model_fields/test_decimalfield.py
++++ b/tests/model_fields/test_decimalfield.py
+@@ -87,3 +87,39 @@ class DecimalFieldTests(TestCase):
+         obj = Foo.objects.create(a='bar', d=Decimal('8.320'))
+         obj.refresh_from_db()
+         self.assertEqual(obj.d.compare_total(Decimal('8.320')), Decimal('0'))
++
++
++class DecimalFieldToPythonTests(TestCase):
++    """
++    Tests for DecimalField.to_python() raising ValidationError for invalid types.
++    """
++
++    def test_to_python_with_dict_raises_validation_error(self):
++        """
++        DecimalField.to_python() should raise ValidationError for dict values
++        instead of TypeError.
++        """
++        field = models.DecimalField(max_digits=4, decimal_places=2)
++        with self.assertRaises(ValidationError) as cm:
++            field.to_python({})
++        self.assertEqual(cm.exception.code, 'invalid')
++
++    def test_to_python_with_list_raises_validation_error(self):
++        """
++        DecimalField.to_python() should raise ValidationError for list values
++        instead of TypeError.
++        """
++        field = models.DecimalField(max_digits=4, decimal_places=2)
++        with self.assertRaises(ValidationError) as cm:
++            field.to_python([])
++        self.assertEqual(cm.exception.code, 'invalid')
++
++    def test_to_python_with_type_raises_validation_error(self):
++        """
++        DecimalField.to_python() should raise ValidationError for type objects
++        instead of TypeError.
++        """
++        field = models.DecimalField(max_digits=4, decimal_places=2)
++        with self.assertRaises(ValidationError) as cm:
++            field.to_python(type)
++        self.assertEqual(cm.exception.code, 'invalid')

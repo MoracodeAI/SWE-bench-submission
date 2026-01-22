@@ -1,0 +1,46 @@
+diff --git a/sympy/simplify/sqrtdenest.py b/sympy/simplify/sqrtdenest.py
+index f0b7653ea8..76950c1c0d 100644
+--- a/sympy/simplify/sqrtdenest.py
++++ b/sympy/simplify/sqrtdenest.py
+@@ -157,9 +157,12 @@ def _sqrt_match(p):
+     elif p.is_Add:
+         pargs = sorted(p.args, key=default_sort_key)
+         if all((x**2).is_Rational for x in pargs):
+-            r, b, a = split_surds(p)
+-            res = a, b, r
+-            return list(res)
++            try:
++                r, b, a = split_surds(p)
++                res = a, b, r
++                return list(res)
++            except IndexError:
++                pass
+         # to make the process canonical, the argument is included in the tuple
+         # so when the max is selected, it will be the largest arg having a
+         # given depth
+diff --git a/sympy/simplify/tests/test_sqrtdenest.py b/sympy/simplify/tests/test_sqrtdenest.py
+index c30f7a3235..5351bba8a5 100644
+--- a/sympy/simplify/tests/test_sqrtdenest.py
++++ b/sympy/simplify/tests/test_sqrtdenest.py
+@@ -183,3 +183,21 @@ def test_issue_5653():
+ 
+ def test_sqrt_ratcomb():
+     assert sqrtdenest(sqrt(1 + r3) + sqrt(3 + 3*r3) - sqrt(10 + 6*r3)) == 0
++
++
++def test_issue_12420():
++    """Test that sqrtdenest does not raise IndexError for expressions with complex numbers.
++
++    This is a regression test for issue #12420 where sqrtdenest raised
++    IndexError when the expression cannot be denested and contains complex
++    numbers.
++    """
++    from sympy import I
++    # This expression should not raise an IndexError
++    # It should return the expression unchanged (or simplified if possible)
++    expr = (3 - sqrt(2)*sqrt(4 + 3*I) + 3*I)/2
++    result = sqrtdenest(expr)
++    # The result should not raise an error and should be a valid expression
++    assert result is not None
++    # The expression happens to simplify to I
++    assert result == I

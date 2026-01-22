@@ -1,0 +1,161 @@
+diff --git a/sympy/polys/densetools.py b/sympy/polys/densetools.py
+index f057824642..629310f02a 100644
+--- a/sympy/polys/densetools.py
++++ b/sympy/polys/densetools.py
+@@ -1198,6 +1198,10 @@ def dup_clear_denoms(f, K0, K1=None, convert=False):
+     if not K1.is_one(common):
+         f = dup_mul_ground(f, common, K0)
+ 
++    # Strip leading zeros that may have been created (e.g., in EX domain
++    # where coefficient arithmetic may have simplified to zero)
++    f = dup_strip(f)
++
+     if not convert:
+         return common, f
+     else:
+@@ -1252,6 +1256,10 @@ def dmp_clear_denoms(f, u, K0, K1=None, convert=False):
+     if not K1.is_one(common):
+         f = dmp_mul_ground(f, common, u, K0)
+ 
++    # Strip leading zeros that may have been created (e.g., in EX domain
++    # where coefficient arithmetic may have simplified to zero)
++    f = dmp_strip(f, u)
++
+     if not convert:
+         return common, f
+     else:
+diff --git a/sympy/polys/tests/test_clear_denoms_strip.py b/sympy/polys/tests/test_clear_denoms_strip.py
+new file mode 100644
+index 0000000000..c6c7864bc5
+--- /dev/null
++++ b/sympy/polys/tests/test_clear_denoms_strip.py
+@@ -0,0 +1,129 @@
++"""Tests for clear_denoms stripping leading zeros (issue #17990, #20428).
++
++When clear_denoms() is called on a polynomial that results in zero after
++multiplying by the common denominator (due to coefficient simplification in
++the EX domain), the DMP representation must be properly stripped to avoid
++an unstripped leading zero like DMP([EX(0)], EX) instead of the correct
++DMP([], EX).
++"""
++
++from sympy import Poly, sqrt, symbols, S
++from sympy.polys.domains import EX
++from sympy.polys.densetools import dup_clear_denoms, dmp_clear_denoms
++
++
++class TestClearDenomsStripping:
++    """Test that clear_denoms properly strips leading zeros."""
++
++    def test_poly_clear_denoms_zero_result(self):
++        """Test that clear_denoms strips zero poly in EX domain (issue #17990).
++
++        This is the exact example from the issue report where a complicated
++        constant polynomial that turns out to be zero should have its DMP
++        properly stripped.
++        """
++        x = symbols("x")
++        # Construct a polynomial that simplifies to zero
++        f = Poly(S("-117968192370600*18**(1/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) - 15720318185*2**(2/3)*3**(1/3)*(24201 + 253*sqrt(9165))**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) + 15720318185*12**(1/3)*(24201 + 253*sqrt(9165))**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) + 117968192370600*2**(1/3)*3**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3))"), x)
++
++        coeff, result_poly = f.clear_denoms()
++
++        # The result should be a properly formatted zero polynomial
++        assert result_poly.is_zero, "Poly.is_zero should be True"
++        assert result_poly.as_expr() == 0, "as_expr() should be 0"
++        # The DMP representation should be properly stripped (empty list)
++        assert result_poly.rep.rep == [], "DMP rep should be empty list for zero poly"
++
++    def test_poly_clear_denoms_zero_behaves_consistently(self):
++        """Test that zero poly from clear_denoms behaves like normal zero poly."""
++        x = symbols("x")
++
++        # Create the problematic polynomial
++        f = Poly(S("-117968192370600*18**(1/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) - 15720318185*2**(2/3)*3**(1/3)*(24201 + 253*sqrt(9165))**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) + 15720318185*12**(1/3)*(24201 + 253*sqrt(9165))**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3)) + 117968192370600*2**(1/3)*3**(2/3)/(217603955769048*(24201 + 253*sqrt(9165))**(1/3) + 2273005839412*sqrt(9165)*(24201 + 253*sqrt(9165))**(1/3))"), x)
++
++        _, result_poly = f.clear_denoms()
++
++        # The result should behave like Poly(0, x)
++        zero_poly = Poly(0, x, domain='EX')
++
++        # Both should have the same is_zero property
++        assert result_poly.is_zero == zero_poly.is_zero
++
++        # Both terms_gcd should work without error
++        result_terms = result_poly.terms_gcd()
++        zero_terms = zero_poly.terms_gcd()
++        assert result_terms == zero_terms
++
++        # Both primitive should work without error
++        result_prim = result_poly.primitive()
++        zero_prim = zero_poly.primitive()
++        assert result_prim[0] == zero_prim[0]  # content
++
++    def test_dup_clear_denoms_strips_zeros(self):
++        """Test dup_clear_denoms strips leading zeros in EX domain."""
++        from sympy import sin
++
++        # A simpler case: [EX(a), EX(0)] where a simplifies to 0 after multiplication
++        # Using sin(x)/x * x = sin(x), but that doesn't give us a zero
++        # Let's test with a direct construction where the coefficient becomes zero
++        x = symbols("x")
++
++        # Create a coefficient that is essentially zero but not obviously so
++        # (1/a - 1/a) where a is some expression
++        a = sqrt(2) + 1
++        coeff_that_is_zero = S(1)/a - S(1)/a
++
++        f = [EX(coeff_that_is_zero)]
++        common, result = dup_clear_denoms(f, EX)
++
++        # The result should be properly stripped to []
++        assert result == [], f"Expected empty list, got {result}"
++
++    def test_dmp_clear_denoms_strips_zeros(self):
++        """Test dmp_clear_denoms strips leading zeros in EX domain."""
++        # Similar test for multivariate case
++        a = sqrt(2) + 1
++        coeff_that_is_zero = S(1)/a - S(1)/a
++
++        f = [[EX(coeff_that_is_zero)]]
++        common, result = dmp_clear_denoms(f, 1, EX)
++
++        # The result should be properly stripped to [[]]
++        assert result == [[]], f"Expected [[]], got {result}"
++
++    def test_clear_denoms_non_zero_unchanged(self):
++        """Test that clear_denoms still works correctly for non-zero polys."""
++        x = symbols("x")
++
++        # Regular polynomial that should work normally
++        f = Poly(x/2 + S(1)/3, x, domain='QQ')
++        coeff, result = f.clear_denoms()
++
++        assert coeff == 6
++        assert result == Poly(3*x + 2, x, domain='QQ')
++
++
++# Also add function-level tests for pytest discovery
++def test_poly_clear_denoms_zero_result():
++    """Test that clear_denoms strips zero poly in EX domain (issue #17990)."""
++    TestClearDenomsStripping().test_poly_clear_denoms_zero_result()
++
++
++def test_poly_clear_denoms_zero_behaves_consistently():
++    """Test that zero poly from clear_denoms behaves like normal zero poly."""
++    TestClearDenomsStripping().test_poly_clear_denoms_zero_behaves_consistently()
++
++
++def test_dup_clear_denoms_strips_zeros():
++    """Test dup_clear_denoms strips leading zeros in EX domain."""
++    TestClearDenomsStripping().test_dup_clear_denoms_strips_zeros()
++
++
++def test_dmp_clear_denoms_strips_zeros():
++    """Test dmp_clear_denoms strips leading zeros in EX domain."""
++    TestClearDenomsStripping().test_dmp_clear_denoms_strips_zeros()
++
++
++def test_clear_denoms_non_zero_unchanged():
++    """Test that clear_denoms still works correctly for non-zero polys."""
++    TestClearDenomsStripping().test_clear_denoms_non_zero_unchanged()

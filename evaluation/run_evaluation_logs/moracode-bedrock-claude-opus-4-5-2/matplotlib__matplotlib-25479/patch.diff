@@ -1,0 +1,200 @@
+diff --git a/lib/matplotlib/cm.py b/lib/matplotlib/cm.py
+index 38158db956..6424bdf2cc 100644
+--- a/lib/matplotlib/cm.py
++++ b/lib/matplotlib/cm.py
+@@ -145,7 +145,9 @@ class ColormapRegistry(Mapping):
+             _api.warn_external(f"Overwriting the cmap {name!r} "
+                                "that was already in the registry.")
+ 
+-        self._cmaps[name] = cmap.copy()
++        cmap = cmap.copy()
++        cmap.name = name
++        self._cmaps[name] = cmap
+ 
+     def unregister(self, name):
+         """
+diff --git a/lib/matplotlib/tests/test_colormap_name_registration.py b/lib/matplotlib/tests/test_colormap_name_registration.py
+new file mode 100644
+index 0000000000..52bed3db07
+--- /dev/null
++++ b/lib/matplotlib/tests/test_colormap_name_registration.py
+@@ -0,0 +1,179 @@
++"""
++Tests for colormap name registration fix.
++
++GitHub issue: Confusing (broken?) colormap name handling
++When registering a colormap with a different name than its internal name,
++the registered colormap should use the registered name, not the original name.
++"""
++
++import matplotlib as mpl
++import matplotlib.pyplot as plt
++import matplotlib.colors as mcolors
++from matplotlib.colors import LinearSegmentedColormap
++
++
++class TestColormapNameRegistration:
++    """
++    Test class for colormap name registration behavior.
++    
++    This tests the fix for the issue where registering a colormap with 
++    a different name than its internal cmap.name would cause issues when
++    using the colormap with pyplot's set_cmap.
++    """
++
++    def test_register_cmap_with_different_name(self):
++        """
++        Test that when registering a colormap with a name different from
++        cmap.name, the registered colormap's name is updated to match
++        the registered name.
++        """
++        # Create a colormap with one name
++        my_cmap_data = [[1.5e-03, 4.7e-04, 1.4e-02],
++                        [2.3e-03, 1.3e-03, 1.8e-02],
++                        [3.3e-03, 2.3e-03, 2.4e-02]]
++        original_name = 'some_cmap_name'
++        registered_name = 'my_cmap_name'
++        
++        my_cmap = LinearSegmentedColormap.from_list(original_name, my_cmap_data)
++        
++        # Verify the original name is set
++        assert my_cmap.name == original_name
++        
++        # Register with a different name
++        mpl.colormaps.register(my_cmap, name=registered_name)
++        
++        try:
++            # Get the registered colormap and verify its name matches the registered name
++            retrieved_cmap = mpl.colormaps[registered_name]
++            assert retrieved_cmap.name == registered_name
++            
++            # The original colormap should not be modified
++            assert my_cmap.name == original_name
++        finally:
++            # Clean up
++            mpl.colormaps.unregister(registered_name)
++
++    def test_registered_cmap_works_with_set_cmap(self):
++        """
++        Test that a colormap registered with a different name than its
++        internal name works correctly with plt.set_cmap and plt.imshow.
++        
++        This is the core issue from the bug report: after calling set_cmap
++        with the registered name, imshow would fail because it would try
++        to look up the colormap by its internal name instead of the
++        registered name.
++        """
++        my_cmap_data = [[1.5e-03, 4.7e-04, 1.4e-02],
++                        [2.3e-03, 1.3e-03, 1.8e-02],
++                        [3.3e-03, 2.3e-03, 2.4e-02]]
++        original_name = 'internal_cmap_name_for_test'
++        registered_name = 'external_cmap_name_for_test'
++        
++        my_cmap = LinearSegmentedColormap.from_list(original_name, my_cmap_data)
++        mpl.colormaps.register(my_cmap, name=registered_name)
++        
++        try:
++            # Set the colormap using the registered name
++            plt.set_cmap(registered_name)
++            
++            # This should work without raising ValueError
++            # Previously this would fail with:
++            # ValueError: Colormap internal_cmap_name_for_test is not recognized
++            fig, ax = plt.subplots()
++            im = ax.imshow([[1, 1], [2, 2]])
++            
++            # Verify the image uses the correct colormap
++            assert im.get_cmap().name == registered_name
++            
++            plt.close(fig)
++        finally:
++            # Clean up - reset to default cmap
++            plt.set_cmap('viridis')
++            mpl.colormaps.unregister(registered_name)
++
++    def test_register_cmap_without_name_uses_internal_name(self):
++        """
++        Test that when registering a colormap without specifying a name,
++        the colormap's internal name is used.
++        """
++        my_cmap_data = [[0.0, 0.0, 0.0],
++                        [0.5, 0.5, 0.5],
++                        [1.0, 1.0, 1.0]]
++        cmap_name = 'test_auto_name_cmap'
++        
++        my_cmap = LinearSegmentedColormap.from_list(cmap_name, my_cmap_data)
++        
++        # Register without specifying a name
++        mpl.colormaps.register(my_cmap)
++        
++        try:
++            # Should be retrievable by the internal name
++            retrieved_cmap = mpl.colormaps[cmap_name]
++            assert retrieved_cmap.name == cmap_name
++        finally:
++            # Clean up
++            mpl.colormaps.unregister(cmap_name)
++
++    def test_registered_cmap_name_in_rcparams(self):
++        """
++        Test that a colormap registered with a different name can be
++        set via rcParams and retrieved correctly.
++        """
++        my_cmap_data = [[0.1, 0.2, 0.3],
++                        [0.4, 0.5, 0.6],
++                        [0.7, 0.8, 0.9]]
++        original_name = 'orig_name_for_rcparams_test'
++        registered_name = 'registered_name_for_rcparams_test'
++        
++        my_cmap = LinearSegmentedColormap.from_list(original_name, my_cmap_data)
++        mpl.colormaps.register(my_cmap, name=registered_name)
++        
++        try:
++            # Save current setting
++            old_cmap = mpl.rcParams['image.cmap']
++            
++            # Set the registered colormap as default
++            mpl.rcParams['image.cmap'] = registered_name
++            
++            # Get the default colormap via colormaps
++            default_cmap = mpl.colormaps[mpl.rcParams['image.cmap']]
++            assert default_cmap.name == registered_name
++            
++            # Restore
++            mpl.rcParams['image.cmap'] = old_cmap
++        finally:
++            mpl.colormaps.unregister(registered_name)
++
++    def test_listed_colormap_registration_with_different_name(self):
++        """
++        Test that ListedColormap also works correctly when registered
++        with a different name.
++        """
++        colors = ['red', 'green', 'blue']
++        original_name = 'listed_original_name'
++        registered_name = 'listed_registered_name'
++        
++        my_cmap = mcolors.ListedColormap(colors, name=original_name)
++        
++        # Verify the original name is set
++        assert my_cmap.name == original_name
++        
++        # Register with a different name
++        mpl.colormaps.register(my_cmap, name=registered_name)
++        
++        try:
++            # Get the registered colormap
++            retrieved_cmap = mpl.colormaps[registered_name]
++            
++            # The retrieved colormap should have the registered name
++            assert retrieved_cmap.name == registered_name
++            
++            # And it should work with set_cmap
++            plt.set_cmap(registered_name)
++            fig, ax = plt.subplots()
++            im = ax.imshow([[0, 1], [2, 0]])
++            assert im.get_cmap().name == registered_name
++            plt.close(fig)
++        finally:
++            plt.set_cmap('viridis')
++            mpl.colormaps.unregister(registered_name)

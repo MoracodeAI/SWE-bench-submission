@@ -1,0 +1,222 @@
+diff --git a/src/_pytest/main.py b/src/_pytest/main.py
+index 3c205027d..7475dd739 100644
+--- a/src/_pytest/main.py
++++ b/src/_pytest/main.py
+@@ -609,9 +609,17 @@ class Session(nodes.FSCollector):
+         ihook.pytest_collect_directory(path=dirpath, parent=self)
+         return True
+ 
+-    @staticmethod
+-    def _visit_filter(f):
+-        return f.check(file=1)
++    def _visit_filter(self, f):
++        if not f.check(file=1):
++            return False
++        if f.basename == "__init__.py":
++            # Only visit __init__.py if it matches python_files patterns.
++            # Otherwise, it will be collected as part of Package discovery
++            # and Package.collect() will decide whether to include it based
++            # on python_files configuration.
++            from _pytest.python import path_matches_patterns
++            return path_matches_patterns(f, self.config.getini("python_files"))
++        return True
+ 
+     def _tryconvertpyarg(self, x):
+         """Convert a dotted module name to path."""
+diff --git a/testing/test_collection.py b/testing/test_collection.py
+index dee07d5c7..f7c4433f8 100644
+--- a/testing/test_collection.py
++++ b/testing/test_collection.py
+@@ -1257,3 +1257,64 @@ def test_collector_respects_tbstyle(testdir):
+             "*= 1 error in *",
+         ]
+     )
++
++
++class TestCollectInitPyNotMatchingPythonFiles:
++    """Tests for issue #6196 - pytest tries to collect random __init__.py files.
++
++    The fix ensures that __init__.py files are not collected unless they match
++    the 'python_files' config option.
++    """
++
++    def test_init_py_does_not_get_collected(self, testdir):
++        """Test that a non-matching __init__.py in a package dir is not collected.
++
++        This is a regression test for https://github.com/pytest-dev/pytest/issues/6196
++        where pytest 5.2.3 started collecting __init__.py files from directories
++        that were not test directories, causing import errors.
++        """
++        # Create a package that has an __init__.py with an error
++        pkg = testdir.mkdir("foobar")
++        pkg.join("__init__.py").write("assert False")
++
++        # Create a simple test file
++        testdir.makepyfile(test_foo="def test_foo(): pass")
++
++        # Running pytest should NOT try to collect the package's __init__.py
++        result = testdir.runpytest()
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_init_py_in_nested_package_not_collected(self, testdir):
++        """Test that nested package __init__.py files are not collected."""
++        # Create nested packages with __init__.py that would fail if imported
++        pkg = testdir.mkdir("somepackage")
++        pkg.join("__init__.py").write("assert False, 'should not be collected'")
++        subpkg = pkg.mkdir("subpackage")
++        subpkg.join("__init__.py").write("import nonexistent_module")
++
++        # Create a test directory with proper test files
++        tests = testdir.mkdir("tests")
++        tests.join("test_example.py").write("def test_passes(): pass")
++
++        result = testdir.runpytest()
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_init_py_collected_when_python_files_includes_it(self, testdir):
++        """Test that __init__.py IS collected when python_files includes it."""
++        # Create a package with test in __init__.py
++        pkg = testdir.mkdir("tests")
++        pkg.join("__init__.py").write("def test_in_init(): pass")
++
++        # Configure pytest to collect __init__.py files
++        testdir.makeini(
++            """
++            [pytest]
++            python_files = *.py
++        """
++        )
++
++        result = testdir.runpytest("-v")
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*test_in_init*PASSED*"])
+diff --git a/testing/test_init_collection_regression.py b/testing/test_init_collection_regression.py
+new file mode 100644
+index 000000000..4f8e68e06
+--- /dev/null
++++ b/testing/test_init_collection_regression.py
+@@ -0,0 +1,122 @@
++"""Tests for issue #6196 - pytest tries to collect random __init__.py files.
++
++The fix ensures that __init__.py files are not directly visited during directory
++traversal, but are still properly collected when they match python_files or when
++the directory contains test files.
++"""
++import pytest
++
++
++class TestInitCollectionRegression:
++    """Regression tests for https://github.com/pytest-dev/pytest/issues/6196
++
++    pytest 5.2.3 started collecting __init__.py files from directories
++    that were not test directories, causing import errors.
++    """
++
++    def test_init_py_in_package_not_collected_by_default(self, testdir):
++        """Test that a non-matching __init__.py in a package dir is not collected.
++
++        This reproduces the exact scenario from the issue: a package directory
++        exists with an __init__.py that has an error (e.g., platform-specific
++        code that fails on certain platforms). pytest should NOT try to collect
++        this __init__.py file.
++        """
++        # Create a package that has an __init__.py with an error
++        pkg = testdir.mkdir("foobar")
++        pkg.join("__init__.py").write("assert False")
++
++        # Create a simple test file
++        testdir.makepyfile(test_foo="def test_foo(): pass")
++
++        # Running pytest should NOT try to collect the package's __init__.py
++        result = testdir.runpytest()
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_init_py_in_nested_package_not_collected(self, testdir):
++        """Test that nested package __init__.py files are not collected."""
++        # Create nested packages with __init__.py that would fail if imported
++        pkg = testdir.mkdir("somepackage")
++        pkg.join("__init__.py").write("assert False, 'should not be collected'")
++        subpkg = pkg.mkdir("subpackage")
++        subpkg.join("__init__.py").write("import nonexistent_module")
++
++        # Create a test directory with proper test files
++        tests = testdir.mkdir("tests")
++        tests.join("test_example.py").write("def test_passes(): pass")
++
++        result = testdir.runpytest()
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_init_py_collected_when_python_files_includes_it(self, testdir):
++        """Test that __init__.py IS collected when python_files includes it."""
++        # Create a package with test in __init__.py
++        pkg = testdir.mkdir("tests")
++        pkg.join("__init__.py").write("def test_in_init(): pass")
++        pkg.join("test_foo.py").write("def test_foo(): pass")
++
++        # Configure pytest to collect __init__.py files
++        testdir.makeini(
++            """
++            [pytest]
++            python_files = *.py
++        """
++        )
++
++        result = testdir.runpytest("-v", "--collect-only")
++        result.stdout.fnmatch_lines(
++            ["*__init__.py*", "*test_in_init*", "*test_foo.py*", "*test_foo*"]
++        )
++
++    def test_init_py_in_test_package_with_test_files_collected(self, testdir):
++        """Test that __init__.py in a test package with test files is handled correctly.
++
++        When there are proper test files in a package, the __init__.py should be
++        processed for package purposes but not collected as a test module unless
++        it matches python_files.
++        """
++        # Create a test package with both __init__.py and test files
++        tests = testdir.mkdir("tests")
++        tests.join("__init__.py").write("# empty init")
++        tests.join("test_foo.py").write("def test_foo(): pass")
++
++        result = testdir.runpytest("-v")
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*test_foo*PASSED*", "*1 passed*"])
++
++    def test_init_py_not_visited_during_directory_walk(self, testdir):
++        """Verify that __init__.py files aren't visited during directory traversal.
++
++        This is the core fix: the Session._visit_filter should exclude __init__.py
++        files so they don't get collected as standalone test modules.
++        """
++        # Create multiple packages with broken __init__.py files
++        for name in ["pkg1", "pkg2", "pkg3"]:
++            pkg = testdir.mkdir(name)
++            # Each __init__.py has a different error
++            pkg.join("__init__.py").write(f"raise ImportError('{name} should not be imported')")
++
++        # Create a valid test file at root
++        testdir.makepyfile(test_root="def test_root(): pass")
++
++        result = testdir.runpytest("-v")
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*test_root*PASSED*", "*1 passed*"])
++        # Ensure no errors from the package __init__.py files
++        assert "ImportError" not in result.stdout.str()
++        assert "pkg1" not in result.stdout.str()
++        assert "pkg2" not in result.stdout.str()
++        assert "pkg3" not in result.stdout.str()
++
++    def test_explicit_init_py_arg_still_works(self, testdir):
++        """Test that explicitly passing __init__.py as an argument still works."""
++        # Create a package with test in __init__.py
++        pkg = testdir.mkdir("pkg")
++        init = pkg.join("__init__.py")
++        init.write("def test_in_init(): pass")
++
++        # Need to enable collection of __init__.py via python_files
++        result = testdir.runpytest("-v", "-o", "python_files=*.py", str(init))
++        result.stdout.fnmatch_lines(["*test_in_init*PASSED*", "*1 passed*"])

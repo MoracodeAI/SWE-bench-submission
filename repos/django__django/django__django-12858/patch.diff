@@ -1,0 +1,88 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 6c9e9d3707..124db6eed0 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -1747,7 +1747,7 @@ class Model(metaclass=ModelBase):
+                     else:
+                         _cls = None
+                 except (FieldDoesNotExist, AttributeError):
+-                    if fld is None or fld.get_transform(part) is None:
++                    if fld is None or (fld.get_transform(part) is None and fld.get_lookup(part) is None):
+                         errors.append(
+                             checks.Error(
+                                 "'ordering' refers to the nonexistent field, "
+diff --git a/tests/invalid_models_tests/test_ordering_lookups.py b/tests/invalid_models_tests/test_ordering_lookups.py
+new file mode 100644
+index 0000000000..d9cd89ca33
+--- /dev/null
++++ b/tests/invalid_models_tests/test_ordering_lookups.py
+@@ -0,0 +1,69 @@
++"""
++Tests for ordering using lookups across related fields.
++Regression tests for the issue where ordering with lookups (like isnull)
++that are not transforms raised models.E015.
++"""
++from django.core.checks import Error
++from django.db import models
++from django.test import SimpleTestCase
++from django.test.utils import isolate_apps
++
++
++@isolate_apps('invalid_models_tests')
++class OrderingWithLookupsTests(SimpleTestCase):
++    """Tests for ordering using lookups like isnull across related fields."""
++
++    def test_ordering_with_related_field_isnull_lookup(self):
++        """
++        Ordering by a lookup like 'parent__isnull' should not raise E015.
++        Regression test for the issue where ordering with lookups that are
++        not transforms raised models.E015.
++        """
++        class Product(models.Model):
++            parent = models.ForeignKey(
++                'self', models.CASCADE, null=True, blank=True
++            )
++
++        class Supply(models.Model):
++            product = models.ForeignKey(Product, models.CASCADE)
++
++        class Stock(models.Model):
++            supply = models.ForeignKey(Supply, models.CASCADE)
++
++            class Meta:
++                ordering = ('supply__product__parent__isnull',)
++
++        self.assertEqual(Stock.check(), [])
++
++    def test_ordering_with_foreign_key_isnull_lookup(self):
++        """Ordering by 'fk__isnull' should not raise E015."""
++        class Parent(models.Model):
++            pass
++
++        class Child(models.Model):
++            parent = models.ForeignKey(Parent, models.CASCADE, null=True)
++
++            class Meta:
++                ordering = ('parent__isnull',)
++
++        self.assertEqual(Child.check(), [])
++
++    def test_ordering_with_invalid_lookup(self):
++        """Ordering by an invalid lookup should raise E015."""
++        class Parent(models.Model):
++            pass
++
++        class Child(models.Model):
++            parent = models.ForeignKey(Parent, models.CASCADE)
++
++            class Meta:
++                ordering = ('parent__invalid_lookup',)
++
++        self.assertEqual(Child.check(), [
++            Error(
++                "'ordering' refers to the nonexistent field, related field, "
++                "or lookup 'parent__invalid_lookup'.",
++                obj=Child,
++                id='models.E015',
++            )
++        ])

@@ -1,0 +1,71 @@
+diff --git a/django/contrib/admin/utils.py b/django/contrib/admin/utils.py
+index e4ddc8f017..c27628a134 100644
+--- a/django/contrib/admin/utils.py
++++ b/django/contrib/admin/utils.py
+@@ -398,6 +398,8 @@ def display_for_field(value, field, empty_value_display):
+         return formats.number_format(value)
+     elif isinstance(field, models.FileField) and value:
+         return format_html('<a href="{}">{}</a>', value.url, value)
++    elif isinstance(field, models.JSONField):
++        return field.formfield().prepare_value(value)
+     else:
+         return display_for_value(value, empty_value_display)
+ 
+diff --git a/tests/admin_utils/tests.py b/tests/admin_utils/tests.py
+index 463ba9556d..59dda5318d 100644
+--- a/tests/admin_utils/tests.py
++++ b/tests/admin_utils/tests.py
+@@ -387,3 +387,53 @@ class UtilsTests(SimpleTestCase):
+ 
+     def test_quote(self):
+         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
++
++
++class JSONFieldDisplayForFieldTests(SimpleTestCase):
++    """
++    Tests for JSONField values being properly displayed in admin readonly mode.
++    """
++    empty_value = '-empty-'
++
++    def test_json_display_for_field(self):
++        """
++        JSONField values are displayed as valid JSON in the admin.
++        Regression test for the issue where {"foo": "bar"} was displayed
++        as {'foo': 'bar'} which is not valid JSON.
++        """
++        display_value = display_for_field({'foo': 'bar'}, models.JSONField(), self.empty_value)
++        self.assertEqual(display_value, '{"foo": "bar"}')
++
++    def test_json_display_for_field_dict(self):
++        """Test display of dictionary JSON values."""
++        display_value = display_for_field({'a': 1, 'b': 'test'}, models.JSONField(), self.empty_value)
++        self.assertIn('"a": 1', display_value)
++        self.assertIn('"b": "test"', display_value)
++
++    def test_json_display_for_field_list(self):
++        """Test display of list JSON values."""
++        display_value = display_for_field([1, 2, 3], models.JSONField(), self.empty_value)
++        self.assertEqual(display_value, '[1, 2, 3]')
++
++    def test_json_display_for_field_string(self):
++        """Test display of string JSON values (should be quoted)."""
++        display_value = display_for_field('test string', models.JSONField(), self.empty_value)
++        self.assertEqual(display_value, '"test string"')
++
++    def test_json_display_for_field_integer(self):
++        """Test display of integer JSON values."""
++        display_value = display_for_field(42, models.JSONField(), self.empty_value)
++        self.assertEqual(display_value, '42')
++
++    def test_json_display_for_field_null(self):
++        """Test display of null JSON value (Python None)."""
++        display_value = display_for_field(None, models.JSONField(), self.empty_value)
++        self.assertEqual(display_value, self.empty_value)
++
++    def test_json_display_for_field_nested(self):
++        """Test display of nested JSON structures."""
++        value = {'outer': {'inner': [1, 2, 3]}}
++        display_value = display_for_field(value, models.JSONField(), self.empty_value)
++        self.assertIn('"outer":', display_value)
++        self.assertIn('"inner":', display_value)
++        self.assertIn('[1, 2, 3]', display_value)

@@ -1,0 +1,256 @@
+2026-01-09 05:59:32,415 - INFO - Creating container for django__django-13401...
+2026-01-09 05:59:32,480 - INFO - Container for django__django-13401 created: 5ff30e9062b075d6cba13e1306abd12c3f7d4ec1a44f580d84627d1eab825f4f
+2026-01-09 05:59:32,612 - INFO - Container for django__django-13401 started: 5ff30e9062b075d6cba13e1306abd12c3f7d4ec1a44f580d84627d1eab825f4f
+2026-01-09 05:59:32,612 - INFO - Intermediate patch for django__django-13401 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13401/patch.diff, now applying to container...
+2026-01-09 05:59:32,718 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/fields/__init__.py...
+Checking patch tests/model_fields/tests.py...
+Applied patch django/db/models/fields/__init__.py cleanly.
+Applied patch tests/model_fields/tests.py cleanly.
+
+2026-01-09 05:59:44,087 - INFO - Git diff before:
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 28374272f4..ccb51e55d1 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -516,17 +516,32 @@ class Field(RegisterLookupMixin):
+     def __eq__(self, other):
+         # Needed for @total_ordering
+         if isinstance(other, Field):
+-            return self.creation_counter == other.creation_counter
++            return (
++                self.creation_counter == other.creation_counter and
++                getattr(self, 'model', None) == getattr(other, 'model', None)
++            )
+         return NotImplemented
+ 
+     def __lt__(self, other):
+         # This is needed because bisect does not take a comparison function.
++        # Order by creation_counter first for backwards compatibility.
+         if isinstance(other, Field):
+-            return self.creation_counter < other.creation_counter
++            if self.creation_counter != other.creation_counter:
++                return self.creation_counter < other.creation_counter
++            elif hasattr(self, 'model') and hasattr(other, 'model'):
++                # If creation counters are equal but models differ, use models
++                # as a tiebreaker for consistent ordering.
++                self_model = self.model
++                other_model = other.model
++                if self_model is not other_model:
++                    self_label = self_model._meta.label if hasattr(self_model, '_meta') else ''
++                    other_label = other_model._meta.label if hasattr(other_model, '_meta') else ''
++                    return self_label < other_label
++            return False
+         return NotImplemented
+ 
+     def __hash__(self):
+-        return hash(self.creation_counter)
++        return hash((self.creation_counter, getattr(self, 'model', None)))
+ 
+     def __deepcopy__(self, memodict):
+         # We don't have to deepcopy very much here, since most things are not
+diff --git a/tests/model_fields/tests.py b/tests/model_fields/tests.py
+index b97c99d42d..f5121e979d 100644
+--- a/tests/model_fields/tests.py
++++ b/tests/model_fields/tests.py
+@@ -4,6 +4,7 @@ from django import forms
+ from django.core.exceptions import ValidationError
+ from django.db import models
+ from django.test import SimpleTestCase, TestCase
++from django.test.utils import isolate_apps
+ from django.utils.functional import lazy
+ 
+ from .models import (
+@@ -323,3 +324,141 @@ class GetChoicesLimitChoicesToTests(TestCase):
+             field.get_choices(include_blank=False, limit_choices_to={}),
+             [self.bar1, self.bar2],
+         )
++
++
++@isolate_apps('model_fields')
++class AbstractModelFieldComparisonTests(SimpleTestCase):
++    """
++    Test that fields inherited from abstract models compare correctly.
++
++    Fields from different models that inherit from the same abstract model
++    should not be considered equal, even though they have the same
++    creation_counter (due to deepcopy during inheritance).
++    """
++
++    def test_fields_from_different_models_not_equal(self):
++        """
++        Fields from different child models of an abstract base class
++        should not compare as equal.
++        """
++        class AbstractBase(models.Model):
++            myfield = models.IntegerField()
++
++            class Meta:
++                abstract = True
++
++        class ChildModelB(AbstractBase):
++            pass
++
++        class ChildModelC(AbstractBase):
++            pass
++
++        field_b = ChildModelB._meta.get_field('myfield')
++        field_c = ChildModelC._meta.get_field('myfield')
++
++        # Fields should not be equal
++        self.assertNotEqual(field_b, field_c)
++        self.assertNotEqual(field_c, field_b)
++
++        # But should be equal to themselves
++        self.assertEqual(field_b, field_b)
++        self.assertEqual(field_c, field_c)
++
++    def test_fields_in_set_not_deduplicated(self):
++        """
++        Fields from different models should not be deduplicated when
++        added to a set.
++        """
++        class AbstractBase(models.Model):
++            myfield = models.IntegerField()
++
++            class Meta:
++                abstract = True
++
++        class ChildModelB(AbstractBase):
++            pass
++
++        class ChildModelC(AbstractBase):
++            pass
++
++        field_b = ChildModelB._meta.get_field('myfield')
++        field_c = ChildModelC._meta.get_field('myfield')
++
++        # Set should contain both fields
++        field_set = {field_b, field_c}
++        self.assertEqual(len(field_set), 2)
++
++    def test_fields_hash_differs_for_different_models(self):
++        """
++        Fields from different models should have different hashes.
++        """
++        class AbstractBase(models.Model):
++            myfield = models.IntegerField()
++
++            class Meta:
++                abstract = True
++
++        class ChildModelB(AbstractBase):
++            pass
++
++        class ChildModelC(AbstractBase):
++            pass
++
++        field_b = ChildModelB._meta.get_field('myfield')
++        field_c = ChildModelC._meta.get_field('myfield')
++
++        # Hashes should be different
++        self.assertNotEqual(hash(field_b), hash(field_c))
++
++    def test_field_ordering_with_same_creation_counter(self):
++        """
++        Fields with the same creation_counter from different models
++        should have a consistent ordering based on model labels.
++        """
++        class AbstractBase(models.Model):
++            myfield = models.IntegerField()
++
++            class Meta:
++                abstract = True
++
++        class ChildModelB(AbstractBase):
++            class Meta:
++                app_label = 'model_fields'
++
++        class ChildModelC(AbstractBase):
++            class Meta:
++                app_label = 'model_fields'
++
++        field_b = ChildModelB._meta.get_field('myfield')
++        field_c = ChildModelC._meta.get_field('myfield')
++
++        # Should have consistent ordering (not equal, one < other)
++        self.assertNotEqual(field_b < field_c, field_c < field_b)
++
++    def test_unbound_fields_compare_equal_with_same_counter(self):
++        """
++        Fields without a model (unbound) should compare equal if they
++        have the same creation_counter.
++        """
++        # Create two fields - they'll have different creation counters
++        f1 = models.IntegerField()
++        f2 = models.IntegerField()
++
++        # They should not be equal (different counters)
++        self.assertNotEqual(f1, f2)
++
++        # But a field should be equal to itself
++        self.assertEqual(f1, f1)
++
++    def test_field_equality_same_model(self):
++        """
++        Two references to the same field on the same model should be equal.
++        """
++        class TestModel(models.Model):
++            myfield = models.IntegerField()
++
++        field1 = TestModel._meta.get_field('myfield')
++        field2 = TestModel._meta.get_field('myfield')
++
++        self.assertEqual(field1, field2)
++        self.assertEqual(hash(field1), hash(field2))
+2026-01-09 05:59:44,087 - INFO - Eval script for django__django-13401 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13401/eval.sh; copying to container...
+2026-01-09 05:59:58,757 - INFO - Test runtime: 14.63 seconds
+2026-01-09 05:59:58,757 - INFO - Test output for django__django-13401 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13401/test_output.txt
+2026-01-09 05:59:58,807 - INFO - Git diff after:
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 28374272f4..ccb51e55d1 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -516,17 +516,32 @@ class Field(RegisterLookupMixin):
+     def __eq__(self, other):
+         # Needed for @total_ordering
+         if isinstance(other, Field):
+-            return self.creation_counter == other.creation_counter
++            return (
++                self.creation_counter == other.creation_counter and
++                getattr(self, 'model', None) == getattr(other, 'model', None)
++            )
+         return NotImplemented
+ 
+     def __lt__(self, other):
+         # This is needed because bisect does not take a comparison function.
++        # Order by creation_counter first for backwards compatibility.
+         if isinstance(other, Field):
+-            return self.creation_counter < other.creation_counter
++            if self.creation_counter != other.creation_counter:
++                return self.creation_counter < other.creation_counter
++            elif hasattr(self, 'model') and hasattr(other, 'model'):
++                # If creation counters are equal but models differ, use models
++                # as a tiebreaker for consistent ordering.
++                self_model = self.model
++                other_model = other.model
++                if self_model is not other_model:
++                    self_label = self_model._meta.label if hasattr(self_model, '_meta') else ''
++                    other_label = other_model._meta.label if hasattr(other_model, '_meta') else ''
++                    return self_label < other_label
++            return False
+         return NotImplemented
+ 
+     def __hash__(self):
+-        return hash(self.creation_counter)
++        return hash((self.creation_counter, getattr(self, 'model', None)))
+ 
+     def __deepcopy__(self, memodict):
+         # We don't have to deepcopy very much here, since most things are not
+2026-01-09 05:59:58,807 - INFO - Git diff changed after running eval script
+2026-01-09 05:59:58,807 - INFO - Grading answer for django__django-13401...
+2026-01-09 05:59:58,808 - INFO - report: {'django__django-13401': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['Field instances from abstract models are not equal.'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_blank_in_choices (model_fields.tests.GetChoicesTests)', 'test_blank_in_grouped_choices (model_fields.tests.GetChoicesTests)', 'test_empty_choices (model_fields.tests.GetChoicesTests)', 'test_lazy_strings_not_evaluated (model_fields.tests.GetChoicesTests)', 'test_get_choices (model_fields.tests.GetChoicesLimitChoicesToTests)', 'test_get_choices_reverse_related_field (model_fields.tests.GetChoicesLimitChoicesToTests)', 'test_choices_and_field_display (model_fields.tests.GetFieldDisplayTests)', 'test_empty_iterator_choices (model_fields.tests.GetFieldDisplayTests)', 'A translated display value is coerced to str.', 'test_iterator_choices (model_fields.tests.GetFieldDisplayTests)', 'test_overriding_FIELD_display (model_fields.tests.GetFieldDisplayTests)', 'test_overriding_inherited_FIELD_display (model_fields.tests.GetFieldDisplayTests)', 'Can supply a custom choices form class to Field.formfield()', 'deconstruct() uses __qualname__ for nested class support.', 'Field instances can be pickled.', 'test_field_name (model_fields.tests.BasicFieldTests)', 'Fields are ordered based on their creation.', 'test_field_repr (model_fields.tests.BasicFieldTests)', '__repr__() uses __qualname__ for nested class support.', 'test_field_str (model_fields.tests.BasicFieldTests)', 'test_field_verbose_name (model_fields.tests.BasicFieldTests)', 'Field.formfield() sets disabled for fields with choices.', 'test_show_hidden_initial (model_fields.tests.BasicFieldTests)', 'test_get_choices (model_fields.tests.GetChoicesOrderingTests)', 'test_get_choices_default_ordering (model_fields.tests.GetChoicesOrderingTests)', 'test_get_choices_reverse_related_field (model_fields.tests.GetChoicesOrderingTests)', 'test_get_choices_reverse_related_field_default_ordering (model_fields.tests.GetChoicesOrderingTests)', 'test_check (model_fields.tests.ChoicesTests)', 'test_choices (model_fields.tests.ChoicesTests)', 'test_flatchoices (model_fields.tests.ChoicesTests)', 'test_formfield (model_fields.tests.ChoicesTests)', 'test_invalid_choice (model_fields.tests.ChoicesTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13401: resolved: True
+2026-01-09 05:59:58,808 - INFO - Attempting to stop container sweb.eval.django__django-13401.moracode-run-007...
+2026-01-09 06:00:13,970 - INFO - Attempting to remove container sweb.eval.django__django-13401.moracode-run-007...
+2026-01-09 06:00:14,000 - INFO - Container sweb.eval.django__django-13401.moracode-run-007 removed.

@@ -1,0 +1,162 @@
+2026-01-09 06:19:00,317 - INFO - Creating container for psf__requests-2931...
+2026-01-09 06:19:00,372 - INFO - Container for psf__requests-2931 created: a5649e871eb40e195e941cea5a5a62ec394061f43bf59fa86edaeabfecb4d40f
+2026-01-09 06:19:00,482 - INFO - Container for psf__requests-2931 started: a5649e871eb40e195e941cea5a5a62ec394061f43bf59fa86edaeabfecb4d40f
+2026-01-09 06:19:00,482 - INFO - Intermediate patch for psf__requests-2931 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-2931/patch.diff, now applying to container...
+2026-01-09 06:19:00,579 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:27: trailing whitespace.
+    
+/tmp/patch.diff:34: trailing whitespace.
+        
+/tmp/patch.diff:39: trailing whitespace.
+        
+/tmp/patch.diff:42: trailing whitespace.
+        
+/tmp/patch.diff:50: trailing whitespace.
+        
+Checking patch requests/models.py...
+Checking patch test_requests.py...
+Applied patch requests/models.py cleanly.
+Applied patch test_requests.py cleanly.
+warning: squelched 9 whitespace errors
+warning: 14 lines add whitespace errors.
+
+2026-01-09 06:19:00,740 - INFO - Git diff before:
+diff --git a/requests/models.py b/requests/models.py
+index 9c624d3..3364ca3 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -81,7 +81,10 @@ class RequestEncodingMixin(object):
+         """
+ 
+         if isinstance(data, (str, bytes)):
+-            return to_native_string(data)
++            try:
++                return to_native_string(data)
++            except (UnicodeDecodeError, UnicodeEncodeError):
++                return data
+         elif hasattr(data, 'read'):
+             return data
+         elif hasattr(data, '__iter__'):
+diff --git a/test_requests.py b/test_requests.py
+index 137edc0..d3b245b 100755
+--- a/test_requests.py
++++ b/test_requests.py
+@@ -1737,5 +1737,91 @@ def test_vendor_aliases():
+         from requests.packages import webbrowser
+ 
+ 
++class TestBinaryPayload(unittest.TestCase):
++    """Test class for binary payload handling.
++    
++    Tests that requests can handle binary payloads containing non-ASCII bytes.
++    See: https://github.com/kennethreitz/requests/issues/2844
++    """
++
++    def test_binary_put_with_utf8_encoded_data(self):
++        """Ensure that binary payloads with UTF-8 encoded data work.
++        
++        This was broken in 2.9 due to calling to_native_string on binary data.
++        """
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # UTF-8 encoded data containing non-ASCII characters
++        data = u"ööö".encode("utf-8")
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='PUT',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        # The body should be the original bytes, unchanged
++        assert p.body == data
++        assert isinstance(p.body, bytes)
++
++    def test_binary_post_with_binary_data(self):
++        """Ensure that arbitrary binary data can be sent as payload."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # Arbitrary binary data that cannot be decoded as ASCII
++        data = b'\xff\xfe\xfd\xfc'
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        assert p.body == data
++        assert isinstance(p.body, bytes)
++
++    def test_unicode_string_data(self):
++        """Ensure that unicode string data is handled correctly."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # Unicode string data
++        data = u"ööö"
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        # Should handle unicode strings
++        assert p.body is not None
++
++    def test_ascii_string_data(self):
++        """Ensure that ASCII string data works as expected."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        data = 'hello world'
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        assert p.body == data
++
++
+ if __name__ == '__main__':
+     unittest.main()
+2026-01-09 06:19:00,740 - INFO - Eval script for psf__requests-2931 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-2931/eval.sh; copying to container...
+2026-01-09 06:19:03,058 - INFO - Test runtime: 2.27 seconds
+2026-01-09 06:19:03,059 - INFO - Test output for psf__requests-2931 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-2931/test_output.txt
+2026-01-09 06:19:03,099 - INFO - Git diff after:
+diff --git a/requests/models.py b/requests/models.py
+index 9c624d3..3364ca3 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -81,7 +81,10 @@ class RequestEncodingMixin(object):
+         """
+ 
+         if isinstance(data, (str, bytes)):
+-            return to_native_string(data)
++            try:
++                return to_native_string(data)
++            except (UnicodeDecodeError, UnicodeEncodeError):
++                return data
+         elif hasattr(data, 'read'):
+             return data
+         elif hasattr(data, '__iter__'):
+2026-01-09 06:19:03,099 - INFO - Git diff changed after running eval script
+2026-01-09 06:19:03,099 - INFO - Grading answer for psf__requests-2931...
+2026-01-09 06:19:03,105 - INFO - report: {'psf__requests-2931': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_requests.py::TestRequests::test_binary_put'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_requests.py::TestRequests::test_entry_points', 'test_requests.py::TestRequests::test_invalid_url', 'test_requests.py::TestRequests::test_basic_building', 'test_requests.py::TestRequests::test_path_is_not_double_encoded', 'test_requests.py::TestRequests::test_params_are_added_before_fragment', 'test_requests.py::TestRequests::test_params_original_order_is_preserved_by_default', 'test_requests.py::TestRequests::test_params_bytes_are_encoded', 'test_requests.py::TestRequests::test_connection_error_invalid_domain', 'test_requests.py::TestRequests::test_connection_error_invalid_port', 'test_requests.py::TestRequests::test_LocationParseError', 'test_requests.py::TestRequests::test_links', 'test_requests.py::TestRequests::test_cookie_parameters', 'test_requests.py::TestRequests::test_cookie_as_dict_keeps_len', 'test_requests.py::TestRequests::test_cookie_as_dict_keeps_items', 'test_requests.py::TestRequests::test_cookie_as_dict_keys', 'test_requests.py::TestRequests::test_cookie_as_dict_values', 'test_requests.py::TestRequests::test_cookie_as_dict_items', 'test_requests.py::TestRequests::test_response_is_iterable', 'test_requests.py::TestRequests::test_response_decode_unicode', 'test_requests.py::TestRequests::test_get_auth_from_url', 'test_requests.py::TestRequests::test_get_auth_from_url_encoded_spaces', 'test_requests.py::TestRequests::test_get_auth_from_url_not_encoded_spaces', 'test_requests.py::TestRequests::test_get_auth_from_url_percent_chars', 'test_requests.py::TestRequests::test_get_auth_from_url_encoded_hashes', 'test_requests.py::TestRequests::test_http_error', 'test_requests.py::TestRequests::test_transport_adapter_ordering', 'test_requests.py::TestRequests::test_long_authinfo_in_url', 'test_requests.py::TestRequests::test_nonhttp_schemes_dont_check_URLs', 'test_requests.py::TestRequests::test_basic_auth_str_is_always_native', 'test_requests.py::TestContentEncodingDetection::test_html4_pragma', 'test_requests.py::TestContentEncodingDetection::test_html_charset', 'test_requests.py::TestContentEncodingDetection::test_none', 'test_requests.py::TestContentEncodingDetection::test_precedence', 'test_requests.py::TestContentEncodingDetection::test_xhtml_pragma', 'test_requests.py::TestContentEncodingDetection::test_xml', 'test_requests.py::TestCaseInsensitiveDict::test_contains', 'test_requests.py::TestCaseInsensitiveDict::test_copy', 'test_requests.py::TestCaseInsensitiveDict::test_delitem', 'test_requests.py::TestCaseInsensitiveDict::test_docstring_example', 'test_requests.py::TestCaseInsensitiveDict::test_equality', 'test_requests.py::TestCaseInsensitiveDict::test_fixes_649', 'test_requests.py::TestCaseInsensitiveDict::test_get', 'test_requests.py::TestCaseInsensitiveDict::test_getitem', 'test_requests.py::TestCaseInsensitiveDict::test_iter', 'test_requests.py::TestCaseInsensitiveDict::test_iterable_init', 'test_requests.py::TestCaseInsensitiveDict::test_kwargs_init', 'test_requests.py::TestCaseInsensitiveDict::test_len', 'test_requests.py::TestCaseInsensitiveDict::test_lower_items', 'test_requests.py::TestCaseInsensitiveDict::test_mapping_init', 'test_requests.py::TestCaseInsensitiveDict::test_preserve_key_case', 'test_requests.py::TestCaseInsensitiveDict::test_preserve_last_key_case', 'test_requests.py::TestCaseInsensitiveDict::test_setdefault', 'test_requests.py::TestCaseInsensitiveDict::test_update', 'test_requests.py::TestCaseInsensitiveDict::test_update_retains_unchanged', 'test_requests.py::UtilsTestCase::test_address_in_network', 'test_requests.py::UtilsTestCase::test_dotted_netmask', 'test_requests.py::UtilsTestCase::test_get_auth_from_url', 'test_requests.py::UtilsTestCase::test_get_environ_proxies', 'test_requests.py::UtilsTestCase::test_get_environ_proxies_ip_ranges', 'test_requests.py::UtilsTestCase::test_guess_filename_when_filename_is_an_int', 'test_requests.py::UtilsTestCase::test_guess_filename_when_int', 'test_requests.py::UtilsTestCase::test_guess_filename_with_file_like_obj', 'test_requests.py::UtilsTestCase::test_guess_filename_with_unicode_name', 'test_requests.py::UtilsTestCase::test_is_ipv4_address', 'test_requests.py::UtilsTestCase::test_is_valid_cidr', 'test_requests.py::UtilsTestCase::test_requote_uri_properly_requotes', 'test_requests.py::UtilsTestCase::test_requote_uri_with_unquoted_percents', 'test_requests.py::UtilsTestCase::test_select_proxies', 'test_requests.py::UtilsTestCase::test_super_len_correctly_calculates_len_of_partially_read_file', 'test_requests.py::UtilsTestCase::test_super_len_io_streams', 'test_requests.py::TestMorselToCookieExpires::test_expires_invalid_int', 'test_requests.py::TestMorselToCookieExpires::test_expires_invalid_str', 'test_requests.py::TestMorselToCookieExpires::test_expires_none', 'test_requests.py::TestMorselToCookieExpires::test_expires_valid_str', 'test_requests.py::TestMorselToCookieMaxAge::test_max_age_invalid_str', 'test_requests.py::TestMorselToCookieMaxAge::test_max_age_valid_int', 'test_requests.py::TestTimeout::test_connect_timeout', 'test_requests.py::TestTimeout::test_total_timeout_connect', 'test_requests.py::test_data_argument_accepts_tuples', 'test_requests.py::test_prepared_request_empty_copy', 'test_requests.py::test_prepared_request_no_cookies_copy', 'test_requests.py::test_prepared_request_complete_copy', 'test_requests.py::test_prepare_unicode_url', 'test_requests.py::test_vendor_aliases'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for psf__requests-2931: resolved: True
+2026-01-09 06:19:03,106 - INFO - Attempting to stop container sweb.eval.psf__requests-2931.moracode-run-007...
+2026-01-09 06:19:18,236 - INFO - Attempting to remove container sweb.eval.psf__requests-2931.moracode-run-007...
+2026-01-09 06:19:18,256 - INFO - Container sweb.eval.psf__requests-2931.moracode-run-007 removed.

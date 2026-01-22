@@ -1,0 +1,127 @@
+diff --git a/django/forms/formsets.py b/django/forms/formsets.py
+index a89c35599f..1b0d4554e0 100644
+--- a/django/forms/formsets.py
++++ b/django/forms/formsets.py
+@@ -333,7 +333,7 @@ class BaseFormSet:
+         self._non_form_errors.
+         """
+         self._errors = []
+-        self._non_form_errors = self.error_class()
++        self._non_form_errors = self.error_class(error_class='nonform')
+         empty_forms_count = 0
+ 
+         if not self.is_bound:  # Stop further processing.
+@@ -380,7 +380,7 @@ class BaseFormSet:
+             # Give self.clean() a chance to do cross-form validation.
+             self.clean()
+         except ValidationError as e:
+-            self._non_form_errors = self.error_class(e.error_list)
++            self._non_form_errors = self.error_class(e.error_list, error_class='nonform')
+ 
+     def clean(self):
+         """
+diff --git a/tests/forms_tests/tests/test_formsets.py b/tests/forms_tests/tests/test_formsets.py
+index 889560aa74..fbe2cc757c 100644
+--- a/tests/forms_tests/tests/test_formsets.py
++++ b/tests/forms_tests/tests/test_formsets.py
+@@ -1482,3 +1482,100 @@ class AllValidTests(SimpleTestCase):
+         expected_errors = [{'votes': ['This field is required.']}, {'votes': ['This field is required.']}]
+         self.assertEqual(formset1._errors, expected_errors)
+         self.assertEqual(formset2._errors, expected_errors)
++
++
++class TestNonFormErrorsCssClass(SimpleTestCase):
++    """Tests for the 'nonform' CSS class on non-form errors in FormSets."""
++
++    def test_non_form_errors_have_nonform_css_class(self):
++        """
++        Non-form errors should have the 'nonform' CSS class, similar to how
++        non-field errors have the 'nonfield' CSS class on Forms.
++        """
++        class BaseCustomFormSet(BaseFormSet):
++            def clean(self):
++                raise ValidationError('This is a non-form error')
++
++        ChoiceFormSet = formset_factory(Choice, formset=BaseCustomFormSet)
++        data = {
++            'choices-TOTAL_FORMS': '1',
++            'choices-INITIAL_FORMS': '0',
++        }
++        formset = ChoiceFormSet(data, auto_id=False, prefix='choices')
++        self.assertFalse(formset.is_valid())
++        # Check that the error_class attribute includes 'nonform'
++        self.assertEqual(formset.non_form_errors().error_class, 'errorlist nonform')
++        # Check the rendered HTML contains the 'nonform' class
++        self.assertHTMLEqual(
++            str(formset.non_form_errors()),
++            '<ul class="errorlist nonform"><li>This is a non-form error</li></ul>'
++        )
++
++    def test_non_form_errors_empty_errorlist_has_nonform_css_class(self):
++        """
++        When there are no non-form errors, the empty ErrorList should still
++        have the 'nonform' CSS class set.
++        """
++        ChoiceFormSet = formset_factory(Choice)
++        data = {
++            'choices-TOTAL_FORMS': '1',
++            'choices-INITIAL_FORMS': '0',
++            'choices-0-choice': 'Calexico',
++            'choices-0-votes': '100',
++        }
++        formset = ChoiceFormSet(data, auto_id=False, prefix='choices')
++        self.assertTrue(formset.is_valid())
++        # The ErrorList should be empty but still have the correct CSS class
++        self.assertEqual(formset.non_form_errors(), [])
++        self.assertEqual(formset.non_form_errors().error_class, 'errorlist nonform')
++
++    def test_non_form_errors_from_validation_max_have_nonform_css_class(self):
++        """
++        Non-form errors raised by validate_max should have the 'nonform' CSS class.
++        """
++        ChoiceFormSet = formset_factory(Choice, max_num=1, validate_max=True)
++        data = {
++            'choices-TOTAL_FORMS': '2',
++            'choices-INITIAL_FORMS': '0',
++            'choices-0-choice': 'Zero',
++            'choices-0-votes': '0',
++            'choices-1-choice': 'One',
++            'choices-1-votes': '1',
++        }
++        formset = ChoiceFormSet(data, auto_id=False, prefix='choices')
++        self.assertFalse(formset.is_valid())
++        self.assertEqual(formset.non_form_errors().error_class, 'errorlist nonform')
++        self.assertHTMLEqual(
++            str(formset.non_form_errors()),
++            '<ul class="errorlist nonform"><li>Please submit at most 1 form.</li></ul>'
++        )
++
++    def test_non_form_errors_from_validation_min_have_nonform_css_class(self):
++        """
++        Non-form errors raised by validate_min should have the 'nonform' CSS class.
++        """
++        ChoiceFormSet = formset_factory(Choice, min_num=2, validate_min=True)
++        data = {
++            'choices-TOTAL_FORMS': '1',
++            'choices-INITIAL_FORMS': '0',
++            'choices-0-choice': 'Zero',
++            'choices-0-votes': '0',
++        }
++        formset = ChoiceFormSet(data, auto_id=False, prefix='choices')
++        self.assertFalse(formset.is_valid())
++        self.assertEqual(formset.non_form_errors().error_class, 'errorlist nonform')
++        self.assertHTMLEqual(
++            str(formset.non_form_errors()),
++            '<ul class="errorlist nonform"><li>Please submit at least 2 forms.</li></ul>'
++        )
++
++    def test_non_form_errors_from_management_form_have_nonform_css_class(self):
++        """
++        Non-form errors from management form issues should have the 'nonform' CSS class.
++        """
++        ChoiceFormSet = formset_factory(Choice)
++        # Missing management form data
++        formset = ChoiceFormSet({}, auto_id=False, prefix='choices')
++        self.assertFalse(formset.is_valid())
++        self.assertEqual(formset.non_form_errors().error_class, 'errorlist nonform')
++        self.assertIn('class="errorlist nonform"', str(formset.non_form_errors()))

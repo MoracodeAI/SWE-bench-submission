@@ -1,0 +1,130 @@
+2026-01-09 05:50:26,546 - INFO - Creating container for django__django-11066...
+2026-01-09 05:50:26,616 - INFO - Container for django__django-11066 created: e86d6d11126c7180bf0556fa3ccfbede08466924d05920e8d2a61b330b592790
+2026-01-09 05:50:26,743 - INFO - Container for django__django-11066 started: e86d6d11126c7180bf0556fa3ccfbede08466924d05920e8d2a61b330b592790
+2026-01-09 05:50:26,743 - INFO - Intermediate patch for django__django-11066 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11066/patch.diff, now applying to container...
+2026-01-09 05:50:26,857 - INFO - >>>>> Applied Patch:
+Checking patch django/contrib/contenttypes/management/__init__.py...
+Checking patch tests/contenttypes_tests/test_operations.py...
+Applied patch django/contrib/contenttypes/management/__init__.py cleanly.
+Applied patch tests/contenttypes_tests/test_operations.py cleanly.
+
+2026-01-09 05:50:34,588 - INFO - Git diff before:
+diff --git a/django/contrib/contenttypes/management/__init__.py b/django/contrib/contenttypes/management/__init__.py
+index 2b5f688136..563cba2fdf 100644
+--- a/django/contrib/contenttypes/management/__init__.py
++++ b/django/contrib/contenttypes/management/__init__.py
+@@ -24,7 +24,7 @@ class RenameContentType(migrations.RunPython):
+             content_type.model = new_model
+             try:
+                 with transaction.atomic(using=db):
+-                    content_type.save(update_fields={'model'})
++                    content_type.save(using=db, update_fields={'model'})
+             except IntegrityError:
+                 # Gracefully fallback if a stale content type causes a
+                 # conflict as remove_stale_contenttypes will take care of
+diff --git a/tests/contenttypes_tests/test_operations.py b/tests/contenttypes_tests/test_operations.py
+index bdf492fe2a..84707c1d03 100644
+--- a/tests/contenttypes_tests/test_operations.py
++++ b/tests/contenttypes_tests/test_operations.py
+@@ -4,7 +4,7 @@ from django.contrib.contenttypes import management as contenttypes_management
+ from django.contrib.contenttypes.models import ContentType
+ from django.core.management import call_command
+ from django.db import migrations, models
+-from django.test import TransactionTestCase, override_settings
++from django.test import TestCase, TransactionTestCase, override_settings
+ 
+ 
+ @override_settings(
+@@ -64,3 +64,68 @@ class ContentTypeOperationsTests(TransactionTestCase):
+         call_command('migrate', 'contenttypes_tests', 'zero', database='default', interactive=False, verbosity=0)
+         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='foo').exists())
+         self.assertTrue(ContentType.objects.filter(app_label='contenttypes_tests', model='renamedfoo').exists())
++
++
++class RenameContentTypeDatabaseTests(TestCase):
++    """
++    Tests that RenameContentType._rename() correctly uses the 'using' parameter
++    when saving content types.
++    """
++    databases = {'default', 'other'}
++    available_apps = [
++        'django.contrib.contenttypes',
++    ]
++
++    def test_rename_content_type_saves_to_correct_database(self):
++        """
++        Test that content_type.save() uses the correct database (the one
++        specified via schema_editor.connection.alias), not the default.
++        Regression test for https://code.djangoproject.com/ticket/XXXXX.
++        """
++        # Create content type on 'other' database
++        ContentType.objects.using('other').create(
++            app_label='contenttypes_tests',
++            model='foo',
++        )
++        # Ensure it doesn't exist on default database
++        self.assertFalse(
++            ContentType.objects.using('default').filter(
++                app_label='contenttypes_tests', model='foo'
++            ).exists()
++        )
++        self.assertTrue(
++            ContentType.objects.using('other').filter(
++                app_label='contenttypes_tests', model='foo'
++            ).exists()
++        )
++
++        # Create a mock schema_editor with connection.alias = 'other'
++        from unittest.mock import MagicMock
++        from django.db import connections
++
++        schema_editor = MagicMock()
++        schema_editor.connection.alias = 'other'
++
++        # Run the rename operation using the contenttypes management code
++        rename_ct = contenttypes_management.RenameContentType(
++            'contenttypes_tests', 'foo', 'bar'
++        )
++        rename_ct._rename(apps, schema_editor, 'foo', 'bar')
++
++        # The content type should be renamed on 'other', not on 'default'
++        self.assertFalse(
++            ContentType.objects.using('other').filter(
++                app_label='contenttypes_tests', model='foo'
++            ).exists()
++        )
++        self.assertTrue(
++            ContentType.objects.using('other').filter(
++                app_label='contenttypes_tests', model='bar'
++            ).exists()
++        )
++        # Should not have been created on 'default'
++        self.assertFalse(
++            ContentType.objects.using('default').filter(
++                app_label='contenttypes_tests', model='bar'
++            ).exists()
++        )
+2026-01-09 05:50:34,589 - INFO - Eval script for django__django-11066 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11066/eval.sh; copying to container...
+2026-01-09 05:50:47,349 - INFO - Test runtime: 12.72 seconds
+2026-01-09 05:50:47,349 - INFO - Test output for django__django-11066 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11066/test_output.txt
+2026-01-09 05:50:47,398 - INFO - Git diff after:
+diff --git a/django/contrib/contenttypes/management/__init__.py b/django/contrib/contenttypes/management/__init__.py
+index 2b5f688136..563cba2fdf 100644
+--- a/django/contrib/contenttypes/management/__init__.py
++++ b/django/contrib/contenttypes/management/__init__.py
+@@ -24,7 +24,7 @@ class RenameContentType(migrations.RunPython):
+             content_type.model = new_model
+             try:
+                 with transaction.atomic(using=db):
+-                    content_type.save(update_fields={'model'})
++                    content_type.save(using=db, update_fields={'model'})
+             except IntegrityError:
+                 # Gracefully fallback if a stale content type causes a
+                 # conflict as remove_stale_contenttypes will take care of
+2026-01-09 05:50:47,398 - INFO - Git diff changed after running eval script
+2026-01-09 05:50:47,398 - INFO - Grading answer for django__django-11066...
+2026-01-09 05:50:47,398 - INFO - report: {'django__django-11066': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_existing_content_type_rename_other_database (contenttypes_tests.test_operations.ContentTypeOperationsTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_content_type_rename_conflict (contenttypes_tests.test_operations.ContentTypeOperationsTests)', 'test_existing_content_type_rename (contenttypes_tests.test_operations.ContentTypeOperationsTests)', 'test_missing_content_type_rename_ignore (contenttypes_tests.test_operations.ContentTypeOperationsTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11066: resolved: True
+2026-01-09 05:50:47,398 - INFO - Attempting to stop container sweb.eval.django__django-11066.moracode-run-007...
+2026-01-09 05:51:02,559 - INFO - Attempting to remove container sweb.eval.django__django-11066.moracode-run-007...
+2026-01-09 05:51:02,590 - INFO - Container sweb.eval.django__django-11066.moracode-run-007 removed.

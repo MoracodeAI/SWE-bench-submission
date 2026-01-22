@@ -1,0 +1,216 @@
+diff --git a/sympy/polys/polytools.py b/sympy/polys/polytools.py
+index c9e77a901f..b76c64bd78 100644
+--- a/sympy/polys/polytools.py
++++ b/sympy/polys/polytools.py
+@@ -5895,6 +5895,35 @@ def _factors_product(factors):
+     return Mul(*[f.as_expr()**k for f, k in factors])
+ 
+ 
++def _symbolic_merge(factors):
++    """Merge factors with same multiplicity into a single factor for sqf_list.
++
++    This ensures consistent output regardless of how the input polynomial
++    is represented (factored vs expanded form).
++    """
++    if not factors:
++        return factors
++
++    from collections import defaultdict
++    groups = defaultdict(list)
++
++    for f, k in factors:
++        groups[k].append(f)
++
++    result = []
++    for k, group in groups.items():
++        if len(group) == 1:
++            result.append((group[0], k))
++        else:
++            # Multiply factors with the same multiplicity
++            product = group[0]
++            for f in group[1:]:
++                product = product.mul(f)
++            result.append((product, k))
++
++    return result
++
++
+ def _symbolic_factor_list(expr, opt, method):
+     """Helper function for :func:`_symbolic_factor`. """
+     coeff, factors = S.One, []
+@@ -5995,6 +6024,10 @@ def _generic_factor_list(expr, gens, args, method):
+                     f, _ = _poly_from_expr(f, _opt)
+                     factors[i] = (f, k)
+ 
++        if method == 'sqf':
++            fp = _symbolic_merge(fp)
++            fq = _symbolic_merge(fq)
++
+         fp = _sorted_factors(fp, method)
+         fq = _sorted_factors(fq, method)
+ 
+diff --git a/sympy/polys/tests/test_sqf_list_consistency.py b/sympy/polys/tests/test_sqf_list_consistency.py
+new file mode 100644
+index 0000000000..7f54e4171a
+--- /dev/null
++++ b/sympy/polys/tests/test_sqf_list_consistency.py
+@@ -0,0 +1,159 @@
++"""Tests for sqf_list consistency issue.
++
++This test module validates that sqf_list produces consistent output
++regardless of whether the input polynomial is in factored or expanded form.
++
++The issue was that sqf_list would produce different output for:
++  sqf_list((x**2 + 1) * (x - 1)**2 * (x - 2)**3 * (x - 3)**3)
++  vs
++  sqf_list(expand((x**2 + 1) * (x - 1)**2 * (x - 2)**3 * (x - 3)**3))
++
++The fix ensures factors with the same multiplicity are merged.
++"""
++
++from sympy import sqf_list, sqf, expand, factor_list
++from sympy.abc import x, y
++
++
++class TestSqfListConsistency:
++    """Test class for sqf_list consistency fix."""
++
++    def test_sqf_list_factored_vs_expanded(self):
++        """Test that sqf_list gives same result for factored and expanded forms."""
++        # Original issue example
++        f_factored = (x**2 + 1) * (x - 1)**2 * (x - 2)**3 * (x - 3)**3
++        f_expanded = expand(f_factored)
++
++        result_factored = sqf_list(f_factored)
++        result_expanded = sqf_list(f_expanded)
++
++        assert result_factored == result_expanded, \
++            f"sqf_list should be consistent: {result_factored} != {result_expanded}"
++
++    def test_sqf_list_merges_same_multiplicity(self):
++        """Test that factors with same multiplicity are merged correctly."""
++        f = (x - 2)**3 * (x - 3)**3
++        coeff, factors = sqf_list(f)
++
++        assert coeff == 1
++        # Should have one factor of multiplicity 3, not two separate factors
++        assert len(factors) == 1
++        assert factors[0][1] == 3
++        # The factor should be (x-2)*(x-3) = x^2 - 5x + 6
++        assert factors[0][0] == x**2 - 5*x + 6
++
++    def test_sqf_list_with_different_multiplicities(self):
++        """Test sqf_list with factors of different multiplicities."""
++        f = (x - 1)**2 * (x - 2)**3 * (x - 3)**3
++        coeff, factors = sqf_list(f)
++
++        assert coeff == 1
++        # Should have two factors: one with multiplicity 2, one with multiplicity 3
++        assert len(factors) == 2
++
++        # Find factors by multiplicity
++        mult_2 = [f for f, k in factors if k == 2]
++        mult_3 = [f for f, k in factors if k == 3]
++
++        assert len(mult_2) == 1
++        assert len(mult_3) == 1
++        assert mult_2[0] == x - 1
++        assert mult_3[0] == x**2 - 5*x + 6
++
++    def test_sqf_list_multivariate(self):
++        """Test sqf_list consistency for multivariate polynomials."""
++        f_factored = (x + y)**2 * x**2
++        f_expanded = expand(f_factored)
++
++        result_factored = sqf_list(f_factored)
++        result_expanded = sqf_list(f_expanded)
++
++        assert result_factored == result_expanded
++
++    def test_sqf_list_with_coefficient(self):
++        """Test sqf_list consistency with non-unit coefficients."""
++        f_factored = 2 * (x - 1)**2 * (x - 2)**2
++        f_expanded = expand(f_factored)
++
++        result_factored = sqf_list(f_factored)
++        result_expanded = sqf_list(f_expanded)
++
++        assert result_factored == result_expanded
++        # Should have one merged factor with multiplicity 2
++        coeff, factors = result_factored
++        assert coeff == 2
++        assert len(factors) == 1
++        assert factors[0][1] == 2
++        assert factors[0][0] == x**2 - 3*x + 2
++
++    def test_sqf_does_not_merge(self):
++        """Test that sqf function still returns individual factors."""
++        f = (x - 2)**3 * (x - 3)**3
++        result = sqf(f)
++        # sqf should return the product form, not merged
++        assert result == (x - 3)**3 * (x - 2)**3
++
++    def test_factor_list_not_affected(self):
++        """Test that factor_list behavior is not changed."""
++        f = (x - 2)**3 * (x - 3)**3
++        coeff, factors = factor_list(f)
++
++        # factor_list should keep factors separate (they are irreducible)
++        assert coeff == 1
++        assert len(factors) == 2
++        factor_exprs = sorted([(str(f), k) for f, k in factors])
++        assert factor_exprs == [('x - 2', 3), ('x - 3', 3)]
++
++    def test_sqf_list_already_correct(self):
++        """Test that already correct cases still work."""
++        # This was working before
++        f = x**5 - 2*x**4 - 2*x**3 + 4*x**2 + x - 2
++        coeff, factors = sqf_list(f)
++
++        assert coeff == 1
++        assert len(factors) == 2
++        # Check the multiplicities
++        mults = {k for f, k in factors}
++        assert mults == {1, 2}
++
++    def test_sqf_list_single_factor(self):
++        """Test sqf_list with a single factor."""
++        f = (x - 1)**3
++        coeff, factors = sqf_list(f)
++
++        assert coeff == 1
++        assert len(factors) == 1
++        assert factors[0] == (x - 1, 3)
++
++    def test_sqf_list_complex_example(self):
++        """Test a more complex example."""
++        f_factored = (x**2 + 1) * (x - 1)**2 * (x - 2)**3 * (x - 3)**3
++        coeff, factors = sqf_list(f_factored)
++
++        assert coeff == 1
++        # Should have factors with multiplicities 1, 2, and 3
++        mult_1 = [f for f, k in factors if k == 1]
++        mult_2 = [f for f, k in factors if k == 2]
++        mult_3 = [f for f, k in factors if k == 3]
++
++        assert len(mult_1) == 1
++        assert len(mult_2) == 1
++        assert len(mult_3) == 1
++        assert mult_1[0] == x**2 + 1
++        assert mult_2[0] == x - 1
++        assert mult_3[0] == x**2 - 5*x + 6
++
++
++def test_sqf_list_consistency():
++    """Run all consistency tests."""
++    t = TestSqfListConsistency()
++    t.test_sqf_list_factored_vs_expanded()
++    t.test_sqf_list_merges_same_multiplicity()
++    t.test_sqf_list_with_different_multiplicities()
++    t.test_sqf_list_multivariate()
++    t.test_sqf_list_with_coefficient()
++    t.test_sqf_does_not_merge()
++    t.test_factor_list_not_affected()
++    t.test_sqf_list_already_correct()
++    t.test_sqf_list_single_factor()
++    t.test_sqf_list_complex_example()

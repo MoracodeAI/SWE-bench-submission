@@ -1,0 +1,255 @@
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index cc1d19fcce..f099ec4718 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -86,7 +86,7 @@ def _print_Or(self, expr):
+         return self.stringify(expr.args, " | ", PRECEDENCE["BitwiseOr"])
+ 
+     def _print_AppliedPredicate(self, expr):
+-        return '%s(%s)' % (expr.func, expr.arg)
++        return '%s(%s)' % (self._print(expr.func), self._print(expr.arg))
+ 
+     def _print_Basic(self, expr):
+         l = [self._print(o) for o in expr.args]
+@@ -141,7 +141,7 @@ def _print_Exp1(self, expr):
+         return 'E'
+ 
+     def _print_ExprCondPair(self, expr):
+-        return '(%s, %s)' % (expr.expr, expr.cond)
++        return '(%s, %s)' % (self._print(expr.expr), self._print(expr.cond))
+ 
+     def _print_FiniteSet(self, s):
+         s = sorted(s, key=default_sort_key)
+@@ -193,7 +193,7 @@ def _print_Interval(self, i):
+             m = '.Lopen'
+         else:
+             m = '.Ropen'
+-        return fin.format(**{'a': a, 'b': b, 'm': m})
++        return fin.format(**{'a': self._print(a), 'b': self._print(b), 'm': m})
+ 
+     def _print_AccumulationBounds(self, i):
+         return "AccumBounds(%s, %s)" % (self._print(i.min), self._print(i.max))
+@@ -204,10 +204,10 @@ def _print_Inverse(self, I):
+     def _print_Lambda(self, obj):
+         args, expr = obj.args
+         if len(args) == 1:
+-            return "Lambda(%s, %s)" % (args.args[0], expr)
++            return "Lambda(%s, %s)" % (self._print(args.args[0]), self._print(expr))
+         else:
+             arg_string = ", ".join(self._print(arg) for arg in args)
+-            return "Lambda((%s), %s)" % (arg_string, expr)
++            return "Lambda((%s), %s)" % (arg_string, self._print(expr))
+ 
+     def _print_LatticeOp(self, expr):
+         args = sorted(expr.args, key=default_sort_key)
+@@ -216,9 +216,9 @@ def _print_LatticeOp(self, expr):
+     def _print_Limit(self, expr):
+         e, z, z0, dir = expr.args
+         if str(dir) == "+":
+-            return "Limit(%s, %s, %s)" % (e, z, z0)
++            return "Limit(%s, %s, %s)" % (self._print(e), self._print(z), self._print(z0))
+         else:
+-            return "Limit(%s, %s, %s, dir='%s')" % (e, z, z0, dir)
++            return "Limit(%s, %s, %s, dir='%s')" % (self._print(e), self._print(z), self._print(z0), dir)
+ 
+     def _print_list(self, expr):
+         return "[%s]" % self.stringify(expr, ", ")
+@@ -237,7 +237,7 @@ def _print_MatrixBase(self, expr):
+ 
+     def _print_MatrixElement(self, expr):
+         return self.parenthesize(expr.parent, PRECEDENCE["Atom"], strict=True) \
+-            + '[%s, %s]' % (expr.i, expr.j)
++            + '[%s, %s]' % (self._print(expr.i), self._print(expr.j))
+ 
+     def _print_MatrixSlice(self, expr):
+         def strslice(x):
+@@ -341,7 +341,7 @@ def _print_NegativeInfinity(self, expr):
+         return '-oo'
+ 
+     def _print_Normal(self, expr):
+-        return "Normal(%s, %s)" % (expr.mu, expr.sigma)
++        return "Normal(%s, %s)" % (self._print(expr.mu), self._print(expr.sigma))
+ 
+     def _print_Order(self, expr):
+         if all(p is S.Zero for p in expr.point) or not len(expr.variables):
+@@ -615,14 +615,13 @@ def _print_Float(self, expr):
+             # e.g., +inf -> inf
+             rv = rv[1:]
+         return rv
+-
+     def _print_Relational(self, expr):
+ 
+         charmap = {
+             "==": "Eq",
+             "!=": "Ne",
+             ":=": "Assignment",
+-            '+=': "AddAugmentedAssignment",
++            '+=' : "AddAugmentedAssignment",
+             "-=": "SubAugmentedAssignment",
+             "*=": "MulAugmentedAssignment",
+             "/=": "DivAugmentedAssignment",
+@@ -630,7 +629,7 @@ def _print_Relational(self, expr):
+         }
+ 
+         if expr.rel_op in charmap:
+-            return '%s(%s, %s)' % (charmap[expr.rel_op], expr.lhs, expr.rhs)
++            return '%s(%s, %s)' % (charmap[expr.rel_op], self._print(expr.lhs), self._print(expr.rhs))
+ 
+         return '%s %s %s' % (self.parenthesize(expr.lhs, precedence(expr)),
+                            self._relationals.get(expr.rel_op) or expr.rel_op,
+@@ -722,7 +721,7 @@ def _print_Transpose(self, T):
+         return "%s.T" % self.parenthesize(T.arg, PRECEDENCE["Pow"])
+ 
+     def _print_Uniform(self, expr):
+-        return "Uniform(%s, %s)" % (expr.a, expr.b)
++        return "Uniform(%s, %s)" % (self._print(expr.a), self._print(expr.b))
+ 
+     def _print_Union(self, expr):
+         return 'Union(%s)' %(', '.join([self._print(a) for a in expr.args]))
+@@ -777,11 +776,11 @@ def _print_Object(self, object):
+         return 'Object("%s")' % object.name
+ 
+     def _print_IdentityMorphism(self, morphism):
+-        return 'IdentityMorphism(%s)' % morphism.domain
++        return 'IdentityMorphism(%s)' % self._print(morphism.domain)
+ 
+     def _print_NamedMorphism(self, morphism):
+         return 'NamedMorphism(%s, %s, "%s")' % \
+-               (morphism.domain, morphism.codomain, morphism.name)
++               (self._print(morphism.domain), self._print(morphism.codomain), morphism.name)
+ 
+     def _print_Category(self, category):
+         return 'Category("%s")' % category.name
+diff --git a/sympy/printing/tests/test_str_subexpressions.py b/sympy/printing/tests/test_str_subexpressions.py
+new file mode 100644
+index 0000000000..aad8ea7517
+--- /dev/null
++++ b/sympy/printing/tests/test_str_subexpressions.py
+@@ -0,0 +1,127 @@
++"""
++Tests for StrPrinter settings being respected by subexpressions.
++
++This test class validates that printer settings like sympy_integers=True
++are propagated to subexpressions and not ignored.
++
++Issue: StrPrinter settings are not respected by certain subexpressions
++"""
++
++from sympy import (
++    symbols, S, Eq, Ne, Limit, Interval, Lambda, Symbol, Rational,
++    sin, cos, pi, oo
++)
++from sympy.printing import sstr
++from sympy.printing.python import python
++
++
++x, y, z = symbols('x y z')
++
++
++class TestStrPrinterSubexpressions:
++    """Test that StrPrinter settings are respected by subexpressions."""
++
++    def test_relational_sympy_integers(self):
++        """Test that sympy_integers setting is respected in Eq/Ne expressions."""
++        # These were failing before the fix
++        assert sstr(Eq(x, S(1)/2), sympy_integers=True) == 'Eq(x, S(1)/2)'
++        assert sstr(Ne(x, S(1)/2), sympy_integers=True) == 'Ne(x, S(1)/2)'
++        assert sstr(Eq(x + S(1)/3, y), sympy_integers=True) == 'Eq(x + S(1)/3, y)'
++        
++        # Without sympy_integers, should use regular format
++        assert sstr(Eq(x, S(1)/2)) == 'Eq(x, 1/2)'
++        assert sstr(Ne(x, S(1)/2)) == 'Ne(x, 1/2)'
++
++    def test_limit_sympy_integers(self):
++        """Test that sympy_integers setting is respected in Limit expressions."""
++        # This was failing before the fix
++        assert sstr(Limit(x, x, S(1)/2), sympy_integers=True) == 'Limit(x, x, S(1)/2)'
++        assert sstr(Limit(sin(x)/x, x, S(1)/3), sympy_integers=True) == 'Limit(sin(x)/x, x, S(1)/3)'
++        
++        # Without sympy_integers, should use regular format  
++        assert sstr(Limit(x, x, S(1)/2)) == 'Limit(x, x, 1/2)'
++
++    def test_limit_with_direction(self):
++        """Test that Limit with direction still works correctly."""
++        assert sstr(Limit(x, x, S(1)/2, '-'), sympy_integers=True) == "Limit(x, x, S(1)/2, dir='-')"
++        assert sstr(Limit(x, x, S(1)/2, '-')) == "Limit(x, x, 1/2, dir='-')"
++
++    def test_interval_sympy_integers(self):
++        """Test that sympy_integers setting is respected in Interval expressions."""
++        assert sstr(Interval(S(1)/2, S(3)/2), sympy_integers=True) == 'Interval(S(1)/2, S(3)/2)'
++        assert sstr(Interval(S(1)/2, S(3)/2)) == 'Interval(1/2, 3/2)'
++
++    def test_lambda_sympy_integers(self):
++        """Test that sympy_integers setting is respected in Lambda expressions."""
++        assert sstr(Lambda(x, x + S(1)/2), sympy_integers=True) == 'Lambda(x, x + S(1)/2)'
++        assert sstr(Lambda(x, x + S(1)/2)) == 'Lambda(x, x + 1/2)'
++        
++        # Multi-argument Lambda
++        assert sstr(Lambda((x, y), x + y + S(1)/2), sympy_integers=True) == 'Lambda((x, y), x + y + S(1)/2)'
++
++    def test_nested_expressions_sympy_integers(self):
++        """Test that sympy_integers setting is respected in nested expressions."""
++        # Limit inside an equation
++        from sympy import Limit
++        expr = Eq(Limit(x, x, S(1)/2), S(1)/2)
++        result = sstr(expr, sympy_integers=True)
++        assert 'S(1)/2' in result
++        
++        # Rational in Add expression (this was already working)
++        assert sstr(x + S(1)/2, sympy_integers=True) == 'x + S(1)/2'
++
++    def test_python_relational(self):
++        """Test that python() properly discovers symbols in relational expressions."""
++        # Before the fix, this would return 'e = Eq(x, y)' without symbol definitions
++        result = python(Eq(x, y))
++        assert "x = Symbol('x')" in result
++        assert "y = Symbol('y')" in result
++        assert 'e = Eq(x, y)' in result
++
++    def test_python_ne(self):
++        """Test that python() properly discovers symbols in Ne expressions."""
++        result = python(Ne(x, y))
++        assert "x = Symbol('x')" in result
++        assert "y = Symbol('y')" in result
++        assert 'e = Ne(x, y)' in result
++
++    def test_original_behavior_preserved(self):
++        """Test that original behavior is preserved for basic cases."""
++        # Basic expressions should still work
++        assert sstr(x + y) == 'x + y'
++        assert sstr(x**2 + 1) == 'x**2 + 1'
++        assert sstr(S(1)/2) == '1/2'
++        assert sstr(S(1)/2, sympy_integers=True) == 'S(1)/2'
++        
++        # Limit basic cases
++        assert sstr(Limit(x, x, 0)) == 'Limit(x, x, 0)'
++        assert sstr(Limit(sin(x)/x, x, 0)) == 'Limit(sin(x)/x, x, 0)'
++
++
++# Make tests runnable with pytest
++def test_relational_sympy_integers():
++    TestStrPrinterSubexpressions().test_relational_sympy_integers()
++
++def test_limit_sympy_integers():
++    TestStrPrinterSubexpressions().test_limit_sympy_integers()
++
++def test_limit_with_direction():
++    TestStrPrinterSubexpressions().test_limit_with_direction()
++
++def test_interval_sympy_integers():
++    TestStrPrinterSubexpressions().test_interval_sympy_integers()
++
++def test_lambda_sympy_integers():
++    TestStrPrinterSubexpressions().test_lambda_sympy_integers()
++
++def test_nested_expressions_sympy_integers():
++    TestStrPrinterSubexpressions().test_nested_expressions_sympy_integers()
++
++def test_python_relational():
++    TestStrPrinterSubexpressions().test_python_relational()
++
++def test_python_ne():
++    TestStrPrinterSubexpressions().test_python_ne()
++
++def test_original_behavior_preserved():
++    TestStrPrinterSubexpressions().test_original_behavior_preserved()

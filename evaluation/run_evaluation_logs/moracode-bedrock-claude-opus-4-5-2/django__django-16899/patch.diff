@@ -1,0 +1,149 @@
+diff --git a/django/contrib/admin/checks.py b/django/contrib/admin/checks.py
+index c395b0bde2..2c90dedc31 100644
+--- a/django/contrib/admin/checks.py
++++ b/django/contrib/admin/checks.py
+@@ -771,10 +771,11 @@ class BaseModelAdminChecks:
+             except FieldDoesNotExist:
+                 return [
+                     checks.Error(
+-                        "The value of '%s' is not a callable, an attribute of "
+-                        "'%s', or an attribute of '%s'."
++                        "The value of '%s' refers to '%s', which is not a callable, "
++                        "an attribute of '%s', or an attribute of '%s'."
+                         % (
+                             label,
++                            field_name,
+                             obj.__class__.__name__,
+                             obj.model._meta.label,
+                         ),
+diff --git a/tests/admin_checks/tests.py b/tests/admin_checks/tests.py
+index 4d171ed737..4f64cb7a8d 100644
+--- a/tests/admin_checks/tests.py
++++ b/tests/admin_checks/tests.py
+@@ -798,8 +798,9 @@ class SystemChecksTestCase(SimpleTestCase):
+         errors = SongAdmin(Song, AdminSite()).check()
+         expected = [
+             checks.Error(
+-                "The value of 'readonly_fields[1]' is not a callable, an attribute "
+-                "of 'SongAdmin', or an attribute of 'admin_checks.Song'.",
++                "The value of 'readonly_fields[1]' refers to 'nonexistent', which is "
++                "not a callable, an attribute of 'SongAdmin', or an attribute of "
++                "'admin_checks.Song'.",
+                 obj=SongAdmin,
+                 id="admin.E035",
+             )
+@@ -814,8 +815,9 @@ class SystemChecksTestCase(SimpleTestCase):
+         errors = CityInline(State, AdminSite()).check()
+         expected = [
+             checks.Error(
+-                "The value of 'readonly_fields[0]' is not a callable, an attribute "
+-                "of 'CityInline', or an attribute of 'admin_checks.City'.",
++                "The value of 'readonly_fields[0]' refers to 'i_dont_exist', which is "
++                "not a callable, an attribute of 'CityInline', or an attribute of "
++                "'admin_checks.City'.",
+                 obj=CityInline,
+                 id="admin.E035",
+             )
+@@ -1008,3 +1010,102 @@ class SystemChecksTestCase(SimpleTestCase):
+             self.assertEqual(errors, [])
+         finally:
+             Book._meta.apps.ready = True
++
++
++@override_settings(
++    SILENCED_SYSTEM_CHECKS=["fields.W342"],  # ForeignKey(unique=True)
++    INSTALLED_APPS=[
++        "django.contrib.admin",
++        "django.contrib.auth",
++        "django.contrib.contenttypes",
++        "django.contrib.messages",
++        "admin_checks",
++    ],
++)
++class ReadonlyFieldsCheckTests(SimpleTestCase):
++    """
++    Tests for readonly_fields admin check error messages.
++    Validates that the field name is included in error messages for better
++    debugging experience, consistent with other admin checks like list_editable,
++    raw_id_fields, and list_display.
++    """
++
++    def test_readonly_fields_error_includes_field_name(self):
++        """
++        The error message for a nonexistent readonly_field should include
++        the field name for easier identification of the problem.
++        """
++
++        class TestAdmin(admin.ModelAdmin):
++            readonly_fields = ("invalid_field_name",)
++
++        errors = TestAdmin(Song, AdminSite()).check()
++        expected = [
++            checks.Error(
++                "The value of 'readonly_fields[0]' refers to 'invalid_field_name', "
++                "which is not a callable, an attribute of 'TestAdmin', or an "
++                "attribute of 'admin_checks.Song'.",
++                obj=TestAdmin,
++                id="admin.E035",
++            )
++        ]
++        self.assertEqual(errors, expected)
++        # Verify the field name appears in the error message
++        self.assertIn("invalid_field_name", str(errors[0].msg))
++
++    def test_readonly_fields_error_includes_field_name_inline(self):
++        """
++        The error message for a nonexistent readonly_field in an inline admin
++        should include the field name.
++        """
++
++        class TestInline(admin.TabularInline):
++            model = City
++            readonly_fields = ["nonexistent_attr"]
++
++        errors = TestInline(State, AdminSite()).check()
++        expected = [
++            checks.Error(
++                "The value of 'readonly_fields[0]' refers to 'nonexistent_attr', "
++                "which is not a callable, an attribute of 'TestInline', or an "
++                "attribute of 'admin_checks.City'.",
++                obj=TestInline,
++                id="admin.E035",
++            )
++        ]
++        self.assertEqual(errors, expected)
++        # Verify the field name appears in the error message
++        self.assertIn("nonexistent_attr", str(errors[0].msg))
++
++    def test_readonly_fields_error_message_format_consistency(self):
++        """
++        Verify that readonly_fields error message format is consistent with
++        other admin checks like list_editable that use "refers to 'field'".
++        """
++
++        class TestAdmin(admin.ModelAdmin):
++            readonly_fields = ("missing_field",)
++
++        errors = TestAdmin(Song, AdminSite()).check()
++        # The message should use "refers to" like other admin checks
++        self.assertIn("refers to", errors[0].msg)
++        self.assertIn("'missing_field'", errors[0].msg)
++
++    def test_readonly_fields_multiple_errors_include_field_names(self):
++        """
++        When multiple readonly_fields are invalid, each error message should
++        include its respective field name.
++        """
++
++        class TestAdmin(admin.ModelAdmin):
++            readonly_fields = ("first_invalid", "title", "second_invalid")
++
++        errors = TestAdmin(Song, AdminSite()).check()
++        # Should have exactly 2 errors (title is valid)
++        self.assertEqual(len(errors), 2)
++        # First error should reference first_invalid
++        self.assertIn("first_invalid", errors[0].msg)
++        self.assertIn("readonly_fields[0]", errors[0].msg)
++        # Second error should reference second_invalid
++        self.assertIn("second_invalid", errors[1].msg)
++        self.assertIn("readonly_fields[2]", errors[1].msg)

@@ -1,0 +1,144 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 2b59dd301a..9b29ad9ebe 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -558,6 +558,11 @@ class ResolvedOuterRef(F):
+             'only be used in a subquery.'
+         )
+ 
++    def resolve_expression(self, query=None, allow_joins=True, reuse=None, summarize=False, for_save=False):
++        if query is None:
++            return self
++        return query.resolve_ref(self.name, allow_joins, reuse, summarize)
++
+     def relabeled_clone(self, relabels):
+         return self
+ 
+diff --git a/tests/expressions/tests.py b/tests/expressions/tests.py
+index f50c634014..058dd96128 100644
+--- a/tests/expressions/tests.py
++++ b/tests/expressions/tests.py
+@@ -1684,3 +1684,57 @@ class CombinableTests(SimpleTestCase):
+     def test_reversed_or(self):
+         with self.assertRaisesMessage(NotImplementedError, self.bitwise_msg):
+             object() | Combinable()
++
++
++class OuterRefExcludeTests(TestCase):
++    """
++    Tests for OuterRef usage in exclude() and ~Q() queries.
++    Regression tests for a bug where OuterRef in exclude() or ~Q()
++    would cause 'ValueError: This queryset contains a reference to an
++    outer query and may only be used in a subquery.'
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.employee = Employee.objects.create(
++            firstname='Test', lastname='Employee', salary=50000
++        )
++        cls.company = Company.objects.create(
++            name='Test Company', num_employees=100, num_chairs=50,
++            ceo=cls.employee
++        )
++
++    def test_outerref_with_filter(self):
++        """OuterRef with filter() works correctly."""
++        # This should work and has always worked
++        inner = Company.objects.filter(ceo=OuterRef('pk'))
++        qs = Employee.objects.annotate(
++            is_ceo=Exists(inner)
++        ).filter(is_ceo=True)
++        self.assertEqual(list(qs), [self.employee])
++
++    def test_outerref_with_exclude(self):
++        """OuterRef with exclude() should not crash."""
++        # This would crash before the fix with:
++        # ValueError: This queryset contains a reference to an outer query
++        # and may only be used in a subquery.
++        inner = Company.objects.exclude(ceo=OuterRef('pk'))
++        qs = Employee.objects.annotate(
++            is_not_ceo=Exists(inner)
++        ).filter(is_not_ceo=True)
++        # The inner query excludes companies where ceo=OuterRef('pk'),
++        # so for our only employee (who is a CEO), this will return
++        # companies where he is NOT the CEO, which is empty since
++        # there's only one company and he IS the CEO.
++        self.assertEqual(list(qs), [])
++
++    def test_outerref_with_negated_q(self):
++        """OuterRef with ~Q() should not crash."""
++        # This would crash before the fix with:
++        # ValueError: This queryset contains a reference to an outer query
++        # and may only be used in a subquery.
++        inner = Company.objects.filter(~Q(ceo=OuterRef('pk')))
++        qs = Employee.objects.annotate(
++            is_not_ceo=Exists(inner)
++        ).filter(is_not_ceo=True)
++        self.assertEqual(list(qs), [])
+diff --git a/tests/queries/test_outerref_exclude.py b/tests/queries/test_outerref_exclude.py
+new file mode 100644
+index 0000000000..a003dc0977
+--- /dev/null
++++ b/tests/queries/test_outerref_exclude.py
+@@ -0,0 +1,60 @@
++"""
++Test for OuterRef in exclude() and ~Q() queries.
++Regression test for https://code.djangoproject.com/ticket/XXXXX
++"""
++from django.db.models import Exists, OuterRef, Q
++from django.test import TestCase
++
++from .models import Item, Number, Tag
++
++
++class OuterRefExcludeTests(TestCase):
++    """
++    Test that OuterRef works correctly with exclude() and ~Q().
++    """
++    @classmethod
++    def setUpTestData(cls):
++        cls.tag1 = Tag.objects.create(name='t1')
++        cls.tag2 = Tag.objects.create(name='t2')
++        cls.n1 = Number.objects.create(num=1)
++        cls.n2 = Number.objects.create(num=2)
++
++    def test_outerref_in_filter(self):
++        """OuterRef in filter() should work (baseline test)."""
++        qs = Number.objects.annotate(
++            has_tag=Exists(Tag.objects.filter(pk=OuterRef('pk')))
++        ).filter(has_tag=True)
++        # Should not raise, just check it's valid SQL
++        list(qs)
++
++    def test_outerref_in_exclude(self):
++        """OuterRef in exclude() should work."""
++        qs = Number.objects.annotate(
++            has_tag=Exists(Tag.objects.exclude(pk=OuterRef('pk')))
++        ).filter(has_tag=True)
++        # Should not raise - this was the bug
++        list(qs)
++
++    def test_outerref_in_filter_negated_q(self):
++        """OuterRef in filter(~Q()) should work."""
++        qs = Number.objects.annotate(
++            has_tag=Exists(Tag.objects.filter(~Q(pk=OuterRef('pk'))))
++        ).filter(has_tag=True)
++        # Should not raise - this was the bug
++        list(qs)
++
++    def test_outerref_in_exclude_with_join(self):
++        """OuterRef in exclude() with a join should work."""
++        qs = Number.objects.annotate(
++            has_tag=Exists(Tag.objects.exclude(parent__pk=OuterRef('pk')))
++        ).filter(has_tag=True)
++        # Should not raise
++        list(qs)
++
++    def test_outerref_in_filter_negated_q_with_join(self):
++        """OuterRef in filter(~Q()) with a join should work."""
++        qs = Number.objects.annotate(
++            has_tag=Exists(Tag.objects.filter(~Q(parent__pk=OuterRef('pk'))))
++        ).filter(has_tag=True)
++        # Should not raise
++        list(qs)

@@ -1,0 +1,111 @@
+diff --git a/sklearn/multioutput.py b/sklearn/multioutput.py
+index 463b72d40f..44a7ba5531 100644
+--- a/sklearn/multioutput.py
++++ b/sklearn/multioutput.py
+@@ -382,6 +382,18 @@ class MultiOutputClassifier(MultiOutputEstimator, ClassifierMixin):
+         y_pred = self.predict(X)
+         return np.mean(np.all(y == y_pred, axis=1))
+ 
++    @property
++    def classes_(self):
++        """Classes of each output.
++
++        Returns
++        -------
++        classes_ : list
++            A list of arrays of length ``n_outputs``, each array containing
++            the classes for each output.
++        """
++        return [estimator.classes_ for estimator in self.estimators_]
++
+     def _more_tags(self):
+         # FIXME
+         return {'_skip_test': True}
+diff --git a/sklearn/tests/test_multioutput.py b/sklearn/tests/test_multioutput.py
+index e70048a7fa..a741df77f4 100644
+--- a/sklearn/tests/test_multioutput.py
++++ b/sklearn/tests/test_multioutput.py
+@@ -527,3 +527,83 @@ def test_base_chain_crossval_fit_and_predict():
+             assert jaccard_score(Y, Y_pred_cv, average='samples') > .4
+         else:
+             assert mean_squared_error(Y, Y_pred_cv) < .25
++
++
++class TestMultiOutputClassifierWithCrossValPredict:
++    """Test class for MultiOutputClassifier with cross_val_predict.
++
++    This test class addresses the bug reported in issue #14857 where
++    cross_val_predict(method='predict_proba') raises an AttributeError
++    because MultiOutputClassifier lacks a classes_ attribute.
++    """
++
++    def test_multi_output_classifier_classes_property(self):
++        """Test that MultiOutputClassifier has classes_ property after fit."""
++        from sklearn.datasets import make_multilabel_classification
++
++        X, Y = make_multilabel_classification(n_samples=100, n_features=5,
++                                              n_classes=3, n_labels=2,
++                                              random_state=42)
++        clf = MultiOutputClassifier(LogisticRegression(solver='liblinear',
++                                                       random_state=0))
++        clf.fit(X, Y)
++
++        # Test that classes_ is a list
++        assert isinstance(clf.classes_, list)
++
++        # Test that classes_ has correct length (one per output)
++        assert len(clf.classes_) == Y.shape[1]
++
++        # Test that each element contains the unique classes for that output
++        for i, classes in enumerate(clf.classes_):
++            expected_classes = np.unique(Y[:, i])
++            assert_array_equal(classes, expected_classes)
++
++    def test_cross_val_predict_predict_proba_multioutput(self):
++        """Test cross_val_predict with method='predict_proba' for MultiOutputClassifier.
++
++        This is a regression test for issue #14857.
++        """
++        from sklearn.datasets import make_multilabel_classification
++        from sklearn.model_selection import cross_val_predict
++
++        X, Y = make_multilabel_classification(n_samples=100, n_features=5,
++                                              n_classes=3, n_labels=2,
++                                              random_state=42)
++
++        clf = MultiOutputClassifier(LogisticRegression(solver='liblinear',
++                                                       random_state=0))
++
++        # This should not raise AttributeError: 'MultiOutputClassifier'
++        # object has no attribute 'classes_'
++        pred_proba = cross_val_predict(clf, X, Y, cv=3,
++                                       method='predict_proba')
++
++        # Verify that we got predictions back
++        assert isinstance(pred_proba, list)
++        assert len(pred_proba) == Y.shape[1]
++
++        # Each prediction array should have shape (n_samples, n_classes_for_output)
++        for i, proba in enumerate(pred_proba):
++            n_classes = len(np.unique(Y[:, i]))
++            assert proba.shape == (X.shape[0], n_classes)
++            # Probabilities should sum to 1 for each sample
++            assert_array_almost_equal(proba.sum(axis=1), np.ones(X.shape[0]))
++
++    def test_cross_val_predict_predict_multioutput(self):
++        """Test that cross_val_predict with method='predict' still works."""
++        from sklearn.datasets import make_multilabel_classification
++        from sklearn.model_selection import cross_val_predict
++
++        X, Y = make_multilabel_classification(n_samples=100, n_features=5,
++                                              n_classes=3, n_labels=2,
++                                              random_state=42)
++
++        clf = MultiOutputClassifier(LogisticRegression(solver='liblinear',
++                                                       random_state=0))
++
++        # Regular predict should still work
++        pred = cross_val_predict(clf, X, Y, cv=3)
++
++        # Should return an array of shape (n_samples, n_outputs)
++        assert pred.shape == Y.shape

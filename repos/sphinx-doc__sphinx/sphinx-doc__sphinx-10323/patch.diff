@@ -1,0 +1,161 @@
+diff --git a/sphinx/directives/code.py b/sphinx/directives/code.py
+index dc44ed314..9437fe9a5 100644
+--- a/sphinx/directives/code.py
++++ b/sphinx/directives/code.py
+@@ -224,9 +224,9 @@ class LiteralIncludeReader:
+                        self.start_filter,
+                        self.end_filter,
+                        self.lines_filter,
++                       self.dedent_filter,
+                        self.prepend_filter,
+-                       self.append_filter,
+-                       self.dedent_filter]
++                       self.append_filter]
+             lines = self.read_file(self.filename, location=location)
+             for func in filters:
+                 lines = func(lines, location=location)
+diff --git a/tests/test_directive_code_prepend_dedent.py b/tests/test_directive_code_prepend_dedent.py
+new file mode 100644
+index 000000000..42d93e852
+--- /dev/null
++++ b/tests/test_directive_code_prepend_dedent.py
+@@ -0,0 +1,139 @@
++"""Test the literalinclude directive with prepend/append and dedent options.
++
++This test module verifies that dedent is applied only to the included file
++content and not to the prepend/append content, as described in the issue:
++https://github.com/sphinx-doc/sphinx/issues/XXXX
++"""
++
++import os
++
++import pytest
++
++from sphinx.config import Config
++from sphinx.directives.code import LiteralIncludeReader
++
++DUMMY_CONFIG = Config({}, {})
++
++
++@pytest.fixture(scope='module')
++def testroot(rootdir):
++    testroot_path = rootdir / 'test-directive-code'
++    return testroot_path
++
++
++@pytest.fixture(scope='module')
++def literal_inc_path(testroot):
++    return testroot / 'literal.inc'
++
++
++class TestLiteralIncludePrependDedent:
++    """Test cases for prepend/append interaction with dedent."""
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_dedent_and_prepend_not_affected(self, literal_inc_path):
++        """Test that prepend content is NOT affected by dedent.
++        
++        When using both dedent and prepend options, the dedent should only
++        be applied to the included file content, not to the prepend text.
++        This allows users to add properly indented opening tags/braces.
++        """
++        # lines 9-11 are:
++        #     def baz():
++        #         pass
++        #     (empty line)
++        # With dedent: 4, these become:
++        # def baz():
++        #     pass
++        # (empty line)
++        # The prepend with leading spaces should be preserved
++        options = {'lines': '9-11', 'dedent': 4, 'prepend': '      <plugin>'}
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        # The prepend should have its whitespace preserved (not dedented)
++        # The file content should be dedented
++        assert content == ("      <plugin>\n"
++                           "def baz():\n"
++                           "    pass\n"
++                           "\n")
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_dedent_and_append_not_affected(self, literal_inc_path):
++        """Test that append content is NOT affected by dedent.
++        
++        When using both dedent and append options, the dedent should only
++        be applied to the included file content, not to the append text.
++        This allows users to add properly indented closing tags/braces.
++        """
++        options = {'lines': '9-11', 'dedent': 4, 'append': '      </plugin>'}
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        # The append should have its whitespace preserved (not dedented)
++        # The file content should be dedented
++        assert content == ("def baz():\n"
++                           "    pass\n"
++                           "\n"
++                           "      </plugin>\n")
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_dedent_and_prepend_append_not_affected(self, literal_inc_path):
++        """Test that both prepend and append content are NOT affected by dedent.
++        
++        This simulates the common use case of including an XML snippet where
++        the user wants to add opening and closing tags with proper indentation.
++        """
++        options = {
++            'lines': '9-11',
++            'dedent': 4,
++            'prepend': '      <plugin>',
++            'append': '      </plugin>'
++        }
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        # Both prepend and append should have whitespace preserved
++        # Only the file content should be dedented
++        assert content == ("      <plugin>\n"
++                           "def baz():\n"
++                           "    pass\n"
++                           "\n"
++                           "      </plugin>\n")
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_dedent_none_with_prepend(self, literal_inc_path):
++        """Test dedent: None (auto-dedent) with prepend.
++        
++        When dedent is None, the auto-dedent feature is used on the file content.
++        The prepend should still not be affected.
++        """
++        # lines 9-11 with auto-dedent should be dedented to remove common indent
++        options = {'lines': '9-11', 'dedent': None, 'prepend': '    prefix'}
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        # prepend keeps its whitespace, file content is auto-dedented
++        assert content == ("    prefix\n"
++                           "def baz():\n"
++                           "    pass\n"
++                           "\n")
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_prepend_with_whitespace_preserved(self, literal_inc_path):
++        """Test that prepend with leading whitespace is preserved when no dedent."""
++        options = {'lines': '1', 'prepend': '    indented line'}
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        assert content == ("    indented line\n"
++                           "# Literally included file using Python highlighting\n")
++
++    @pytest.mark.xfail(os.name != 'posix', reason="Not working on windows")
++    def test_append_with_whitespace_preserved(self, literal_inc_path):
++        """Test that append with leading whitespace is preserved when no dedent."""
++        options = {'lines': '1', 'append': '    indented line'}
++        reader = LiteralIncludeReader(literal_inc_path, options, DUMMY_CONFIG)
++        content, lines = reader.read()
++        
++        assert content == ("# Literally included file using Python highlighting\n"
++                           "    indented line\n")

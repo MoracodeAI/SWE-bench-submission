@@ -1,0 +1,84 @@
+diff --git a/sphinx/ext/autodoc/typehints.py b/sphinx/ext/autodoc/typehints.py
+index 06768168e..da6560b63 100644
+--- a/sphinx/ext/autodoc/typehints.py
++++ b/sphinx/ext/autodoc/typehints.py
+@@ -58,6 +58,14 @@ def merge_typehints(app: Sphinx, domain: str, objtype: str, contentnode: Element
+             field_lists.append(field_list)
+ 
+         for field_list in field_lists:
++            if objtype == 'class':
++                if 'return' in annotations[fullname]:
++                    # Classes don't have a return type (their constructors do,
++                    # but not the class itself). Use a copy to avoid modifying
++                    # the original annotations dict.
++                    annotations[fullname] = {k: v for k, v in annotations[fullname].items()
++                                             if k != 'return'}
++
+             if app.config.autodoc_typehints_description_target == "all":
+                 modify_field_list(field_list, annotations[fullname])
+             elif app.config.autodoc_typehints_description_target == "documented_params":
+diff --git a/tests/test_ext_autodoc_configs.py b/tests/test_ext_autodoc_configs.py
+index fdb82b1b9..07cb897a3 100644
+--- a/tests/test_ext_autodoc_configs.py
++++ b/tests/test_ext_autodoc_configs.py
+@@ -1041,9 +1041,6 @@ def test_autodoc_typehints_description_with_documented_init(app):
+             '   Parameters:\n'
+             '      **x** (*int*) --\n'
+             '\n'
+-            '   Return type:\n'
+-            '      None\n'
+-            '\n'
+             '   __init__(x)\n'
+             '\n'
+             '      Init docstring.\n'
+@@ -1646,3 +1643,50 @@ def test_autodoc_default_options_with_values(app):
+         assert '      list of weak references to the object (if defined)' not in actual
+     assert '   .. py:method:: CustomIter.snafucate()' not in actual
+     assert '      Makes this snafucated.' not in actual
++
++
++class TestAutodocTyphintsDescriptionClassNoReturnType:
++    """Test class for issue #9575 - autodoc_typehints="description" should not
++    add return type annotation for classes.
++    """
++
++    @pytest.mark.sphinx('text', testroot='ext-autodoc',
++                        confoverrides={'autodoc_typehints': "description"})
++    def test_class_has_no_return_type(self, app):
++        """Test that class documentation does not include return type."""
++        (app.srcdir / 'index.rst').write_text(
++            '.. autoclass:: target.typehints._ClassWithDocumentedInit\n',
++            encoding='utf8'
++        )
++        app.build()
++        context = (app.outdir / 'index.txt').read_text(encoding='utf8')
++        # Class should have Parameters but NOT Return type
++        assert 'class target.typehints._ClassWithDocumentedInit(x)' in context
++        assert 'Class docstring.' in context
++        assert 'Parameters:' in context
++        # The class itself should NOT have a "Return type:" section
++        # Split by the class name to check the class-level content only
++        # (before any method documentation)
++        assert 'Return type:' not in context
++
++    @pytest.mark.sphinx('text', testroot='ext-autodoc',
++                        confoverrides={'autodoc_typehints': "description"})
++    def test_class_with_init_shown_has_return_type_for_init(self, app):
++        """Test that __init__ method documentation includes return type,
++        but class itself does not."""
++        (app.srcdir / 'index.rst').write_text(
++            '.. autoclass:: target.typehints._ClassWithDocumentedInit\n'
++            '   :special-members: __init__\n',
++            encoding='utf8'
++        )
++        app.build()
++        context = (app.outdir / 'index.txt').read_text(encoding='utf8')
++        # Split the output to separate class-level and method-level content
++        class_part = context.split('__init__')[0]
++        # Class-level content should NOT have "Return type:"
++        assert 'Return type:' not in class_part
++        # The __init__ method should have "Return type: None"
++        init_part = context.split('__init__')[1] if '__init__' in context else ''
++        assert 'Return type:' in init_part
++        assert 'None' in init_part
++

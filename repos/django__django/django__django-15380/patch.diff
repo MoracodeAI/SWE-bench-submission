@@ -1,0 +1,138 @@
+diff --git a/django/db/migrations/autodetector.py b/django/db/migrations/autodetector.py
+index bf9c2acd26..f1238a3504 100644
+--- a/django/db/migrations/autodetector.py
++++ b/django/db/migrations/autodetector.py
+@@ -824,7 +824,7 @@ class MigrationAutodetector:
+         for app_label, model_name, field_name in sorted(self.new_field_keys - self.old_field_keys):
+             old_model_name = self.renamed_models.get((app_label, model_name), model_name)
+             old_model_state = self.from_state.models[app_label, old_model_name]
+-            new_model_state = self.to_state.models[app_label, old_model_name]
++            new_model_state = self.to_state.models[app_label, model_name]
+             field = new_model_state.get_field(field_name)
+             # Scan to see if this is actually a rename!
+             field_dec = self.deep_deconstruct(field)
+diff --git a/tests/migrations/test_autodetector_regression.py b/tests/migrations/test_autodetector_regression.py
+new file mode 100644
+index 0000000000..c3c8ac46d3
+--- /dev/null
++++ b/tests/migrations/test_autodetector_regression.py
+@@ -0,0 +1,119 @@
++"""
++Regression tests for migration autodetector.
++"""
++from django.db import models
++from django.db.migrations.autodetector import MigrationAutodetector
++from django.db.migrations.questioner import MigrationQuestioner
++from django.db.migrations.state import ModelState, ProjectState
++from django.test import TestCase
++
++
++class RenameModelAndFieldTests(TestCase):
++    """
++    Tests for a regression where renaming a model and a field in a single step
++    caused a KeyError in the autodetector.
++
++    Regression in aa4acc164d1247c0de515c959f7b09648b57dc42.
++    """
++
++    def make_project_state(self, model_states):
++        """Shortcut to make ProjectStates from lists of predefined models."""
++        project_state = ProjectState()
++        for model_state in model_states:
++            project_state.add_model(model_state.clone())
++        return project_state
++
++    def get_changes(self, before_states, after_states, questioner=None):
++        if not isinstance(before_states, ProjectState):
++            before_states = self.make_project_state(before_states)
++        if not isinstance(after_states, ProjectState):
++            after_states = self.make_project_state(after_states)
++        return MigrationAutodetector(
++            before_states,
++            after_states,
++            questioner,
++        )._detect_changes()
++
++    def test_rename_model_and_field(self):
++        """
++        Autodetector should not crash when renaming a model and a field
++        within that model in a single step.
++
++        This is a regression test for a bug where the autodetector would crash
++        with a KeyError when looking up the new model state using the old model
++        name in generate_renamed_fields().
++        """
++        # Use field names that maintain sorted order (both start with 'n')
++        # so model rename detection works (it compares field definitions
++        # sorted by field name).
++        before = [
++            ModelState('testapp', 'MyModel', [
++                ('id', models.AutoField(primary_key=True)),
++                ('name', models.CharField(max_length=100)),
++            ]),
++        ]
++        after = [
++            ModelState('testapp', 'MyModel2', [
++                ('id', models.AutoField(primary_key=True)),
++                ('new_name', models.CharField(max_length=100)),
++            ]),
++        ]
++        # This should not raise a KeyError.
++        changes = self.get_changes(
++            before,
++            after,
++            MigrationQuestioner({'ask_rename_model': True, 'ask_rename': True}),
++        )
++        # Right number of migrations for testapp?
++        self.assertEqual(len(changes.get('testapp', [])), 1)
++        # Right number/type of operations?
++        operations = changes['testapp'][0].operations
++        operation_types = [op.__class__.__name__ for op in operations]
++        self.assertEqual(operation_types, ['RenameModel', 'RenameField'])
++        # Check RenameModel attributes
++        self.assertEqual(operations[0].old_name, 'MyModel')
++        self.assertEqual(operations[0].new_name, 'MyModel2')
++        # Check RenameField attributes
++        self.assertEqual(operations[1].model_name, 'mymodel2')
++        self.assertEqual(operations[1].old_name, 'name')
++        self.assertEqual(operations[1].new_name, 'new_name')
++
++    def test_rename_model_and_field_with_fk(self):
++        """
++        Autodetector should handle renaming a model and a field when there's
++        also a FK relationship involved.
++        """
++        # Use field names that maintain sorted order (both start with 'n')
++        # so model rename detection works.
++        before = [
++            ModelState('testapp', 'MyModel', [
++                ('id', models.AutoField(primary_key=True)),
++                ('name', models.CharField(max_length=100)),
++            ]),
++            ModelState('otherapp', 'OtherModel', [
++                ('id', models.AutoField(primary_key=True)),
++                ('my_model', models.ForeignKey('testapp.MyModel', models.CASCADE)),
++            ]),
++        ]
++        after = [
++            ModelState('testapp', 'MyModel2', [
++                ('id', models.AutoField(primary_key=True)),
++                ('new_name', models.CharField(max_length=100)),
++            ]),
++            ModelState('otherapp', 'OtherModel', [
++                ('id', models.AutoField(primary_key=True)),
++                ('my_model', models.ForeignKey('testapp.MyModel2', models.CASCADE)),
++            ]),
++        ]
++        # This should not raise a KeyError.
++        changes = self.get_changes(
++            before,
++            after,
++            MigrationQuestioner({'ask_rename_model': True, 'ask_rename': True}),
++        )
++        # Right number of migrations for testapp?
++        self.assertEqual(len(changes.get('testapp', [])), 1)
++        # Right number/type of operations?
++        operations = changes['testapp'][0].operations
++        operation_types = [op.__class__.__name__ for op in operations]
++        self.assertEqual(operation_types, ['RenameModel', 'RenameField'])

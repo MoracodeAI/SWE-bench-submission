@@ -1,0 +1,146 @@
+2026-01-09 06:22:04,942 - INFO - Creating container for pylint-dev__pylint-4661...
+2026-01-09 06:22:05,001 - INFO - Container for pylint-dev__pylint-4661 created: 97aca70ddd980d082d8bda08682b9381873039aff5b571cb59930e6441d93ebd
+2026-01-09 06:22:05,115 - INFO - Container for pylint-dev__pylint-4661 started: 97aca70ddd980d082d8bda08682b9381873039aff5b571cb59930e6441d93ebd
+2026-01-09 06:22:05,115 - INFO - Intermediate patch for pylint-dev__pylint-4661 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4661/patch.diff, now applying to container...
+2026-01-09 06:22:05,215 - INFO - >>>>> Applied Patch:
+Checking patch pylint/config/__init__.py...
+Checking patch tests/lint/unittest_lint.py...
+Applied patch pylint/config/__init__.py cleanly.
+Applied patch tests/lint/unittest_lint.py cleanly.
+
+2026-01-09 06:22:06,262 - INFO - Git diff before:
+diff --git a/pylint/config/__init__.py b/pylint/config/__init__.py
+index 84774d0e..19fb205b 100644
+--- a/pylint/config/__init__.py
++++ b/pylint/config/__init__.py
+@@ -63,7 +63,11 @@ if "PYLINTHOME" in os.environ:
+ elif USER_HOME == "~":
+     PYLINT_HOME = ".pylint.d"
+ else:
+-    PYLINT_HOME = os.path.join(USER_HOME, ".pylint.d")
++    # Folder for XDG compliant data storage
++    if "XDG_DATA_HOME" in os.environ:
++        PYLINT_HOME = os.path.join(os.environ["XDG_DATA_HOME"], "pylint")
++    else:
++        PYLINT_HOME = os.path.join(USER_HOME, ".local", "share", "pylint")
+ 
+ 
+ def _get_pdata_path(base_name, recurs):
+@@ -110,8 +114,9 @@ ENV_HELP = (
+ The following environment variables are used:
+     * PYLINTHOME
+     Path to the directory where persistent data for the run will be stored. If
+-not found, it defaults to ~/.pylint.d/ or .pylint.d (in the current working
+-directory).
++not found, it defaults to $XDG_DATA_HOME/pylint if $XDG_DATA_HOME is set,
++otherwise ~/.local/share/pylint, or .pylint.d (in the current working
++directory) if the home directory cannot be determined.
+     * PYLINTRC
+     Path to the configuration file. See the documentation for the method used
+ to search for configuration file.
+diff --git a/tests/lint/unittest_lint.py b/tests/lint/unittest_lint.py
+index 004c2928..cfde55ad 100644
+--- a/tests/lint/unittest_lint.py
++++ b/tests/lint/unittest_lint.py
+@@ -839,3 +839,61 @@ def test_by_module_statement_value(init_linter):
+         # Check that the by_module "statement" is equal to the global "statement"
+         # computed for that module
+         assert module_stats["statement"] == linter2.stats["statement"]
++
++
++class TestPylintHomeXDGCompliance:
++    """Test XDG Base Directory Specification compliance for PYLINT_HOME."""
++
++    @pytest.fixture(autouse=True)
++    def _cleanup_env(self):
++        """Cleanup environment variables before and after each test."""
++        # Store original values
++        original_pylinthome = os.environ.get("PYLINTHOME")
++        original_xdg_data_home = os.environ.get("XDG_DATA_HOME")
++
++        # Remove the env vars before test
++        os.environ.pop("PYLINTHOME", None)
++        os.environ.pop("XDG_DATA_HOME", None)
++
++        yield
++
++        # Restore original values after test
++        os.environ.pop("PYLINTHOME", None)
++        os.environ.pop("XDG_DATA_HOME", None)
++        if original_pylinthome is not None:
++            os.environ["PYLINTHOME"] = original_pylinthome
++        if original_xdg_data_home is not None:
++            os.environ["XDG_DATA_HOME"] = original_xdg_data_home
++        reload(config)
++
++    def test_pylint_home_defaults_to_xdg_data_home(self):
++        """Test that PYLINT_HOME defaults to $XDG_DATA_HOME/pylint."""
++        xdg_data_home = tempfile.mkdtemp("xdg-data-home")
++        try:
++            os.environ["XDG_DATA_HOME"] = xdg_data_home
++            reload(config)
++            expected = os.path.join(xdg_data_home, "pylint")
++            assert config.PYLINT_HOME == expected
++        finally:
++            rmtree(xdg_data_home, ignore_errors=True)
++
++    def test_pylint_home_fallback_to_local_share(self):
++        """Test that PYLINT_HOME falls back to ~/.local/share/pylint without XDG_DATA_HOME."""
++        with fake_home():
++            reload(config)
++            uhome = os.path.expanduser("~")
++            expected = os.path.join(uhome, ".local", "share", "pylint")
++            assert config.PYLINT_HOME == expected
++
++    def test_pylinthome_env_var_takes_precedence(self):
++        """Test that PYLINTHOME env var takes precedence over XDG_DATA_HOME."""
++        xdg_data_home = tempfile.mkdtemp("xdg-data-home")
++        pylint_home = tempfile.mkdtemp("pylint-home")
++        try:
++            os.environ["XDG_DATA_HOME"] = xdg_data_home
++            os.environ["PYLINTHOME"] = pylint_home
++            reload(config)
++            assert config.PYLINT_HOME == pylint_home
++        finally:
++            rmtree(xdg_data_home, ignore_errors=True)
++            rmtree(pylint_home, ignore_errors=True)
+2026-01-09 06:22:06,263 - INFO - Eval script for pylint-dev__pylint-4661 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4661/eval.sh; copying to container...
+2026-01-09 06:22:09,811 - INFO - Test runtime: 3.51 seconds
+2026-01-09 06:22:09,812 - INFO - Test output for pylint-dev__pylint-4661 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pylint-dev__pylint-4661/test_output.txt
+2026-01-09 06:22:09,851 - INFO - Git diff after:
+diff --git a/pylint/config/__init__.py b/pylint/config/__init__.py
+index 84774d0e..19fb205b 100644
+--- a/pylint/config/__init__.py
++++ b/pylint/config/__init__.py
+@@ -63,7 +63,11 @@ if "PYLINTHOME" in os.environ:
+ elif USER_HOME == "~":
+     PYLINT_HOME = ".pylint.d"
+ else:
+-    PYLINT_HOME = os.path.join(USER_HOME, ".pylint.d")
++    # Folder for XDG compliant data storage
++    if "XDG_DATA_HOME" in os.environ:
++        PYLINT_HOME = os.path.join(os.environ["XDG_DATA_HOME"], "pylint")
++    else:
++        PYLINT_HOME = os.path.join(USER_HOME, ".local", "share", "pylint")
+ 
+ 
+ def _get_pdata_path(base_name, recurs):
+@@ -110,8 +114,9 @@ ENV_HELP = (
+ The following environment variables are used:
+     * PYLINTHOME
+     Path to the directory where persistent data for the run will be stored. If
+-not found, it defaults to ~/.pylint.d/ or .pylint.d (in the current working
+-directory).
++not found, it defaults to $XDG_DATA_HOME/pylint if $XDG_DATA_HOME is set,
++otherwise ~/.local/share/pylint, or .pylint.d (in the current working
++directory) if the home directory cannot be determined.
+     * PYLINTRC
+     Path to the configuration file. See the documentation for the method used
+ to search for configuration file.
+2026-01-09 06:22:09,851 - INFO - Git diff changed after running eval script
+2026-01-09 06:22:09,851 - INFO - Grading answer for pylint-dev__pylint-4661...
+2026-01-09 06:22:09,851 - INFO - report: {'pylint-dev__pylint-4661': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/lint/unittest_lint.py::test_pylint_home']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for pylint-dev__pylint-4661: resolved: False
+2026-01-09 06:22:09,851 - INFO - Attempting to stop container sweb.eval.pylint-dev__pylint-4661.moracode-run-007...
+2026-01-09 06:22:24,992 - INFO - Attempting to remove container sweb.eval.pylint-dev__pylint-4661.moracode-run-007...
+2026-01-09 06:22:25,010 - INFO - Container sweb.eval.pylint-dev__pylint-4661.moracode-run-007 removed.

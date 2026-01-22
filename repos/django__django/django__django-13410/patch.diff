@@ -1,0 +1,83 @@
+diff --git a/django/core/files/locks.py b/django/core/files/locks.py
+index c46b00b905..4938347ea7 100644
+--- a/django/core/files/locks.py
++++ b/django/core/files/locks.py
+@@ -107,9 +107,15 @@ else:
+             return True
+     else:
+         def lock(f, flags):
+-            ret = fcntl.flock(_fd(f), flags)
+-            return ret == 0
++            try:
++                fcntl.flock(_fd(f), flags)
++                return True
++            except OSError:
++                return False
+ 
+         def unlock(f):
+-            ret = fcntl.flock(_fd(f), fcntl.LOCK_UN)
+-            return ret == 0
++            try:
++                fcntl.flock(_fd(f), fcntl.LOCK_UN)
++                return True
++            except OSError:
++                return False
+diff --git a/tests/files/tests.py b/tests/files/tests.py
+index 047c8935b8..0f30bbfcdb 100644
+--- a/tests/files/tests.py
++++ b/tests/files/tests.py
+@@ -411,3 +411,54 @@ class SpooledTempTests(unittest.TestCase):
+             temp.write(b"foo bar baz quux\n")
+             django_file = File(temp, name="something.txt")
+             self.assertEqual(django_file.size, 17)
++
++
++class FileLocksTests(unittest.TestCase):
++    """
++    Tests for django.core.files.locks module.
++    """
++    def test_lock_unlock(self):
++        """
++        lock() and unlock() should return True on success.
++        """
++        from django.core.files import locks
++
++        with tempfile.NamedTemporaryFile() as f:
++            # Exclusive lock should return True on success.
++            self.assertIs(locks.lock(f, locks.LOCK_EX), True)
++            # Unlock should return True on success.
++            self.assertIs(locks.unlock(f), True)
++
++    @unittest.skipIf(os.name == 'nt', 'Non-blocking lock tests require fcntl on POSIX.')
++    def test_nonblocking_lock_on_already_locked_file(self):
++        """
++        Non-blocking lock (LOCK_NB) should return False when the file is
++        already locked.
++        """
++        from django.core.files import locks
++
++        with tempfile.NamedTemporaryFile() as f:
++            # Acquire exclusive lock.
++            self.assertIs(locks.lock(f, locks.LOCK_EX), True)
++            # Try to acquire another lock with non-blocking flag.
++            # This should return False because the file is already locked.
++            with tempfile.NamedTemporaryFile() as f2:
++                # Open the same underlying file via a different file descriptor.
++                with open(f.name, 'r') as f_same:
++                    # Try to acquire a non-blocking exclusive lock.
++                    # Should return False since already locked by f.
++                    self.assertIs(locks.lock(f_same, locks.LOCK_EX | locks.LOCK_NB), False)
++            # Release the lock.
++            self.assertIs(locks.unlock(f), True)
++
++    def test_shared_lock(self):
++        """
++        Shared locks (LOCK_SH) should return True on success.
++        """
++        from django.core.files import locks
++
++        with tempfile.NamedTemporaryFile() as f:
++            # Shared lock should return True.
++            self.assertIs(locks.lock(f, locks.LOCK_SH), True)
++            # Unlock should return True.
++            self.assertIs(locks.unlock(f), True)

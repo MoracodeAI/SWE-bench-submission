@@ -1,0 +1,269 @@
+diff --git a/sympy/printing/mathml.py b/sympy/printing/mathml.py
+index 3f8b8d49e0..098395af39 100644
+--- a/sympy/printing/mathml.py
++++ b/sympy/printing/mathml.py
+@@ -743,10 +743,6 @@ def _print_Sum(self, e):
+         return mrow
+ 
+     def _print_Symbol(self, sym, style='plain'):
+-        x = self.dom.createElement('mi')
+-
+-        if style == 'bold':
+-            x.setAttribute('mathvariant', 'bold')
+ 
+         def join(items):
+             if len(items) > 1:
+@@ -779,27 +775,29 @@ def translate(s):
+ 
+         mname = self.dom.createElement('mi')
+         mname.appendChild(self.dom.createTextNode(name))
++        if style == 'bold':
++            mname.setAttribute('mathvariant', 'bold')
++
+         if len(supers) == 0:
+             if len(subs) == 0:
+-                x.appendChild(self.dom.createTextNode(name))
++                return mname
+             else:
+                 msub = self.dom.createElement('msub')
+                 msub.appendChild(mname)
+                 msub.appendChild(join(subs))
+-                x.appendChild(msub)
++                return msub
+         else:
+             if len(subs) == 0:
+                 msup = self.dom.createElement('msup')
+                 msup.appendChild(mname)
+                 msup.appendChild(join(supers))
+-                x.appendChild(msup)
++                return msup
+             else:
+                 msubsup = self.dom.createElement('msubsup')
+                 msubsup.appendChild(mname)
+                 msubsup.appendChild(join(subs))
+                 msubsup.appendChild(join(supers))
+-                x.appendChild(msubsup)
+-        return x
++                return msubsup
+ 
+     def _print_MatrixSymbol(self, sym):
+         return self._print_Symbol(sym, style=self._settings['mat_symbol_style'])
+diff --git a/sympy/printing/tests/test_mathml_symbol_with_numbers.py b/sympy/printing/tests/test_mathml_symbol_with_numbers.py
+new file mode 100644
+index 0000000000..b1b5a2fd2a
+--- /dev/null
++++ b/sympy/printing/tests/test_mathml_symbol_with_numbers.py
+@@ -0,0 +1,213 @@
++"""Test for MathML printing of symbols with numbers.
++
++This test file addresses the issue where symbols ending with a number (like x2)
++were made invisible when printing with MathML presentation format.
++
++The bug was that the MathMLPresentationPrinter._print_Symbol method was wrapping
++msub/msup/msubsup elements inside an <mi> element, which is invalid MathML.
++According to MathML specification, <mi> should only contain text or character
++content, not other elements like <msub>.
++
++The fix returns msub/msup/msubsup elements directly without wrapping in <mi>.
++"""
++
++from sympy import Symbol, symbols, MatrixSymbol
++from sympy.printing.mathml import mathml, MathMLPresentationPrinter
++
++
++class TestMathMLPresentationSymbolWithNumbers:
++    """Tests for symbols ending with numbers in MathML presentation format."""
++
++    def test_symbol_ending_with_number(self):
++        """Test that symbols ending with a number render correctly.
++        
++        This is the main fix for the reported issue where x2 was invisible.
++        Symbols like x2 should be rendered as <msub><mi>x</mi><mi>2</mi></msub>
++        not as <mi><msub>...</msub></mi> which is invalid MathML.
++        """
++        mpp = MathMLPresentationPrinter()
++        
++        # Symbol ending with a digit (auto-subscripted)
++        x2 = Symbol('x2')
++        mml = mpp._print(x2)
++        # Should be msub, not mi
++        assert mml.nodeName == 'msub', f"Expected 'msub' but got '{mml.nodeName}'"
++        # First child should be mi containing 'x'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++        # Second child should be mi containing '2'
++        assert mml.childNodes[1].nodeName == 'mi'
++        assert mml.childNodes[1].childNodes[0].nodeValue == '2'
++
++    def test_symbol_without_subscript_or_superscript(self):
++        """Test that simple symbols still render as <mi>."""
++        mpp = MathMLPresentationPrinter()
++        
++        x = Symbol('x')
++        mml = mpp._print(x)
++        assert mml.nodeName == 'mi'
++        assert mml.childNodes[0].nodeValue == 'x'
++
++    def test_symbol_with_explicit_subscript(self):
++        """Test symbols with explicit underscore subscript."""
++        mpp = MathMLPresentationPrinter()
++        
++        x_1 = Symbol('x_1')
++        mml = mpp._print(x_1)
++        assert mml.nodeName == 'msub'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++        assert mml.childNodes[1].nodeName == 'mi'
++        assert mml.childNodes[1].childNodes[0].nodeValue == '1'
++
++    def test_symbol_with_explicit_superscript(self):
++        """Test symbols with explicit superscript using ^."""
++        mpp = MathMLPresentationPrinter()
++        
++        x_sup = Symbol('x^2')
++        mml = mpp._print(x_sup)
++        assert mml.nodeName == 'msup'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++        assert mml.childNodes[1].nodeName == 'mi'
++        assert mml.childNodes[1].childNodes[0].nodeValue == '2'
++
++    def test_symbol_with_double_underscore_superscript(self):
++        """Test symbols with __ superscript notation."""
++        mpp = MathMLPresentationPrinter()
++        
++        x_sup = Symbol('x__2')
++        mml = mpp._print(x_sup)
++        assert mml.nodeName == 'msup'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++
++    def test_symbol_with_both_sub_and_superscript(self):
++        """Test symbols with both subscript and superscript."""
++        mpp = MathMLPresentationPrinter()
++        
++        x_subsup = Symbol('x^3_2')
++        mml = mpp._print(x_subsup)
++        assert mml.nodeName == 'msubsup'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++        # Subscript
++        assert mml.childNodes[1].nodeName == 'mi'
++        assert mml.childNodes[1].childNodes[0].nodeValue == '2'
++        # Superscript
++        assert mml.childNodes[2].nodeName == 'mi'
++        assert mml.childNodes[2].childNodes[0].nodeValue == '3'
++
++    def test_greek_symbol(self):
++        """Test that Greek letter symbols render correctly."""
++        mpp = MathMLPresentationPrinter()
++        
++        alpha = Symbol('alpha')
++        mml = mpp._print(alpha)
++        assert mml.nodeName == 'mi'
++        # Should contain the Greek letter alpha
++        assert mml.childNodes[0].nodeValue == u'\N{GREEK SMALL LETTER ALPHA}'
++
++    def test_greek_symbol_with_subscript(self):
++        """Test Greek letters with subscripts."""
++        mpp = MathMLPresentationPrinter()
++        
++        alpha_1 = Symbol('alpha_1')
++        mml = mpp._print(alpha_1)
++        assert mml.nodeName == 'msub'
++        assert mml.childNodes[0].nodeName == 'mi'
++        # First child should be the Greek alpha
++        assert mml.childNodes[0].childNodes[0].nodeValue == u'\N{GREEK SMALL LETTER ALPHA}'
++
++    def test_mathml_output_for_expression_with_x2(self):
++        """Test the complete mathml output for an expression with x2.
++        
++        This tests the original issue scenario.
++        """
++        x2, z = symbols('x2 z')
++        expr = x2 * z + x2**3
++        
++        result = mathml(expr, printer='presentation')
++        
++        # The result should contain proper msub elements, not mi wrapping msub
++        # Check that x appears with a subscript 2
++        assert '<msub><mi>x</mi><mi>2</mi></msub>' in result
++        # And it should NOT contain <mi><msub> pattern (invalid MathML)
++        assert '<mi><msub>' not in result
++
++    def test_matrix_symbol_bold(self):
++        """Test that MatrixSymbol with bold style renders correctly."""
++        A = MatrixSymbol('A', 1, 2)
++        result = mathml(A, printer='presentation', mat_symbol_style='bold')
++        # Should have mathvariant="bold" on the mi element
++        assert 'mathvariant="bold"' in result
++        assert '<mi mathvariant="bold">A</mi>' in result
++
++    def test_multiple_subscripts(self):
++        """Test symbols with multiple subscripts."""
++        mpp = MathMLPresentationPrinter()
++        
++        x_2_a = Symbol('x_2_a')
++        mml = mpp._print(x_2_a)
++        assert mml.nodeName == 'msub'
++        assert mml.childNodes[0].nodeName == 'mi'
++        assert mml.childNodes[0].childNodes[0].nodeValue == 'x'
++        # Multiple subscripts should be in an mrow
++        assert mml.childNodes[1].nodeName == 'mrow'
++
++
++def test_symbol_ending_with_number_basic():
++    """Basic test that can be run with sympy's test framework."""
++    mpp = MathMLPresentationPrinter()
++    x2 = Symbol('x2')
++    mml = mpp._print(x2)
++    assert mml.nodeName == 'msub'
++
++
++def test_simple_symbol_basic():
++    """Basic test for simple symbol."""
++    mpp = MathMLPresentationPrinter()
++    x = Symbol('x')
++    mml = mpp._print(x)
++    assert mml.nodeName == 'mi'
++    assert mml.childNodes[0].nodeValue == 'x'
++
++
++def test_mathml_doprint_x2():
++    """Test doprint output for x2 symbol."""
++    mpp = MathMLPresentationPrinter()
++    x2 = Symbol('x2')
++    result = mpp.doprint(x2)
++    assert result == '<msub><mi>x</mi><mi>2</mi></msub>'
++
++
++def test_mathml_doprint_x():
++    """Test doprint output for simple x symbol."""
++    mpp = MathMLPresentationPrinter()
++    x = Symbol('x')
++    result = mpp.doprint(x)
++    assert result == '<mi>x</mi>'
++
++
++def test_mathml_doprint_x_sup():
++    """Test doprint output for x^2 symbol (superscript)."""
++    mpp = MathMLPresentationPrinter()
++    x_sup = Symbol('x^2')
++    result = mpp.doprint(x_sup)
++    assert result == '<msup><mi>x</mi><mi>2</mi></msup>'
++
++
++def test_mathml_doprint_x_sub():
++    """Test doprint output for x_1 symbol (subscript)."""
++    mpp = MathMLPresentationPrinter()
++    x_sub = Symbol('x_1')
++    result = mpp.doprint(x_sub)
++    assert result == '<msub><mi>x</mi><mi>1</mi></msub>'
++
++
++def test_mathml_doprint_x_subsup():
++    """Test doprint output for x^3_2 symbol (subscript and superscript)."""
++    mpp = MathMLPresentationPrinter()
++    x_subsup = Symbol('x^3_2')
++    result = mpp.doprint(x_subsup)
++    assert result == '<msubsup><mi>x</mi><mi>2</mi><mi>3</mi></msubsup>'

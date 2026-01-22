@@ -1,0 +1,95 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 5e3c7cab82..cbf4fd8296 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -533,6 +533,7 @@ _connector_combinations = [
+             Combinable.SUB,
+             Combinable.MUL,
+             Combinable.DIV,
++            Combinable.MOD,
+         )
+     },
+     # Bitwise operators.
+diff --git a/tests/expressions/test_mod_output_field.py b/tests/expressions/test_mod_output_field.py
+new file mode 100644
+index 0000000000..ad48fc44fb
+--- /dev/null
++++ b/tests/expressions/test_mod_output_field.py
+@@ -0,0 +1,77 @@
++"""
++Tests for resolving output_field when combining numeric expressions with MOD operator.
++"""
++from decimal import Decimal
++
++from django.db.models import DecimalField, FloatField, IntegerField
++from django.db.models.expressions import CombinedExpression, Combinable, Expression
++from django.test import SimpleTestCase
++
++
++class CombinedExpressionModTests(SimpleTestCase):
++    """
++    Test that the MOD operator correctly resolves output_field when combining
++    different numeric types (e.g., Decimal and Integer).
++    """
++
++    def test_resolve_output_field_mod_same_type(self):
++        """Test MOD with operands of same type."""
++        tests = [
++            (IntegerField, IntegerField, IntegerField),
++            (FloatField, FloatField, FloatField),
++            (DecimalField, DecimalField, DecimalField),
++        ]
++        for lhs, rhs, combined in tests:
++            with self.subTest(lhs=lhs, rhs=rhs, combined=combined):
++                expr = CombinedExpression(
++                    Expression(lhs()),
++                    Combinable.MOD,
++                    Expression(rhs()),
++                )
++                self.assertIsInstance(expr.output_field, combined)
++
++    def test_resolve_output_field_mod_different_types(self):
++        """
++        Test MOD with operands of different types.
++        
++        This is the main fix: MOD should resolve to DecimalField when
++        combining IntegerField and DecimalField, like ADD, SUB, MUL, DIV do.
++        """
++        tests = [
++            (IntegerField, DecimalField, DecimalField),
++            (DecimalField, IntegerField, DecimalField),
++            (IntegerField, FloatField, FloatField),
++            (FloatField, IntegerField, FloatField),
++        ]
++        for lhs, rhs, combined in tests:
++            with self.subTest(lhs=lhs, rhs=rhs, combined=combined):
++                expr = CombinedExpression(
++                    Expression(lhs()),
++                    Combinable.MOD,
++                    Expression(rhs()),
++                )
++                self.assertIsInstance(expr.output_field, combined)
++
++    def test_mod_decimal_integer_resolves_to_decimal(self):
++        """
++        Specific test for the reported issue: DecimalField % IntegerField
++        should resolve to DecimalField.
++        """
++        expr = CombinedExpression(
++            Expression(DecimalField()),
++            Combinable.MOD,
++            Expression(IntegerField()),
++        )
++        self.assertIsInstance(expr.output_field, DecimalField)
++
++    def test_mod_integer_decimal_resolves_to_decimal(self):
++        """
++        Specific test for the reported issue: IntegerField % DecimalField
++        should resolve to DecimalField.
++        """
++        expr = CombinedExpression(
++            Expression(IntegerField()),
++            Combinable.MOD,
++            Expression(DecimalField()),
++        )
++        self.assertIsInstance(expr.output_field, DecimalField)

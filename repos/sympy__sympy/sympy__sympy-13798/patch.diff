@@ -1,0 +1,112 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index ad4d7d9613..7d0c63892d 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -156,11 +156,14 @@ def __init__(self, settings=None):
+             "times": r" \times "
+         }
+ 
+-        self._settings['mul_symbol_latex'] = \
+-            mul_symbol_table[self._settings['mul_symbol']]
+-
+-        self._settings['mul_symbol_latex_numbers'] = \
+-            mul_symbol_table[self._settings['mul_symbol'] or 'dot']
++        mul_symbol = self._settings['mul_symbol']
++        if mul_symbol in mul_symbol_table:
++            self._settings['mul_symbol_latex'] = mul_symbol_table[mul_symbol]
++            self._settings['mul_symbol_latex_numbers'] = \
++                mul_symbol_table[mul_symbol or 'dot']
++        else:
++            self._settings['mul_symbol_latex'] = mul_symbol
++            self._settings['mul_symbol_latex_numbers'] = mul_symbol
+ 
+         self._delim_dict = {'(': ')', '[': ']'}
+ 
+@@ -2155,11 +2158,15 @@ def latex(expr, **settings):
+     \frac{1}{2 \pi} \int r\, dr
+ 
+     mul_symbol: The symbol to use for multiplication. Can be one of None,
+-    "ldot", "dot", or "times".
++    "ldot", "dot", or "times". Additionally, a custom string can be used
++    as the multiplication symbol.
+ 
+     >>> print(latex((2*tau)**sin(Rational(7,2)), mul_symbol="times"))
+     \left(2 \times \tau\right)^{\sin{\left (\frac{7}{2} \right )}}
+ 
++    >>> print(latex(3*x**2*y, mul_symbol=r'\,'))
++    3\,x^{2}\,y
++
+     inv_trig_style: How inverse trig functions should be displayed. Can be one
+     of "abbreviated", "full", or "power". Defaults to "abbreviated".
+ 
+diff --git a/sympy/printing/tests/test_latex_custom_mul_symbol.py b/sympy/printing/tests/test_latex_custom_mul_symbol.py
+new file mode 100644
+index 0000000000..0c1970055a
+--- /dev/null
++++ b/sympy/printing/tests/test_latex_custom_mul_symbol.py
+@@ -0,0 +1,65 @@
++"""Tests for custom mul_symbol in latex() function."""
++
++from sympy import symbols, latex, Integral, Float
++from sympy.core.numbers import Rational
++
++
++class TestCustomMulSymbol:
++    """Test class for custom mul_symbol functionality in latex()."""
++
++    def test_custom_mul_symbol_thin_space(self):
++        """Test using \\, (thin space) as custom mul_symbol."""
++        x, y = symbols('x y')
++        # Test the specific use case from the issue: thin space
++        assert latex(3*x**2*y, mul_symbol=r'\,') == r'3\,x^{2}\,y'
++
++    def test_custom_mul_symbol_empty_string(self):
++        """Test using empty string as custom mul_symbol."""
++        x, y = symbols('x y')
++        assert latex(3*x*y, mul_symbol='') == r'3xy'
++
++    def test_custom_mul_symbol_asterisk(self):
++        """Test using asterisk as custom mul_symbol."""
++        x, y = symbols('x y')
++        assert latex(3*x*y, mul_symbol='*') == r'3*x*y'
++
++    def test_custom_mul_symbol_with_numbers(self):
++        """Test that custom mul_symbol is also used for number separators."""
++        x = symbols('x')
++        # When custom mul_symbol is used, it should be used for numbers too
++        result = latex(Float('1.5e20')*x, mul_symbol=r'\,')
++        assert r'1.5\,10^{20}\,x' == result
++
++    def test_custom_mul_symbol_backslash_times(self):
++        """Test using a custom LaTeX symbol like \\times with spacing."""
++        x, y = symbols('x y')
++        result = latex(2*x*y, mul_symbol=r' \times ')
++        assert result == r'2 \times x \times y'
++
++    def test_predefined_mul_symbol_still_works(self):
++        """Test that predefined mul_symbol values still work."""
++        x = symbols('x')
++        # Test existing functionality is not broken
++        assert latex(4*4**x, mul_symbol='times') == r"4 \times 4^{x}"
++        assert latex(4*4**x, mul_symbol='dot') == r"4 \cdot 4^{x}"
++        assert latex(4*4**x, mul_symbol='ldot') == r"4 \,.\, 4^{x}"
++        assert latex(4*4**x, mul_symbol=None) == r"4 \cdot 4^{x}"
++
++    def test_custom_mul_symbol_none_default(self):
++        """Test default behavior when mul_symbol is None."""
++        x, y = symbols('x y')
++        # Default behavior (mul_symbol=None) should use space for symbols
++        result = latex(2*x*y)
++        assert result == r'2 x y'
++
++    def test_custom_mul_symbol_quadruple_space(self):
++        """Test using \\quad as custom mul_symbol."""
++        x, y = symbols('x y')
++        result = latex(2*x*y, mul_symbol=r'\quad')
++        assert result == r'2\quadx\quady'
++
++    def test_custom_mul_symbol_cdot_variant(self):
++        """Test using a centered dot variant."""
++        x, y = symbols('x y')
++        result = latex(2*x*y, mul_symbol=r' \bullet ')
++        assert result == r'2 \bullet x \bullet y'

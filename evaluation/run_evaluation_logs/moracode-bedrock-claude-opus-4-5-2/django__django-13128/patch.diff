@@ -1,0 +1,139 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index d913658291..deafaf37d3 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -442,6 +442,19 @@ class CombinedExpression(SQLiteNumericMixin, Expression):
+     def set_source_expressions(self, exprs):
+         self.lhs, self.rhs = exprs
+ 
++    def _resolve_output_field(self):
++        try:
++            lhs_type = self.lhs.output_field.get_internal_type()
++        except FieldError:
++            lhs_type = None
++        try:
++            rhs_type = self.rhs.output_field.get_internal_type()
++        except FieldError:
++            rhs_type = None
++        if self.connector == self.SUB and lhs_type in {'DateField', 'DateTimeField', 'TimeField'} and lhs_type == rhs_type:
++            return fields.DurationField()
++        return super()._resolve_output_field()
++
+     def as_sql(self, compiler, connection):
+         try:
+             lhs_type = self.lhs.output_field.get_internal_type()
+diff --git a/tests/expressions/test_temporal_subtraction.py b/tests/expressions/test_temporal_subtraction.py
+new file mode 100644
+index 0000000000..2baaefe4dc
+--- /dev/null
++++ b/tests/expressions/test_temporal_subtraction.py
+@@ -0,0 +1,109 @@
++"""
++Tests for temporal subtraction without ExpressionWrapper.
++"""
++import datetime
++
++from django.db.models import DurationField, F, Value
++from django.test import TestCase, skipUnlessDBFeature
++
++from .models import Experiment
++
++
++class TemporalSubtractionWithoutExpressionWrapperTests(TestCase):
++    """
++    Test that temporal subtraction (datetime - datetime, date - date, time - time)
++    works without needing ExpressionWrapper by automatically resolving
++    output_field to DurationField.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.sday = datetime.date(2010, 6, 25)
++        cls.stime = datetime.datetime(2010, 6, 25, 12, 15, 30, 747000)
++        cls.delta = datetime.timedelta(hours=3, minutes=30)
++
++        cls.experiment = Experiment.objects.create(
++            name='test_experiment',
++            assigned=cls.sday,
++            completed=cls.sday + datetime.timedelta(days=5),
++            estimated_time=cls.delta,
++            start=cls.stime,
++            end=cls.stime + cls.delta,
++        )
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_datetime_subtraction_without_expression_wrapper(self):
++        """
++        F('end') - F('start') should automatically resolve to DurationField
++        and be usable in further arithmetic operations without ExpressionWrapper.
++        """
++        # This should not raise "Expression contains mixed types" error
++        queryset = Experiment.objects.annotate(
++            delta=F('end') - F('start') + Value(datetime.timedelta(), output_field=DurationField())
++        )
++        result = queryset.get()
++        self.assertEqual(result.delta, self.delta)
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_datetime_subtraction_output_field_is_duration(self):
++        """
++        The output_field of (DateTimeField - DateTimeField) should be DurationField.
++        """
++        expression = F('end') - F('start')
++        # Resolve the expression to populate output_field
++        resolved = expression.resolve_expression(
++            Experiment.objects.all().query
++        )
++        self.assertIsInstance(resolved.output_field, DurationField)
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_datetime_subtraction_in_filter(self):
++        """
++        Temporal subtraction should work in filter without ExpressionWrapper.
++        """
++        # Filter where the estimated_time is equal to the actual duration
++        queryset = Experiment.objects.filter(estimated_time=F('end') - F('start'))
++        self.assertEqual(queryset.count(), 1)
++        self.assertEqual(queryset.first().name, 'test_experiment')
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_datetime_subtraction_combined_with_timedelta(self):
++        """
++        Temporal subtraction combined with timedelta should work without ExpressionWrapper.
++        """
++        one_hour = datetime.timedelta(hours=1)
++        # The actual duration is 3h30m, so adding 1h should give 4h30m
++        queryset = Experiment.objects.annotate(
++            extended_delta=F('end') - F('start') + one_hour
++        )
++        result = queryset.get()
++        expected = self.delta + one_hour
++        self.assertEqual(result.extended_delta, expected)
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_date_subtraction_without_expression_wrapper(self):
++        """
++        F('completed') - F('assigned') should automatically resolve to DurationField.
++        """
++        from django.db.models import DurationField as DF
++        
++        expression = F('completed') - F('assigned')
++        resolved = expression.resolve_expression(
++            Experiment.objects.all().query
++        )
++        self.assertIsInstance(resolved.output_field, DF)
++
++    @skipUnlessDBFeature('supports_temporal_subtraction')
++    def test_temporal_subtraction_comparison_with_duration(self):
++        """
++        Test that temporal subtraction can be compared against DurationField.
++        """
++        under_estimate = Experiment.objects.filter(
++            estimated_time__gt=F('end') - F('start')
++        )
++        self.assertEqual(under_estimate.count(), 0)
++
++        exact_estimate = Experiment.objects.filter(
++            estimated_time=F('end') - F('start')
++        )
++        self.assertEqual(exact_estimate.count(), 1)

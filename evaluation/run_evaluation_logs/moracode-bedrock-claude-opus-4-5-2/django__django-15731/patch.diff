@@ -1,0 +1,75 @@
+diff --git a/django/db/models/manager.py b/django/db/models/manager.py
+index e37e56cd17..467e79f9b9 100644
+--- a/django/db/models/manager.py
++++ b/django/db/models/manager.py
+@@ -1,5 +1,6 @@
+ import copy
+ import inspect
++from functools import wraps
+ from importlib import import_module
+ 
+ from django.db import router
+@@ -81,11 +82,10 @@ class BaseManager:
+     @classmethod
+     def _get_queryset_methods(cls, queryset_class):
+         def create_method(name, method):
++            @wraps(method)
+             def manager_method(self, *args, **kwargs):
+                 return getattr(self.get_queryset(), name)(*args, **kwargs)
+ 
+-            manager_method.__name__ = method.__name__
+-            manager_method.__doc__ = method.__doc__
+             return manager_method
+ 
+         new_methods = {}
+diff --git a/tests/managers_regress/tests.py b/tests/managers_regress/tests.py
+index 33192a1699..e04e14ae59 100644
+--- a/tests/managers_regress/tests.py
++++ b/tests/managers_regress/tests.py
+@@ -301,3 +301,46 @@ class TestManagerInheritance(SimpleTestCase):
+ 
+     def test_manager_class_getitem(self):
+         self.assertIs(models.Manager[Child1], models.Manager)
++
++
++class ManagerMethodSignatureTests(SimpleTestCase):
++    """
++    Tests for inspect.signature() returning correct signatures on manager methods.
++    Regression test for #33102.
++    """
++
++    def test_manager_method_signature(self):
++        """
++        inspect.signature() should return the correct signature for manager
++        methods that are proxied from QuerySet.
++        """
++        import inspect
++
++        # Get the signature of a manager method (e.g., bulk_create)
++        manager_sig = inspect.signature(models.Manager.bulk_create)
++        queryset_sig = inspect.signature(models.QuerySet.bulk_create)
++
++        # The signatures should have the same parameter names
++        manager_params = list(manager_sig.parameters.keys())
++        queryset_params = list(queryset_sig.parameters.keys())
++        self.assertEqual(manager_params, queryset_params)
++
++        # Check that 'self' and other parameters are present
++        self.assertIn("self", manager_params)
++        self.assertIn("objs", manager_params)
++        self.assertIn("batch_size", manager_params)
++        self.assertIn("ignore_conflicts", manager_params)
++
++    def test_manager_method_signature_not_args_kwargs(self):
++        """
++        Manager method signatures should not be (*args, **kwargs).
++        """
++        import inspect
++
++        sig = inspect.signature(models.Manager.bulk_create)
++        params = list(sig.parameters.keys())
++
++        # Should not be just (*args, **kwargs)
++        self.assertNotEqual(params, ["args", "kwargs"])
++        # Should have actual parameter names
++        self.assertGreater(len(params), 2)

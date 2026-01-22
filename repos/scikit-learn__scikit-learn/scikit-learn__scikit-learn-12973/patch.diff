@@ -1,0 +1,200 @@
+diff --git a/sklearn/linear_model/least_angle.py b/sklearn/linear_model/least_angle.py
+index 03b34a0dc0..740d44a0e3 100644
+--- a/sklearn/linear_model/least_angle.py
++++ b/sklearn/linear_model/least_angle.py
+@@ -1479,7 +1479,7 @@ class LassoLarsIC(LassoLars):
+         self.eps = eps
+         self.fit_path = True
+ 
+-    def fit(self, X, y, copy_X=True):
++    def fit(self, X, y, copy_X=None):
+         """Fit the model using X, y as training data.
+ 
+         Parameters
+@@ -1490,18 +1490,22 @@ class LassoLarsIC(LassoLars):
+         y : array-like, shape (n_samples,)
+             target values. Will be cast to X's dtype if necessary
+ 
+-        copy_X : boolean, optional, default True
++        copy_X : boolean, optional, default None
+             If ``True``, X will be copied; else, it may be overwritten.
++            If ``None``, the value of ``copy_X`` from the constructor will
++            be used.
+ 
+         Returns
+         -------
+         self : object
+             returns an instance of self.
+         """
++        if copy_X is None:
++            copy_X = self.copy_X
+         X, y = check_X_y(X, y, y_numeric=True)
+ 
+         X, y, Xmean, ymean, Xstd = LinearModel._preprocess_data(
+-            X, y, self.fit_intercept, self.normalize, self.copy_X)
++            X, y, self.fit_intercept, self.normalize, copy_X)
+         max_iter = self.max_iter
+ 
+         Gram = self.precompute
+diff --git a/sklearn/linear_model/tests/test_lasso_lars_ic_copy_x.py b/sklearn/linear_model/tests/test_lasso_lars_ic_copy_x.py
+new file mode 100644
+index 0000000000..74b0f96809
+--- /dev/null
++++ b/sklearn/linear_model/tests/test_lasso_lars_ic_copy_x.py
+@@ -0,0 +1,156 @@
++"""
++Tests for LassoLarsIC copy_X behaviour fix.
++
++This test module validates the fix for the issue where copy_X parameter
++in LassoLarsIC's fit method was silently overwriting the copy_X parameter
++set in the constructor.
++"""
++import numpy as np
++import pytest
++from sklearn.linear_model import LassoLarsIC
++
++
++class TestLassoLarsICCopyX:
++    """Test class for LassoLarsIC copy_X behaviour."""
++
++    def _generate_test_data(self):
++        """Generate simple test data."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(50, 10)
++        y = rng.randn(50)
++        return X, y
++
++    def test_copy_x_false_in_constructor(self):
++        """Test that copy_X=False in constructor is respected by fit().
++        
++        When copy_X=False is set in the constructor and fit() is called
++        without explicitly specifying copy_X, the data should NOT be copied
++        and may be modified.
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')  # Fortran order for LARS
++        original_X = X.copy()
++        
++        # Set copy_X=False in constructor
++        lasso_ic = LassoLarsIC(criterion='aic', copy_X=False)
++        lasso_ic.fit(X, y)
++        
++        # X should have been modified (due to preprocessing)
++        assert np.any(np.not_equal(original_X, X)), \
++            "X should have been modified when copy_X=False in constructor"
++
++    def test_copy_x_true_in_constructor(self):
++        """Test that copy_X=True in constructor is respected by fit().
++        
++        When copy_X=True is set in the constructor and fit() is called
++        without explicitly specifying copy_X, the data should be copied
++        and not be modified.
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')
++        original_X = X.copy()
++        
++        # Set copy_X=True in constructor (this is the default)
++        lasso_ic = LassoLarsIC(criterion='aic', copy_X=True)
++        lasso_ic.fit(X, y)
++        
++        # X should NOT have been modified
++        np.testing.assert_array_equal(original_X, X,
++            err_msg="X should not be modified when copy_X=True in constructor")
++
++    def test_copy_x_explicit_true_in_fit_overrides_constructor(self):
++        """Test that explicit copy_X=True in fit() overrides constructor.
++        
++        When copy_X=False is set in the constructor but fit() is called
++        with copy_X=True, the data should be copied.
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')
++        original_X = X.copy()
++        
++        # Set copy_X=False in constructor, but True in fit
++        lasso_ic = LassoLarsIC(criterion='aic', copy_X=False)
++        lasso_ic.fit(X, y, copy_X=True)
++        
++        # X should NOT have been modified because fit() copy_X=True overrides
++        np.testing.assert_array_equal(original_X, X,
++            err_msg="X should not be modified when copy_X=True in fit()")
++
++    def test_copy_x_explicit_false_in_fit_overrides_constructor(self):
++        """Test that explicit copy_X=False in fit() overrides constructor.
++        
++        When copy_X=True is set in the constructor but fit() is called
++        with copy_X=False, the data should NOT be copied.
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')
++        original_X = X.copy()
++        
++        # Set copy_X=True in constructor, but False in fit
++        lasso_ic = LassoLarsIC(criterion='aic', copy_X=True)
++        lasso_ic.fit(X, y, copy_X=False)
++        
++        # X should have been modified because fit() copy_X=False overrides
++        assert np.any(np.not_equal(original_X, X)), \
++            "X should have been modified when copy_X=False in fit()"
++
++    def test_copy_x_default_constructor_default_fit(self):
++        """Test default behaviour: copy_X=True in both constructor and fit().
++        
++        When no copy_X is specified, the default (True) should be used,
++        and data should be copied.
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')
++        original_X = X.copy()
++        
++        # Use defaults (copy_X=True)
++        lasso_ic = LassoLarsIC(criterion='aic')
++        lasso_ic.fit(X, y)
++        
++        # X should NOT have been modified
++        np.testing.assert_array_equal(original_X, X,
++            err_msg="X should not be modified with default copy_X=True")
++
++    def test_copy_x_none_in_fit_uses_constructor_value(self):
++        """Test that copy_X=None in fit() uses the constructor value.
++        
++        This explicitly tests the fix where copy_X=None means "use self.copy_X".
++        """
++        X, y = self._generate_test_data()
++        X = X.copy(order='F')
++        original_X = X.copy()
++        
++        # Set copy_X=False in constructor, pass None to fit (should use False)
++        lasso_ic = LassoLarsIC(criterion='aic', copy_X=False)
++        lasso_ic.fit(X, y, copy_X=None)
++        
++        # X should have been modified (copy_X=False from constructor)
++        assert np.any(np.not_equal(original_X, X)), \
++            "X should have been modified when copy_X=None uses constructor value False"
++
++    def test_results_consistency_with_copy_x_settings(self):
++        """Test that model results are consistent regardless of copy_X setting.
++        
++        The model coefficients should be the same whether or not the data
++        is copied during fitting.
++        """
++        X, y = self._generate_test_data()
++        
++        # Fit with copy_X=True
++        X_copy = X.copy()
++        lasso_ic_copy = LassoLarsIC(criterion='aic', copy_X=True)
++        lasso_ic_copy.fit(X_copy, y.copy())
++        
++        # Fit with copy_X=False
++        X_no_copy = X.copy(order='F')
++        lasso_ic_no_copy = LassoLarsIC(criterion='aic', copy_X=False)
++        lasso_ic_no_copy.fit(X_no_copy, y.copy())
++        
++        # Results should be the same
++        np.testing.assert_array_almost_equal(
++            lasso_ic_copy.coef_, lasso_ic_no_copy.coef_,
++            err_msg="Coefficients should be the same regardless of copy_X")
++        np.testing.assert_almost_equal(
++            lasso_ic_copy.alpha_, lasso_ic_no_copy.alpha_,
++            err_msg="Alpha should be the same regardless of copy_X")

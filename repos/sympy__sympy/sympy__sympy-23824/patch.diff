@@ -1,0 +1,90 @@
+diff --git a/sympy/physics/hep/gamma_matrices.py b/sympy/physics/hep/gamma_matrices.py
+index 23284e4a92..2ac8ebc58e 100644
+--- a/sympy/physics/hep/gamma_matrices.py
++++ b/sympy/physics/hep/gamma_matrices.py
+@@ -692,9 +692,9 @@ def kahane_simplify(expression):
+     # power of two factor, as described in Kahane's paper:
+     resulting_coeff *= 2**(number_of_contractions)
+ 
+-    # If `first_dum_pos` is not zero, it means that there are trailing free gamma
++    # If `first_dum_pos` is not zero, it means that there are leading free gamma
+     # matrices in front of `expression`, so multiply by them:
+-    for i in range(0, first_dum_pos):
++    for i in range(first_dum_pos - 1, -1, -1):
+         [ri.insert(0, free_pos[i]) for ri in resulting_indices]
+ 
+     resulting_expr = S.Zero
+diff --git a/sympy/physics/hep/tests/test_kahane_leading_gamma.py b/sympy/physics/hep/tests/test_kahane_leading_gamma.py
+new file mode 100644
+index 0000000000..34ee723022
+--- /dev/null
++++ b/sympy/physics/hep/tests/test_kahane_leading_gamma.py
+@@ -0,0 +1,68 @@
++"""
++Tests for the fix to the kahane_simplify bug where leading uncontracted
++gamma matrices were incorrectly reversed in order.
++
++See issue: physics.hep.kahane_simplify() incorrectly reverses order of
++leading uncontracted gamma matrices
++"""
++
++from sympy.matrices.dense import eye
++from sympy.tensor.tensor import tensor_indices
++from sympy.physics.hep.gamma_matrices import GammaMatrix as G, LorentzIndex, \
++    kahane_simplify
++
++
++def test_kahane_leading_gamma_matrices_not_reversed():
++    """
++    Test that leading uncontracted gamma matrices maintain their order
++    after simplification of contracted matrices that follow.
++    
++    Both G(mu)*G(-mu)*G(rho)*G(sigma) and G(rho)*G(sigma)*G(mu)*G(-mu)
++    should simplify to 4*G(rho)*G(sigma).
++    """
++    mu, nu, rho, sigma = tensor_indices("mu, nu, rho, sigma", LorentzIndex)
++    
++    # Contracted indices first, then free indices
++    t = G(mu)*G(-mu)*G(rho)*G(sigma)
++    r = kahane_simplify(t)
++    assert r.equals(4*G(rho)*G(sigma))
++    
++    # Free indices first, then contracted indices (the bug case)
++    t = G(rho)*G(sigma)*G(mu)*G(-mu)
++    r = kahane_simplify(t)
++    assert r.equals(4*G(rho)*G(sigma))
++
++
++def test_kahane_leading_gamma_matrices_three_free():
++    """Test with three leading free gamma matrices."""
++    mu, nu, rho, sigma, tau = tensor_indices("mu, nu, rho, sigma, tau", LorentzIndex)
++    
++    # Three free indices first, then contracted
++    t = G(rho)*G(sigma)*G(tau)*G(mu)*G(-mu)
++    r = kahane_simplify(t)
++    assert r.equals(4*G(rho)*G(sigma)*G(tau))
++
++
++def test_kahane_leading_gamma_matrices_single_free():
++    """Test with a single leading free gamma matrix."""
++    mu, rho = tensor_indices("mu, rho", LorentzIndex)
++    
++    # Single free index first, then contracted
++    t = G(rho)*G(mu)*G(-mu)
++    r = kahane_simplify(t)
++    assert r.equals(4*G(rho))
++
++
++def test_kahane_no_leading_gamma_matrices():
++    """Test case without any leading free gamma matrices (should still work)."""
++    mu, nu, rho, sigma = tensor_indices("mu, nu, rho, sigma", LorentzIndex)
++    
++    # No leading free indices - this should work as before
++    t = G(mu)*G(-mu)
++    r = kahane_simplify(t)
++    assert r.equals(4*eye(4))
++    
++    t = G(mu)*G(nu)*G(-mu)*G(-nu)
++    r = kahane_simplify(t)
++    D = 4  # dimension
++    assert r.equals((2*D - D**2)*eye(4))

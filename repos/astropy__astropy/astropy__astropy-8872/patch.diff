@@ -1,0 +1,85 @@
+diff --git a/astropy/units/quantity.py b/astropy/units/quantity.py
+index ded609cbe9..23a9bbb602 100644
+--- a/astropy/units/quantity.py
++++ b/astropy/units/quantity.py
+@@ -297,6 +297,7 @@ class Quantity(np.ndarray, metaclass=InheritDocstrings):
+                     return value
+ 
+                 if not (np.can_cast(np.float32, value.dtype) or
++                        value.dtype.kind == 'f' or
+                         value.dtype.fields):
+                     dtype = float
+ 
+@@ -378,6 +379,7 @@ class Quantity(np.ndarray, metaclass=InheritDocstrings):
+ 
+         # by default, cast any integer, boolean, etc., to float
+         if dtype is None and (not (np.can_cast(np.float32, value.dtype)
++                                   or value.dtype.kind == 'f'
+                                    or value.dtype.fields)
+                               or value.dtype.kind == 'O'):
+             value = value.astype(float)
+diff --git a/astropy/units/tests/test_quantity.py b/astropy/units/tests/test_quantity.py
+index be18e65c5b..173c45bade 100644
+--- a/astropy/units/tests/test_quantity.py
++++ b/astropy/units/tests/test_quantity.py
+@@ -1630,3 +1630,60 @@ class TestQuantityMimics:
+         q[8:] = mimic
+         assert np.all(q[:8].value == np.arange(8.))
+         assert np.all(q[8:].value == [100., 200.])
++
++
++class TestQuantityFloat16DtypePreservation:
++    """Regression tests for float16 dtype preservation.
++
++    When creating a Quantity from np.float16, the dtype should be preserved
++    and not automatically upgraded to float64. This was reported in issue #6389.
++    """
++
++    def test_float16_scalar_preservation(self):
++        """Test that float16 scalar dtype is preserved."""
++        q = np.float16(1) * u.km
++        assert q.dtype == np.float16
++
++    def test_float16_array_preservation(self):
++        """Test that float16 array dtype is preserved."""
++        a = np.array([1., 2., 3.], dtype=np.float16)
++        q = u.Quantity(a, u.m)
++        assert q.dtype == np.float16
++
++    def test_float16_quantity_input_preservation(self):
++        """Test that float16 dtype is preserved when creating from another Quantity."""
++        q1 = u.Quantity([1., 2.], dtype=np.float16, unit=u.m)
++        q2 = u.Quantity(q1)
++        assert q2.dtype == np.float16
++
++    def test_float16_quantity_unit_conversion(self):
++        """Test that float16 dtype is preserved after unit conversion."""
++        q1 = u.Quantity([1., 2.], dtype=np.float16, unit=u.km)
++        # Unit conversion may involve float calculations, but the original
++        # dtype is tracked through the Quantity input path
++        q2 = u.Quantity(q1, u.m)
++        # Note: conversion involves multiplication, result depends on numpy behavior
++        # The key fix is that Quantity(float16_input) preserves float16
++        assert q2.dtype.kind == 'f'  # Still a float type
++
++    def test_float32_still_preserved(self):
++        """Ensure float32 is still preserved (regression test)."""
++        a = np.array([1., 2.], dtype=np.float32)
++        q = u.Quantity(a, u.yr)
++        assert q.dtype == np.float32
++
++    def test_float64_still_preserved(self):
++        """Ensure float64 is still preserved."""
++        a = np.array([1., 2.], dtype=np.float64)
++        q = u.Quantity(a, u.m)
++        assert q.dtype == np.float64
++
++    def test_float_types_comparison(self):
++        """Test all float types preserve their dtype consistently."""
++        for dtype in (np.float16, np.float32, np.float64):
++            scalar_q = dtype(1) * u.km
++            assert scalar_q.dtype == dtype, f"Failed for {dtype}"
++
++            arr = np.array([1., 2.], dtype=dtype)
++            arr_q = u.Quantity(arr, u.m)
++            assert arr_q.dtype == dtype, f"Failed for array of {dtype}"

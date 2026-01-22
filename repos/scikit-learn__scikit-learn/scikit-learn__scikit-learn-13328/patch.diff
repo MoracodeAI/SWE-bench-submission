@@ -1,0 +1,95 @@
+diff --git a/sklearn/linear_model/huber.py b/sklearn/linear_model/huber.py
+index 65c6864007..6c95666931 100644
+--- a/sklearn/linear_model/huber.py
++++ b/sklearn/linear_model/huber.py
+@@ -251,7 +251,8 @@ class HuberRegressor(LinearModel, RegressorMixin, BaseEstimator):
+         self : object
+         """
+         X, y = check_X_y(
+-            X, y, copy=False, accept_sparse=['csr'], y_numeric=True)
++            X, y, copy=False, accept_sparse=['csr'], y_numeric=True,
++            dtype=np.float64)
+         if sample_weight is not None:
+             sample_weight = np.array(sample_weight)
+             check_consistent_length(y, sample_weight)
+diff --git a/sklearn/linear_model/tests/test_huber_bool_input.py b/sklearn/linear_model/tests/test_huber_bool_input.py
+new file mode 100644
+index 0000000000..02b60617e1
+--- /dev/null
++++ b/sklearn/linear_model/tests/test_huber_bool_input.py
+@@ -0,0 +1,75 @@
++# Test for HuberRegressor with boolean input
++# Regression test for GitHub issue: TypeError when supplying boolean X
++
++import numpy as np
++import pytest
++
++from sklearn.datasets import make_regression
++from sklearn.linear_model import HuberRegressor
++from sklearn.utils.testing import assert_array_almost_equal
++
++
++class TestHuberRegressorBooleanInput:
++    """Test class for HuberRegressor with boolean X input.
++    
++    This is a regression test for the issue where HuberRegressor raised
++    TypeError when fitting with boolean predictors (X with dtype bool).
++    """
++
++    def test_huber_bool_input(self):
++        """Test that HuberRegressor works with boolean input X."""
++        # Generate regression data
++        X, y, coef = make_regression(
++            n_samples=200, n_features=2, noise=4.0, coef=True, random_state=0)
++        
++        # Create boolean version of X
++        X_bool = X > 0
++        X_bool_as_float = np.asarray(X_bool, dtype=float)
++        
++        # Fit with float X should work
++        huber_float = HuberRegressor().fit(X, y)
++        
++        # Fit with boolean X should also work (this was raising TypeError before fix)
++        huber_bool = HuberRegressor().fit(X_bool, y)
++        
++        # Fit with boolean X explicitly converted to float should work
++        huber_bool_float = HuberRegressor().fit(X_bool_as_float, y)
++        
++        # The results with boolean X should match results with 
++        # explicitly converted float X
++        assert_array_almost_equal(huber_bool.coef_, huber_bool_float.coef_)
++        assert_array_almost_equal(huber_bool.intercept_, huber_bool_float.intercept_)
++
++    def test_huber_bool_input_prediction(self):
++        """Test that HuberRegressor predictions work with boolean input."""
++        X, y = make_regression(n_samples=100, n_features=3, random_state=42)
++        X_bool = X > 0
++        
++        huber = HuberRegressor().fit(X_bool, y)
++        
++        # Prediction should work
++        y_pred = huber.predict(X_bool)
++        assert y_pred.shape == y.shape
++        
++        # Score should work
++        score = huber.score(X_bool, y)
++        assert isinstance(score, float)
++
++    def test_huber_bool_input_sparse(self):
++        """Test that HuberRegressor works with sparse boolean input."""
++        from scipy import sparse
++        
++        X, y = make_regression(n_samples=100, n_features=5, random_state=0)
++        X_bool = X > 0
++        X_bool_sparse = sparse.csr_matrix(X_bool)
++        X_bool_float_sparse = sparse.csr_matrix(X_bool.astype(float))
++        
++        # Fit with sparse boolean X
++        huber_sparse_bool = HuberRegressor().fit(X_bool_sparse, y)
++        
++        # Fit with sparse float X  
++        huber_sparse_float = HuberRegressor().fit(X_bool_float_sparse, y)
++        
++        # Results should match
++        assert_array_almost_equal(
++            huber_sparse_bool.coef_, huber_sparse_float.coef_)

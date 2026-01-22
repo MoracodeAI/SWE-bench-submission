@@ -1,0 +1,110 @@
+diff --git a/lib/matplotlib/tests/test_scale.py b/lib/matplotlib/tests/test_scale.py
+index e406b1b9a0..7a4b3a571c 100644
+--- a/lib/matplotlib/tests/test_scale.py
++++ b/lib/matplotlib/tests/test_scale.py
+@@ -200,3 +200,63 @@ def test_function_scale():
+     ax.plot(x, x)
+     ax.set_xscale('function', functions=(forward, inverse))
+     ax.set_xlim(1, 1000)
++
++
++class TestLogScaleInvertedAxis:
++    """
++    Test that inverting a log scale axis using its limits works correctly.
++    Regression test for issue where setting ylim(max, min) on a log scale
++    did not result in an inverted axis.
++    """
++
++    def test_inverted_log_scale_via_limits(self):
++        """Test that log scale axis can be inverted by setting limits in reverse order."""
++        fig, ax = plt.subplots()
++        ax.set_yscale('log')
++        ax.set_ylim(100, 1)  # Set limits in reverse order to invert
++        
++        # Verify that the axis is inverted
++        assert ax.yaxis_inverted()
++        ylim = ax.get_ylim()
++        assert ylim[0] > ylim[1], "y-axis should be inverted (ylim[0] > ylim[1])"
++        plt.close(fig)
++
++    def test_inverted_log_scale_with_data(self):
++        """Test inverted log scale with actual data - reproduces the reported bug."""
++        y = np.linspace(1000e2, 1, 100)
++        x = np.exp(-np.linspace(0, 1, y.size))
++
++        fig, ax = plt.subplots()
++        ax.plot(x, y)
++        ax.set_yscale('log')
++        ax.set_ylim(y.max(), y.min())  # Should invert the axis
++        
++        # Verify that the axis is inverted
++        assert ax.yaxis_inverted()
++        ylim = ax.get_ylim()
++        assert ylim[0] > ylim[1], "y-axis should be inverted"
++        plt.close(fig)
++
++    def test_inverted_log_scale_x_axis(self):
++        """Test that x-axis log scale can also be inverted via limits."""
++        fig, ax = plt.subplots()
++        ax.set_xscale('log')
++        ax.set_xlim(100, 1)  # Set limits in reverse order to invert
++        
++        # Verify that the axis is inverted
++        assert ax.xaxis_inverted()
++        xlim = ax.get_xlim()
++        assert xlim[0] > xlim[1], "x-axis should be inverted"
++        plt.close(fig)
++
++    def test_noninverted_log_scale_still_works(self):
++        """Test that normal (non-inverted) log scale still works correctly."""
++        fig, ax = plt.subplots()
++        ax.set_yscale('log')
++        ax.set_ylim(1, 100)  # Normal order
++        
++        # Verify that the axis is NOT inverted
++        assert not ax.yaxis_inverted()
++        ylim = ax.get_ylim()
++        assert ylim[0] < ylim[1], "y-axis should not be inverted"
++        plt.close(fig)
+diff --git a/lib/matplotlib/ticker.py b/lib/matplotlib/ticker.py
+index 209a3f92ce..50caf9bb2b 100644
+--- a/lib/matplotlib/ticker.py
++++ b/lib/matplotlib/ticker.py
+@@ -2379,7 +2379,8 @@ class LogLocator(Locator):
+         if not np.isfinite(vmin) or not np.isfinite(vmax):
+             return 1, 10  # initial range, no data plotted yet
+ 
+-        if vmin > vmax:
++        swap = vmin > vmax
++        if swap:
+             vmin, vmax = vmax, vmin
+         if vmax <= 0:
+             cbook._warn_external(
+@@ -2395,6 +2396,8 @@ class LogLocator(Locator):
+         if vmin == vmax:
+             vmin = _decade_less(vmin, self._base)
+             vmax = _decade_greater(vmax, self._base)
++        if swap:
++            vmin, vmax = vmax, vmin
+         return vmin, vmax
+ 
+ 
+@@ -2624,7 +2627,8 @@ class LogitLocator(Locator):
+         if not np.isfinite(vmin) or not np.isfinite(vmax):
+             return initial_range  # no data plotted yet
+ 
+-        if vmin > vmax:
++        swap = vmin > vmax
++        if swap:
+             vmin, vmax = vmax, vmin
+ 
+         # what to do if a window beyond ]0, 1[ is chosen
+@@ -2647,6 +2651,8 @@ class LogitLocator(Locator):
+         if vmin == vmax:
+             return 0.1 * vmin, 1 - 0.1 * vmin
+ 
++        if swap:
++            vmin, vmax = vmax, vmin
+         return vmin, vmax
+ 
+ 

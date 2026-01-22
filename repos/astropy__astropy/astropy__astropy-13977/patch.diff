@@ -1,0 +1,124 @@
+diff --git a/astropy/units/quantity.py b/astropy/units/quantity.py
+index b98abfafb0..ade2a3fcec 100644
+--- a/astropy/units/quantity.py
++++ b/astropy/units/quantity.py
+@@ -665,9 +665,15 @@ class Quantity(np.ndarray):
+ 
+         # Same for inputs, but here also convert if necessary.
+         arrays = []
+-        for input_, converter in zip(inputs, converters):
+-            input_ = getattr(input_, "value", input_)
+-            arrays.append(converter(input_) if converter else input_)
++        try:
++            for input_, converter in zip(inputs, converters):
++                input_ = getattr(input_, "value", input_)
++                arrays.append(converter(input_) if converter else input_)
++        except (TypeError, ValueError):
++            # The value could not be converted to the unit required for the
++            # ufunc. Return NotImplemented to allow other classes to handle
++            # the operation (e.g., duck types with __radd__).
++            return NotImplemented
+ 
+         # Call our superclass's __array_ufunc__
+         result = super().__array_ufunc__(function, method, *arrays, **kwargs)
+diff --git a/astropy/units/tests/test_quantity_ufuncs.py b/astropy/units/tests/test_quantity_ufuncs.py
+index 5f8c3ab3eb..763229be01 100644
+--- a/astropy/units/tests/test_quantity_ufuncs.py
++++ b/astropy/units/tests/test_quantity_ufuncs.py
+@@ -1404,3 +1404,96 @@ if HAS_SCIPY:
+                 ),
+             ):
+                 function(1.0 * u.kg, 3.0 * u.m / u.s)
++
++
++import dataclasses
++
++
++class TestQuantityDuckTypeUfuncs:
++    """Test that Quantity.__array_ufunc__ returns NotImplemented for
++    incompatible duck types, allowing the duck type to handle the operation.
++
++    Regression test for https://github.com/astropy/astropy/issues/13942
++    """
++
++    @dataclasses.dataclass
++    class DuckArray(np.lib.mixins.NDArrayOperatorsMixin):
++        """A minimal duck type that wraps a Quantity."""
++
++        ndarray: u.Quantity
++
++        @property
++        def unit(self) -> u.UnitBase:
++            return self.ndarray.unit
++
++        def __array_ufunc__(self, function, method, *inputs, **kwargs):
++            inputs = [
++                inp.ndarray if isinstance(inp, type(self)) else inp for inp in inputs
++            ]
++
++            for inp in inputs:
++                if isinstance(inp, np.ndarray):
++                    result = inp.__array_ufunc__(function, method, *inputs, **kwargs)
++                    if result is not NotImplemented:
++                        return type(self)(result)
++
++            return NotImplemented
++
++    def test_duck_plus_quantity_same_units(self):
++        """DuckArray + Quantity with same units should work."""
++        duck = self.DuckArray(1 * u.mm)
++        result = duck + (1 * u.mm)
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray == 2 * u.mm
++
++    def test_quantity_plus_duck_same_units(self):
++        """Quantity + DuckArray with same units should work."""
++        duck = self.DuckArray(1 * u.mm)
++        result = (1 * u.mm) + duck
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray == 2 * u.mm
++
++    def test_duck_plus_quantity_different_units(self):
++        """DuckArray + Quantity with compatible but different units should work."""
++        duck = self.DuckArray(1 * u.mm)
++        result = duck + (1 * u.m)
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray.unit == u.mm
++        assert_allclose(result.ndarray.value, 1001.0)
++
++    def test_quantity_plus_duck_different_units(self):
++        """Quantity + DuckArray with compatible but different units.
++
++        This is the case that was failing before the fix - Quantity's
++        __array_ufunc__ would raise ValueError instead of returning
++        NotImplemented, preventing DuckArray's __radd__ from being called.
++        """
++        duck = self.DuckArray(1 * u.mm)
++        result = (1 * u.m) + duck
++        assert isinstance(result, self.DuckArray)
++        # The result unit depends on the first argument (m in this case)
++        assert result.ndarray.unit == u.m
++        assert_allclose(result.ndarray.value, 1.001)
++
++    def test_quantity_times_duck(self):
++        """Quantity * DuckArray should work."""
++        duck = self.DuckArray(2 * u.m)
++        result = (3 * u.s) * duck
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray == 6 * u.m * u.s
++
++    def test_duck_subtract_quantity_different_units(self):
++        """DuckArray - Quantity with compatible but different units."""
++        duck = self.DuckArray(1 * u.m)
++        result = duck - (1 * u.mm)
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray.unit == u.m
++        assert_allclose(result.ndarray.value, 0.999)
++
++    def test_quantity_subtract_duck_different_units(self):
++        """Quantity - DuckArray with compatible but different units."""
++        duck = self.DuckArray(1 * u.mm)
++        result = (1 * u.m) - duck
++        assert isinstance(result, self.DuckArray)
++        assert result.ndarray.unit == u.m
++        assert_allclose(result.ndarray.value, 0.999)

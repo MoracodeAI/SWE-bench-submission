@@ -1,0 +1,216 @@
+diff --git a/django/db/backends/mysql/base.py b/django/db/backends/mysql/base.py
+index 2c62182d31..8b28a60485 100644
+--- a/django/db/backends/mysql/base.py
++++ b/django/db/backends/mysql/base.py
+@@ -200,9 +200,9 @@ class DatabaseWrapper(BaseDatabaseWrapper):
+         if settings_dict['USER']:
+             kwargs['user'] = settings_dict['USER']
+         if settings_dict['NAME']:
+-            kwargs['db'] = settings_dict['NAME']
++            kwargs['database'] = settings_dict['NAME']
+         if settings_dict['PASSWORD']:
+-            kwargs['passwd'] = settings_dict['PASSWORD']
++            kwargs['password'] = settings_dict['PASSWORD']
+         if settings_dict['HOST'].startswith('/'):
+             kwargs['unix_socket'] = settings_dict['HOST']
+         elif settings_dict['HOST']:
+diff --git a/django/db/backends/mysql/client.py b/django/db/backends/mysql/client.py
+index 95442a32b0..eb8b8c7cd5 100644
+--- a/django/db/backends/mysql/client.py
++++ b/django/db/backends/mysql/client.py
+@@ -8,11 +8,14 @@ class DatabaseClient(BaseDatabaseClient):
+     def settings_to_cmd_args_env(cls, settings_dict, parameters):
+         args = [cls.executable_name]
+         env = None
+-        db = settings_dict['OPTIONS'].get('db', settings_dict['NAME'])
++        db = settings_dict['OPTIONS'].get(
++            'database',
++            settings_dict['OPTIONS'].get('db', settings_dict['NAME']),
++        )
+         user = settings_dict['OPTIONS'].get('user', settings_dict['USER'])
+         password = settings_dict['OPTIONS'].get(
+             'password',
+-            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD'])
++            settings_dict['OPTIONS'].get('passwd', settings_dict['PASSWORD']),
+         )
+         host = settings_dict['OPTIONS'].get('host', settings_dict['HOST'])
+         port = settings_dict['OPTIONS'].get('port', settings_dict['PORT'])
+diff --git a/tests/backends/mysql/test_base.py b/tests/backends/mysql/test_base.py
+new file mode 100644
+index 0000000000..90dbe21506
+--- /dev/null
++++ b/tests/backends/mysql/test_base.py
+@@ -0,0 +1,75 @@
++import unittest
++
++from django.test import SimpleTestCase
++
++try:
++    from django.db.backends.mysql.base import DatabaseWrapper
++    mysqlclient_available = True
++except Exception:
++    mysqlclient_available = False
++
++
++@unittest.skipUnless(mysqlclient_available, 'mysqlclient not installed')
++class MySQLBackendConnectionParamsTests(SimpleTestCase):
++    """
++    Tests for the MySQL backend get_connection_params() method.
++    """
++
++    def test_connection_params_uses_database_kwarg(self):
++        """
++        get_connection_params() uses 'database' instead of deprecated 'db'.
++        """
++        settings_dict = {
++            'NAME': 'test_db',
++            'USER': 'test_user',
++            'PASSWORD': 'test_pass',
++            'HOST': 'localhost',
++            'PORT': '3306',
++            'OPTIONS': {},
++        }
++        wrapper = DatabaseWrapper(settings_dict)
++        params = wrapper.get_connection_params()
++        # Should use 'database' not 'db'
++        self.assertIn('database', params)
++        self.assertNotIn('db', params)
++        self.assertEqual(params['database'], 'test_db')
++
++    def test_connection_params_uses_password_kwarg(self):
++        """
++        get_connection_params() uses 'password' instead of deprecated 'passwd'.
++        """
++        settings_dict = {
++            'NAME': 'test_db',
++            'USER': 'test_user',
++            'PASSWORD': 'test_pass',
++            'HOST': 'localhost',
++            'PORT': '3306',
++            'OPTIONS': {},
++        }
++        wrapper = DatabaseWrapper(settings_dict)
++        params = wrapper.get_connection_params()
++        # Should use 'password' not 'passwd'
++        self.assertIn('password', params)
++        self.assertNotIn('passwd', params)
++        self.assertEqual(params['password'], 'test_pass')
++
++    def test_connection_params_without_name_and_password(self):
++        """
++        get_connection_params() doesn't include 'database' or 'password' 
++        when NAME or PASSWORD are empty.
++        """
++        settings_dict = {
++            'NAME': '',
++            'USER': 'test_user',
++            'PASSWORD': '',
++            'HOST': 'localhost',
++            'PORT': '3306',
++            'OPTIONS': {},
++        }
++        wrapper = DatabaseWrapper(settings_dict)
++        params = wrapper.get_connection_params()
++        # Should not include 'database' or 'password' when empty
++        self.assertNotIn('database', params)
++        self.assertNotIn('db', params)
++        self.assertNotIn('password', params)
++        self.assertNotIn('passwd', params)
+diff --git a/tests/dbshell/test_mysql.py b/tests/dbshell/test_mysql.py
+index c3ecc6503b..bd4916180b 100644
+--- a/tests/dbshell/test_mysql.py
++++ b/tests/dbshell/test_mysql.py
+@@ -198,3 +198,93 @@ class MySqlDbshellCommandTestCase(SimpleTestCase):
+         with self.assertRaises(subprocess.CalledProcessError) as ctx:
+             subprocess.run(args, check=True, env=env)
+         self.assertNotIn('somepassword', str(ctx.exception))
++
++
++class MySqlDbshellCommandDatabaseOptionTestCase(SimpleTestCase):
++    """Tests for the new 'database' and 'password' OPTIONS."""
++
++    def settings_to_cmd_args_env(self, settings_dict, parameters=None):
++        if parameters is None:
++            parameters = []
++        return DatabaseClient.settings_to_cmd_args_env(settings_dict, parameters)
++
++    def test_options_database(self):
++        """
++        OPTIONS['database'] should override NAME.
++        """
++        expected_args = [
++            'mysql',
++            '--user=someuser',
++            '--host=somehost',
++            '--port=444',
++            'optiondbname',
++        ]
++        expected_env = {'MYSQL_PWD': 'somepassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'someuser',
++                'PASSWORD': 'somepassword',
++                'HOST': 'somehost',
++                'PORT': 444,
++                'OPTIONS': {'database': 'optiondbname'},
++            }),
++            (expected_args, expected_env),
++        )
++
++    def test_options_database_over_db(self):
++        """
++        OPTIONS['database'] should take precedence over OPTIONS['db'].
++        """
++        expected_args = [
++            'mysql',
++            '--user=someuser',
++            '--host=somehost',
++            '--port=444',
++            'databasename',
++        ]
++        expected_env = {'MYSQL_PWD': 'somepassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'someuser',
++                'PASSWORD': 'somepassword',
++                'HOST': 'somehost',
++                'PORT': 444,
++                'OPTIONS': {
++                    'database': 'databasename',
++                    'db': 'dbname',
++                },
++            }),
++            (expected_args, expected_env),
++        )
++
++    def test_options_override_settings_new_names(self):
++        """
++        OPTIONS with new 'database' and 'password' names override settings.
++        """
++        expected_args = [
++            'mysql',
++            '--user=optionuser',
++            '--host=optionhost',
++            '--port=555',
++            'optiondbname',
++        ]
++        expected_env = {'MYSQL_PWD': 'optionpassword'}
++        self.assertEqual(
++            self.settings_to_cmd_args_env({
++                'NAME': 'settingdbname',
++                'USER': 'settinguser',
++                'PASSWORD': 'settingpassword',
++                'HOST': 'settinghost',
++                'PORT': 444,
++                'OPTIONS': {
++                    'database': 'optiondbname',
++                    'user': 'optionuser',
++                    'password': 'optionpassword',
++                    'host': 'optionhost',
++                    'port': 555,
++                },
++            }),
++            (expected_args, expected_env),
++        )

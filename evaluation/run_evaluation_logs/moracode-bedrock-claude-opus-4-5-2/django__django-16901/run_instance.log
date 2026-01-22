@@ -1,0 +1,172 @@
+2026-01-09 06:10:49,235 - INFO - Creating container for django__django-16901...
+2026-01-09 06:10:49,286 - INFO - Container for django__django-16901 created: 429f2f9c43f3e193de5bbc673b21ce7a4803d5b1e5cbf19468bd1eb48dff63f6
+2026-01-09 06:10:49,407 - INFO - Container for django__django-16901 started: 429f2f9c43f3e193de5bbc673b21ce7a4803d5b1e5cbf19468bd1eb48dff63f6
+2026-01-09 06:10:49,407 - INFO - Intermediate patch for django__django-16901 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16901/patch.diff, now applying to container...
+2026-01-09 06:10:49,531 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/sql/where.py...
+Checking patch tests/xor_lookups/tests.py...
+Applied patch django/db/models/sql/where.py cleanly.
+Applied patch tests/xor_lookups/tests.py cleanly.
+
+2026-01-09 06:10:56,243 - INFO - Git diff before:
+diff --git a/django/db/models/sql/where.py b/django/db/models/sql/where.py
+index aaab1730b7..62dcd9eb21 100644
+--- a/django/db/models/sql/where.py
++++ b/django/db/models/sql/where.py
+@@ -5,7 +5,7 @@ import operator
+ from functools import reduce
+ 
+ from django.core.exceptions import EmptyResultSet, FullResultSet
+-from django.db.models.expressions import Case, When
++from django.db.models.expressions import Case, Value, When
+ from django.db.models.lookups import Exact
+ from django.utils import tree
+ from django.utils.functional import cached_property
+@@ -129,13 +129,15 @@ class WhereNode(tree.Node):
+             # Convert if the database doesn't support XOR:
+             #   a XOR b XOR c XOR ...
+             # to:
+-            #   (a OR b OR c OR ...) AND (a + b + c + ...) == 1
++            #   (a OR b OR c OR ...) AND (a + b + c + ...) % 2 == 1
++            # The modulo is required to correctly handle XOR with more than
++            # two arguments (parity, not "exactly one").
+             lhs = self.__class__(self.children, OR)
+             rhs_sum = reduce(
+                 operator.add,
+                 (Case(When(c, then=1), default=0) for c in self.children),
+             )
+-            rhs = Exact(1, rhs_sum)
++            rhs = Exact(1, rhs_sum % Value(2))
+             return self.__class__([lhs, rhs], AND, self.negated).as_sql(
+                 compiler, connection
+             )
+diff --git a/tests/xor_lookups/tests.py b/tests/xor_lookups/tests.py
+index a9cdf9cb31..b32ea4a27c 100644
+--- a/tests/xor_lookups/tests.py
++++ b/tests/xor_lookups/tests.py
+@@ -65,3 +65,83 @@ class XorLookupsTests(TestCase):
+             Number.objects.filter(Q(pk__in=[]) ^ Q(num__gte=5)),
+             self.numbers[5:],
+         )
++
++
++class XorLookupsParityTests(TestCase):
++    """
++    Tests for XOR parity behavior with more than 2 arguments.
++
++    XOR should return True when an odd number of arguments are True,
++    not when exactly one is True.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.num = Number.objects.create(num=37)
++
++    def test_xor_parity_two_args(self):
++        """XOR with 2 identical True conditions should be False (even count)."""
++        q = Q(pk=self.num.pk)
++        # True XOR True = False (0 is even)
++        self.assertEqual(
++            Number.objects.filter(q ^ q).count(),
++            0,
++        )
++
++    def test_xor_parity_three_args(self):
++        """XOR with 3 identical True conditions should be True (odd count)."""
++        q = Q(pk=self.num.pk)
++        # True XOR True XOR True = True (3 is odd)
++        self.assertEqual(
++            Number.objects.filter(q ^ q ^ q).count(),
++            1,
++        )
++
++    def test_xor_parity_four_args(self):
++        """XOR with 4 identical True conditions should be False (even count)."""
++        q = Q(pk=self.num.pk)
++        # True XOR True XOR True XOR True = False (4 is even)
++        self.assertEqual(
++            Number.objects.filter(q ^ q ^ q ^ q).count(),
++            0,
++        )
++
++    def test_xor_parity_five_args(self):
++        """XOR with 5 identical True conditions should be True (odd count)."""
++        q = Q(pk=self.num.pk)
++        # True XOR True XOR True XOR True XOR True = True (5 is odd)
++        self.assertEqual(
++            Number.objects.filter(q ^ q ^ q ^ q ^ q).count(),
++            1,
++        )
++
++    def test_xor_parity_mixed_conditions(self):
++        """XOR with mixed True/False conditions should follow parity rules."""
++        true_q = Q(pk=self.num.pk)  # Always True for self.num
++        false_q = Q(pk=self.num.pk + 1)  # Always False
++
++        # True XOR False = True (1 true, odd)
++        self.assertEqual(
++            Number.objects.filter(true_q ^ false_q).count(),
++            1,
++        )
++        # True XOR True XOR False = False (2 true, even)
++        self.assertEqual(
++            Number.objects.filter(true_q ^ true_q ^ false_q).count(),
++            0,
++        )
++        # True XOR False XOR False = True (1 true, odd)
++        self.assertEqual(
++            Number.objects.filter(true_q ^ false_q ^ false_q).count(),
++            1,
++        )
++        # True XOR True XOR True XOR False = True (3 true, odd)
++        self.assertEqual(
++            Number.objects.filter(true_q ^ true_q ^ true_q ^ false_q).count(),
++            1,
++        )
++        # True XOR True XOR False XOR False = False (2 true, even)
++        self.assertEqual(
++            Number.objects.filter(true_q ^ true_q ^ false_q ^ false_q).count(),
++            0,
++        )
+2026-01-09 06:10:56,243 - INFO - Eval script for django__django-16901 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16901/eval.sh; copying to container...
+2026-01-09 06:11:01,210 - INFO - Test runtime: 4.92 seconds
+2026-01-09 06:11:01,211 - INFO - Test output for django__django-16901 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16901/test_output.txt
+2026-01-09 06:11:01,258 - INFO - Git diff after:
+diff --git a/django/db/models/sql/where.py b/django/db/models/sql/where.py
+index aaab1730b7..62dcd9eb21 100644
+--- a/django/db/models/sql/where.py
++++ b/django/db/models/sql/where.py
+@@ -5,7 +5,7 @@ import operator
+ from functools import reduce
+ 
+ from django.core.exceptions import EmptyResultSet, FullResultSet
+-from django.db.models.expressions import Case, When
++from django.db.models.expressions import Case, Value, When
+ from django.db.models.lookups import Exact
+ from django.utils import tree
+ from django.utils.functional import cached_property
+@@ -129,13 +129,15 @@ class WhereNode(tree.Node):
+             # Convert if the database doesn't support XOR:
+             #   a XOR b XOR c XOR ...
+             # to:
+-            #   (a OR b OR c OR ...) AND (a + b + c + ...) == 1
++            #   (a OR b OR c OR ...) AND (a + b + c + ...) % 2 == 1
++            # The modulo is required to correctly handle XOR with more than
++            # two arguments (parity, not "exactly one").
+             lhs = self.__class__(self.children, OR)
+             rhs_sum = reduce(
+                 operator.add,
+                 (Case(When(c, then=1), default=0) for c in self.children),
+             )
+-            rhs = Exact(1, rhs_sum)
++            rhs = Exact(1, rhs_sum % Value(2))
+             return self.__class__([lhs, rhs], AND, self.negated).as_sql(
+                 compiler, connection
+             )
+2026-01-09 06:11:01,258 - INFO - Git diff changed after running eval script
+2026-01-09 06:11:01,258 - INFO - Grading answer for django__django-16901...
+2026-01-09 06:11:01,259 - INFO - report: {'django__django-16901': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_filter_multiple (xor_lookups.tests.XorLookupsTests.test_filter_multiple)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_empty_in (xor_lookups.tests.XorLookupsTests.test_empty_in)', 'test_exclude (xor_lookups.tests.XorLookupsTests.test_exclude)', 'test_filter (xor_lookups.tests.XorLookupsTests.test_filter)', 'test_filter_negated (xor_lookups.tests.XorLookupsTests.test_filter_negated)', 'test_pk_q (xor_lookups.tests.XorLookupsTests.test_pk_q)', 'test_stages (xor_lookups.tests.XorLookupsTests.test_stages)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16901: resolved: True
+2026-01-09 06:11:01,259 - INFO - Attempting to stop container sweb.eval.django__django-16901.moracode-run-007...
+2026-01-09 06:11:16,415 - INFO - Attempting to remove container sweb.eval.django__django-16901.moracode-run-007...
+2026-01-09 06:11:16,452 - INFO - Container sweb.eval.django__django-16901.moracode-run-007 removed.

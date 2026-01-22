@@ -1,0 +1,241 @@
+diff --git a/sphinx/builders/html/transforms.py b/sphinx/builders/html/transforms.py
+index c91da57e9..987972bb0 100644
+--- a/sphinx/builders/html/transforms.py
++++ b/sphinx/builders/html/transforms.py
+@@ -9,7 +9,7 @@
+ """
+ 
+ import re
+-from typing import Any, Dict
++from typing import Any, Dict, List
+ 
+ from docutils import nodes
+ 
+@@ -43,13 +43,22 @@ class KeyboardTransform(SphinxPostTransform):
+         matcher = NodeMatcher(nodes.literal, classes=["kbd"])
+         for node in self.document.traverse(matcher):  # type: nodes.literal
+             parts = self.pattern.split(node[-1].astext())
+-            if len(parts) == 1:
++            if len(parts) == 1 or self.is_compound_key(parts):
+                 continue
+ 
+             node.pop()
+             while parts:
+                 key = parts.pop(0)
+-                node += nodes.literal('', key, classes=["kbd"])
++                if key:
++                    node += nodes.literal('', key, classes=["kbd"])
++                else:
++                    # When a key position is empty, the separator character
++                    # is actually a keystroke itself (e.g., "-" in :kbd:`-`
++                    # or "+" in :kbd:`Shift-+`)
++                    if parts:
++                        key = parts.pop(0)
++                        node += nodes.literal('', key, classes=["kbd"])
++                    continue
+ 
+                 try:
+                     # key separator (ex. -, +, ^)
+@@ -58,6 +67,20 @@ class KeyboardTransform(SphinxPostTransform):
+                 except IndexError:
+                     pass
+ 
++    def is_compound_key(self, parts: List[str]) -> bool:
++        """Check if the parts represent a compound keystroke.
++
++        Returns True if the parts only contain a single keystroke (possibly
++        a separator character like '-', '+', or '^'), meaning no transformation
++        is needed.
++        """
++        # If there's only one non-empty part and it's a separator char,
++        # then it's a standalone key like :kbd:`-`
++        if len(parts) == 3 and parts[0] == '' and parts[2] == '':
++            # Pattern like ['', '-', ''] means just the separator itself
++            return True
++        return False
++
+ 
+ def setup(app: Sphinx) -> Dict[str, Any]:
+     app.add_post_transform(KeyboardTransform)
+diff --git a/tests/test_markup_kbd.py b/tests/test_markup_kbd.py
+new file mode 100644
+index 000000000..de0211f78
+--- /dev/null
++++ b/tests/test_markup_kbd.py
+@@ -0,0 +1,176 @@
++"""
++    test_markup_kbd
++    ~~~~~~~~~~~~~~~~
++
++    Test keyboard role handling with separator characters.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++from docutils import frontend, nodes, utils
++from docutils.parsers.rst import Parser as RstParser
++
++from sphinx.builders.html.transforms import KeyboardTransform
++from sphinx.testing.util import assert_node
++from sphinx.util import texescape
++from sphinx.util.docutils import sphinx_domains
++from sphinx.writers.html import HTMLTranslator, HTMLWriter
++
++
++@pytest.fixture
++def settings(app):
++    texescape.init()
++    optparser = frontend.OptionParser(
++        components=(RstParser, HTMLWriter))
++    settings = optparser.get_default_values()
++    settings.smart_quotes = True
++    settings.env = app.builder.env
++    settings.env.temp_data['docname'] = 'dummy'
++    domain_context = sphinx_domains(settings.env)
++    domain_context.enable()
++    yield settings
++    domain_context.disable()
++
++
++@pytest.fixture
++def new_document(settings):
++    def create():
++        document = utils.new_document('test data', settings)
++        document['file'] = 'dummy'
++        return document
++
++    return create
++
++
++@pytest.fixture
++def parse(new_document):
++    def parse_(rst):
++        document = new_document()
++        parser = RstParser()
++        parser.parse(rst, document)
++        return document
++    return parse_
++
++
++class ForgivingHTMLTranslator(HTMLTranslator):
++    def visit_pending_xref(self, node):
++        pass
++
++    def depart_pending_xref(self, node):
++        pass
++
++
++class TestKbdRole:
++    """Test the :kbd: role with separator characters as keystrokes."""
++
++    def test_kbd_standalone_hyphen(self, app, parse):
++        """Test :kbd:`-` produces a single kbd element."""
++        document = parse(':kbd:`-`')
++        KeyboardTransform(document).apply()
++
++        # Find the kbd node
++        kbd_nodes = document.traverse(nodes.literal)
++        assert len(kbd_nodes) == 1
++        assert kbd_nodes[0].astext() == '-'
++        assert 'kbd' in kbd_nodes[0]['classes']
++
++    def test_kbd_standalone_plus(self, app, parse):
++        """Test :kbd:`+` produces a single kbd element."""
++        document = parse(':kbd:`+`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        assert len(kbd_nodes) == 1
++        assert kbd_nodes[0].astext() == '+'
++        assert 'kbd' in kbd_nodes[0]['classes']
++
++    def test_kbd_standalone_caret(self, app, parse):
++        """Test :kbd:`^` produces a single kbd element."""
++        document = parse(':kbd:`^`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        assert len(kbd_nodes) == 1
++        assert kbd_nodes[0].astext() == '^'
++        assert 'kbd' in kbd_nodes[0]['classes']
++
++    def test_kbd_compound_with_plus(self, app, parse):
++        """Test :kbd:`Shift-+` produces compound keystroke with + as key."""
++        document = parse(':kbd:`Shift-+`')
++        KeyboardTransform(document).apply()
++
++        # Find all kbd nodes (parent + children)
++        kbd_nodes = document.traverse(nodes.literal)
++        
++        # Should have 3 kbd nodes: outer container + 2 inner (Shift and +)
++        assert len(kbd_nodes) == 3
++        
++        # The parent (first) should contain nested kbd elements
++        parent = kbd_nodes[0]
++        assert 'kbd' in parent['classes']
++        
++        # Check child kbd elements
++        child_kbds = [n for n in parent.children if isinstance(n, nodes.literal)]
++        assert len(child_kbds) == 2
++        assert child_kbds[0].astext() == 'Shift'
++        assert child_kbds[1].astext() == '+'
++
++    def test_kbd_compound_with_hyphen_key(self, app, parse):
++        """Test :kbd:`Ctrl--` produces compound keystroke with - as key."""
++        document = parse(':kbd:`Ctrl--`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        
++        # Should have 3 kbd nodes: outer container + 2 inner (Ctrl and -)
++        assert len(kbd_nodes) == 3
++        
++        parent = kbd_nodes[0]
++        child_kbds = [n for n in parent.children if isinstance(n, nodes.literal)]
++        assert len(child_kbds) == 2
++        assert child_kbds[0].astext() == 'Ctrl'
++        assert child_kbds[1].astext() == '-'
++
++    def test_kbd_compound_multiple_separators(self, app, parse):
++        """Test :kbd:`Ctrl-Alt-+` produces correct compound keystroke."""
++        document = parse(':kbd:`Ctrl-Alt-+`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        
++        # Should have 4 kbd nodes: outer + 3 inner (Ctrl, Alt, +)
++        assert len(kbd_nodes) == 4
++        
++        parent = kbd_nodes[0]
++        child_kbds = [n for n in parent.children if isinstance(n, nodes.literal)]
++        assert len(child_kbds) == 3
++        assert child_kbds[0].astext() == 'Ctrl'
++        assert child_kbds[1].astext() == 'Alt'
++        assert child_kbds[2].astext() == '+'
++
++    def test_kbd_normal_compound(self, app, parse):
++        """Test normal :kbd:`Ctrl-X` still works correctly."""
++        document = parse(':kbd:`Ctrl-X`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        
++        # Should have 3 kbd nodes: outer + 2 inner (Ctrl, X)
++        assert len(kbd_nodes) == 3
++        
++        parent = kbd_nodes[0]
++        child_kbds = [n for n in parent.children if isinstance(n, nodes.literal)]
++        assert len(child_kbds) == 2
++        assert child_kbds[0].astext() == 'Ctrl'
++        assert child_kbds[1].astext() == 'X'
++
++    def test_kbd_single_non_separator_key(self, app, parse):
++        """Test :kbd:`space` stays as single kbd element."""
++        document = parse(':kbd:`space`')
++        KeyboardTransform(document).apply()
++
++        kbd_nodes = document.traverse(nodes.literal)
++        assert len(kbd_nodes) == 1
++        assert kbd_nodes[0].astext() == 'space'

@@ -1,0 +1,8 @@
+{"ts": "2026-01-08T16:56:00.346960+00:00", "approval_id": "44bd05ce-7a5d-45eb-b8b1-f06b733c6ecd", "type": 1, "title": "Modify where.py", "description": "+5 -3 lines"}
+{"ts": "2026-01-08T16:57:05.738268+00:00", "approval_id": "f411e9a5-0ab7-4935-91b2-21d1478cef6d", "type": 0, "title": "Overwrite where.py", "description": "Overwrite: 1 lines"}
+{"ts": "2026-01-08T16:57:38.177422+00:00", "approval_id": "7a508b6b-d8ef-4307-a7cc-a29ea5407668", "type": 1, "title": "Modify tests.py", "description": "+80 -0 lines"}
+{"ts": "2026-01-08T16:58:09.403458+00:00", "approval_id": "e3058bd9-932b-4da3-a53b-97fc200183db", "type": 0, "title": "Overwrite tests.py", "description": "Overwrite: 0 lines"}
+{"ts": "2026-01-08T16:58:20.111575+00:00", "approval_id": "0353aa91-10a6-432c-9d9e-542000aeff0e", "type": 2, "title": "Execute: python -m pytest tests/xor_lookups/tests.py -v", "description": "Risk level: low"}
+{"ts": "2026-01-08T16:58:24.702917+00:00", "approval_id": "cb9a43b3-0f55-4db8-9366-9ba452c20506", "type": 2, "title": "Execute: cd tests && python runtests.py xor_lookups -v 2", "description": "Risk level: low"}
+{"ts": "2026-01-08T16:58:30.184207+00:00", "approval_id": "fcd74563-4732-49e5-a2fd-1fa63f69a1d7", "type": 2, "title": "Execute: cd tests && python runtests.py queries.test_q -v 2", "description": "Risk level: low"}
+{"ts": "2026-01-08T16:58:38.104327+00:00", "approval_id": "f25ffbf9-aad3-459c-bddc-0775244d4f5b", "type": 2, "title": "Execute: cd tests && python runtests.py aggregation_regress...", "description": "Risk level: low"}

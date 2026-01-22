@@ -1,0 +1,160 @@
+2026-01-09 05:49:03,768 - INFO - Creating container for astropy__astropy-7166...
+2026-01-09 05:49:03,822 - INFO - Container for astropy__astropy-7166 created: 249fd38c030e8e33b71f71c8e56110120790a8ce2cbce7c0109bf7cf8bd6253c
+2026-01-09 05:49:03,940 - INFO - Container for astropy__astropy-7166 started: 249fd38c030e8e33b71f71c8e56110120790a8ce2cbce7c0109bf7cf8bd6253c
+2026-01-09 05:49:03,940 - INFO - Intermediate patch for astropy__astropy-7166 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7166/patch.diff, now applying to container...
+2026-01-09 05:49:04,047 - INFO - >>>>> Applied Patch:
+Checking patch astropy/utils/misc.py...
+Checking patch astropy/utils/tests/test_misc.py...
+Applied patch astropy/utils/misc.py cleanly.
+Applied patch astropy/utils/tests/test_misc.py cleanly.
+
+2026-01-09 05:49:05,806 - INFO - Git diff before:
+diff --git a/astropy/utils/misc.py b/astropy/utils/misc.py
+index de3fb01d1..5ab100839 100644
+--- a/astropy/utils/misc.py
++++ b/astropy/utils/misc.py
+@@ -536,6 +536,14 @@ class InheritDocstrings(type):
+                     if super_method is not None:
+                         val.__doc__ = super_method.__doc__
+                         break
++            elif (isinstance(val, property) and
++                  is_public_member(key) and
++                  val.__doc__ is None):
++                for base in cls.__mro__[1:]:
++                    super_property = base.__dict__.get(key)
++                    if isinstance(super_property, property) and super_property.__doc__ is not None:
++                        val.__doc__ = super_property.__doc__
++                        break
+ 
+         super().__init__(name, bases, dct)
+ 
+diff --git a/astropy/utils/tests/test_misc.py b/astropy/utils/tests/test_misc.py
+index 4f632e8d1..5957eb6ce 100644
+--- a/astropy/utils/tests/test_misc.py
++++ b/astropy/utils/tests/test_misc.py
+@@ -132,3 +132,96 @@ def test_dtype_bytes_or_chars():
+     assert misc.dtype_bytes_or_chars(np.dtype(np.int32)) == 4
+     assert misc.dtype_bytes_or_chars(np.array(b'12345').dtype) == 5
+     assert misc.dtype_bytes_or_chars(np.array(u'12345').dtype) == 5
++
++
++class TestInheritDocstringsWithProperties:
++    """
++    Test class to validate that InheritDocstrings metaclass works with properties.
++
++    This is a regression test for the issue where inspect.isfunction returns
++    False for properties, causing property docstrings not to be inherited.
++    """
++
++    def test_property_docstring_inheritance(self):
++        """Test that property docstrings are inherited from base class."""
++        class Base(metaclass=misc.InheritDocstrings):
++            @property
++            def my_property(self):
++                "Base property docstring"
++                return 42
++
++        class Subclass(Base):
++            @property
++            def my_property(self):
++                return 100
++
++        # Check that the subclass property has inherited the docstring
++        if Base.my_property.__doc__ is not None:
++            assert Subclass.my_property.__doc__ == "Base property docstring"
++
++    def test_property_with_explicit_docstring_not_overwritten(self):
++        """Test that explicit property docstrings are not overwritten."""
++        class Base(metaclass=misc.InheritDocstrings):
++            @property
++            def my_property(self):
++                "Base property docstring"
++                return 42
++
++        class Subclass(Base):
++            @property
++            def my_property(self):
++                "Subclass property docstring"
++                return 100
++
++        # Check that the explicit subclass docstring is preserved
++        if Subclass.my_property.__doc__ is not None:
++            assert Subclass.my_property.__doc__ == "Subclass property docstring"
++
++    def test_property_docstring_inheritance_multi_level(self):
++        """Test property docstring inheritance across multiple inheritance levels."""
++        class GrandParent(metaclass=misc.InheritDocstrings):
++            @property
++            def my_property(self):
++                "GrandParent property docstring"
++                return 1
++
++        class Parent(GrandParent):
++            @property
++            def my_property(self):
++                return 2
++
++        class Child(Parent):
++            @property
++            def my_property(self):
++                return 3
++
++        # Both Parent and Child should inherit the docstring from GrandParent
++        if GrandParent.my_property.__doc__ is not None:
++            assert Parent.my_property.__doc__ == "GrandParent property docstring"
++            assert Child.my_property.__doc__ == "GrandParent property docstring"
++
++    def test_mixed_methods_and_properties(self):
++        """Test that both methods and properties get docstring inheritance."""
++        class Base(metaclass=misc.InheritDocstrings):
++            def my_method(self):
++                "Base method docstring"
++                pass
++
++            @property
++            def my_property(self):
++                "Base property docstring"
++                return 42
++
++        class Subclass(Base):
++            def my_method(self):
++                pass
++
++            @property
++            def my_property(self):
++                return 100
++
++        # Both should inherit docstrings
++        if Base.my_method.__doc__ is not None:
++            assert Subclass.my_method.__doc__ == "Base method docstring"
++        if Base.my_property.__doc__ is not None:
++            assert Subclass.my_property.__doc__ == "Base property docstring"
+2026-01-09 05:49:05,806 - INFO - Eval script for astropy__astropy-7166 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7166/eval.sh; copying to container...
+2026-01-09 05:49:11,073 - INFO - Test runtime: 5.22 seconds
+2026-01-09 05:49:11,073 - INFO - Test output for astropy__astropy-7166 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7166/test_output.txt
+2026-01-09 05:49:11,124 - INFO - Git diff after:
+diff --git a/astropy/utils/misc.py b/astropy/utils/misc.py
+index de3fb01d1..5ab100839 100644
+--- a/astropy/utils/misc.py
++++ b/astropy/utils/misc.py
+@@ -536,6 +536,14 @@ class InheritDocstrings(type):
+                     if super_method is not None:
+                         val.__doc__ = super_method.__doc__
+                         break
++            elif (isinstance(val, property) and
++                  is_public_member(key) and
++                  val.__doc__ is None):
++                for base in cls.__mro__[1:]:
++                    super_property = base.__dict__.get(key)
++                    if isinstance(super_property, property) and super_property.__doc__ is not None:
++                        val.__doc__ = super_property.__doc__
++                        break
+ 
+         super().__init__(name, bases, dct)
+2026-01-09 05:49:11,124 - INFO - Git diff changed after running eval script
+2026-01-09 05:49:11,124 - INFO - Grading answer for astropy__astropy-7166...
+2026-01-09 05:49:11,125 - INFO - report: {'astropy__astropy-7166': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['astropy/utils/tests/test_misc.py::test_inherit_docstrings'], 'failure': []}, 'PASS_TO_PASS': {'success': ['astropy/utils/tests/test_misc.py::test_isiterable', 'astropy/utils/tests/test_misc.py::test_signal_number_to_name_no_failure', 'astropy/utils/tests/test_misc.py::test_skip_hidden', 'astropy/utils/tests/test_misc.py::test_JsonCustomEncoder', 'astropy/utils/tests/test_misc.py::test_check_broadcast', 'astropy/utils/tests/test_misc.py::test_dtype_bytes_or_chars'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for astropy__astropy-7166: resolved: True
+2026-01-09 05:49:11,125 - INFO - Attempting to stop container sweb.eval.astropy__astropy-7166.moracode-run-007...
+2026-01-09 05:49:26,327 - INFO - Attempting to remove container sweb.eval.astropy__astropy-7166.moracode-run-007...
+2026-01-09 05:49:26,346 - INFO - Container sweb.eval.astropy__astropy-7166.moracode-run-007 removed.

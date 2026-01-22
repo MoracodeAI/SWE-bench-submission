@@ -1,0 +1,70 @@
+diff --git a/django/db/models/enums.py b/django/db/models/enums.py
+index bbe362a6ab..085904b679 100644
+--- a/django/db/models/enums.py
++++ b/django/db/models/enums.py
+@@ -60,7 +60,14 @@ class ChoicesMeta(enum.EnumMeta):
+ 
+ class Choices(enum.Enum, metaclass=ChoicesMeta):
+     """Class for creating enumerated choices."""
+-    pass
++
++    def __str__(self):
++        """
++        Use value when cast to str, so that Choices set as model instance
++        attributes are rendered as their value. This is done to maintain
++        compatibility in behavior with models.Model.__str__.
++        """
++        return str(self.value)
+ 
+ 
+ class IntegerChoices(int, Choices):
+diff --git a/tests/model_enums/tests.py b/tests/model_enums/tests.py
+index 6b4bd6e7fd..4ac0c5ddb0 100644
+--- a/tests/model_enums/tests.py
++++ b/tests/model_enums/tests.py
+@@ -223,6 +223,45 @@ class IPv6Network(ipaddress.IPv6Network, models.Choices):
+     LINK_LOCAL_UNICAST = 'fe80::/10', 'Link-Local Unicast'
+ 
+ 
++class ChoicesStrTests(SimpleTestCase):
++    """Tests for __str__ behavior on Choices enums."""
++
++    def test_textchoices_str(self):
++        """
++        str() on a TextChoices member returns the value, not the enum name.
++        This ensures consistency between freshly created model instances
++        and instances retrieved from the database.
++        """
++        self.assertEqual(str(YearInSchool.FRESHMAN), 'FR')
++        self.assertEqual(str(YearInSchool.SOPHOMORE), 'SO')
++        self.assertEqual(str(YearInSchool.JUNIOR), 'JR')
++        self.assertEqual(str(YearInSchool.SENIOR), 'SR')
++        self.assertEqual(str(YearInSchool.GRADUATE), 'GR')
++
++    def test_integerchoices_str(self):
++        """
++        str() on an IntegerChoices member returns the string value.
++        """
++        self.assertEqual(str(Suit.DIAMOND), '1')
++        self.assertEqual(str(Suit.SPADE), '2')
++        self.assertEqual(str(Suit.HEART), '3')
++        self.assertEqual(str(Suit.CLUB), '4')
++
++    def test_textchoices_str_is_value(self):
++        """
++        TextChoices str() should be equal to the value, not the enum name.
++        """
++        self.assertEqual(str(YearInSchool.FRESHMAN), YearInSchool.FRESHMAN.value)
++        self.assertNotEqual(str(YearInSchool.FRESHMAN), 'YearInSchool.FRESHMAN')
++
++    def test_integerchoices_str_is_value(self):
++        """
++        IntegerChoices str() should be equal to str(value), not the enum name.
++        """
++        self.assertEqual(str(Suit.DIAMOND), str(Suit.DIAMOND.value))
++        self.assertNotEqual(str(Suit.DIAMOND), 'Suit.DIAMOND')
++
++
+ class CustomChoicesTests(SimpleTestCase):
+     def test_labels_valid(self):
+         enums = (

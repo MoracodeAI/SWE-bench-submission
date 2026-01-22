@@ -1,0 +1,125 @@
+diff --git a/astropy/io/ascii/html.py b/astropy/io/ascii/html.py
+index 266cf229cc..c5a1105145 100644
+--- a/astropy/io/ascii/html.py
++++ b/astropy/io/ascii/html.py
+@@ -349,11 +349,13 @@ class HTML(core.BaseReader):
+         cols = list(table.columns.values())
+ 
+         self.data.header.cols = cols
++        self.data.cols = cols
+ 
+         if isinstance(self.data.fill_values, tuple):
+             self.data.fill_values = [self.data.fill_values]
+ 
+         self.data._set_fill_values(cols)
++        self.data._set_col_formats()
+ 
+         lines = []
+ 
+diff --git a/astropy/io/ascii/tests/test_html_formats.py b/astropy/io/ascii/tests/test_html_formats.py
+new file mode 100644
+index 0000000000..5b5f0903d4
+--- /dev/null
++++ b/astropy/io/ascii/tests/test_html_formats.py
+@@ -0,0 +1,101 @@
++# Licensed under a 3-clause BSD style license - see LICENSE.rst
++
++"""
++Test for GitHub issue: ASCII table output to HTML does not support supplied "formats"
++
++This module tests that the HTML writer correctly applies format specifications
++passed via the formats argument.
++"""
++
++from io import StringIO
++
++from astropy.table import Table
++from astropy.io import ascii
++
++import pytest
++
++
++class TestHTMLFormats:
++    """Test class for HTML writer formats support."""
++
++    def test_write_html_with_formats(self):
++        """
++        Test that HTML writer respects the formats argument.
++        
++        This is a regression test for the issue where the formats argument
++        was ignored when writing HTML tables.
++        """
++        # Generate table with float values that need formatting
++        t = Table([(1.23875234858e-24, 3.2348748432e-15), (2, 4)], names=('a', 'b'))
++        
++        # Write HTML table with "a" column formatted to show 2 decimal places
++        out = StringIO()
++        t.write(out, format="html", formats={"a": lambda x: f"{x:.2e}"})
++        html_output = out.getvalue()
++        
++        # Check that the formatted values appear in the output
++        assert '1.24e-24' in html_output
++        assert '3.23e-15' in html_output
++        
++        # Check that unformatted values do NOT appear
++        assert '1.23875234858e-24' not in html_output
++        assert '3.2348748432e-15' not in html_output
++
++    def test_write_html_with_formats_string_format(self):
++        """
++        Test that HTML writer respects string format specifiers.
++        """
++        t = Table([(1.23456789, 9.87654321), (2, 4)], names=('a', 'b'))
++        
++        out = StringIO()
++        t.write(out, format="html", formats={"a": "%.2f"})
++        html_output = out.getvalue()
++        
++        # Check that the formatted values appear in the output
++        assert '<td>1.23</td>' in html_output
++        assert '<td>9.88</td>' in html_output
++
++    def test_write_html_with_formats_multiple_columns(self):
++        """
++        Test that HTML writer respects formats for multiple columns.
++        """
++        t = Table([(1.23456789, 9.87654321), (2.222222, 4.444444)], names=('a', 'b'))
++        
++        out = StringIO()
++        t.write(out, format="html", formats={"a": "%.2f", "b": "%.3f"})
++        html_output = out.getvalue()
++        
++        # Check that the formatted values appear in the output
++        assert '<td>1.23</td>' in html_output
++        assert '<td>2.222</td>' in html_output
++        assert '<td>9.88</td>' in html_output
++        assert '<td>4.444</td>' in html_output
++
++    def test_write_html_with_formats_via_ascii_write(self):
++        """
++        Test that the formats work when using ascii.write directly.
++        """
++        t = Table([(1.23875234858e-24, 3.2348748432e-15), (2, 4)], names=('a', 'b'))
++        
++        out = StringIO()
++        ascii.write(t, out, format="html", formats={"a": lambda x: f"{x:.2e}"})
++        html_output = out.getvalue()
++        
++        # Check that the formatted values appear in the output
++        assert '1.24e-24' in html_output
++        assert '3.23e-15' in html_output
++
++    def test_write_html_formats_with_fill_values(self):
++        """
++        Test that formats work correctly together with fill_values.
++        """
++        t = Table([(1.5, 2.5), (1, 2)], names=('a', 'b'))
++        
++        out = StringIO()
++        t.write(out, format="html", formats={"a": "%.1f"}, 
++                fill_values=[('1.5', 'REPLACED')])
++        html_output = out.getvalue()
++        
++        # The fill_values replacement happens after formatting
++        assert 'REPLACED' in html_output
++        assert '<td>2.5</td>' in html_output

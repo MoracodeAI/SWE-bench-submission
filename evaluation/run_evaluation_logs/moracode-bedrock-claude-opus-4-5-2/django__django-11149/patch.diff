@@ -1,0 +1,142 @@
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 880a2cc17b..9f24a8b6bd 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -2111,31 +2111,45 @@ class InlineModelAdmin(BaseModelAdmin):
+             queryset = queryset.none()
+         return queryset
+ 
++    def _get_related_model_opts_for_auto_created(self):
++        """
++        Return the options (meta) of the related model for auto-created
++        intermediate models.
++        """
++        opts = self.opts
++        for field in opts.fields:
++            if field.remote_field and field.remote_field.model != self.parent_model:
++                return field.remote_field.model._meta
++        return opts
++
+     def has_add_permission(self, request, obj):
+         if self.opts.auto_created:
+             # We're checking the rights to an auto-created intermediate model,
+             # which doesn't have its own individual permissions. The user needs
+-            # to have the view permission for the related model in order to
+-            # be able to do anything with the intermediate model.
+-            return self.has_view_permission(request, obj)
++            # to have the change permission for the related model in order to
++            # be able to add/change/delete intermediate model instances.
++            opts = self._get_related_model_opts_for_auto_created()
++            return request.user.has_perm('%s.%s' % (opts.app_label, get_permission_codename('change', opts)))
+         return super().has_add_permission(request)
+ 
+     def has_change_permission(self, request, obj=None):
+         if self.opts.auto_created:
+             # We're checking the rights to an auto-created intermediate model,
+             # which doesn't have its own individual permissions. The user needs
+-            # to have the view permission for the related model in order to
+-            # be able to do anything with the intermediate model.
+-            return self.has_view_permission(request, obj)
++            # to have the change permission for the related model in order to
++            # be able to add/change/delete intermediate model instances.
++            opts = self._get_related_model_opts_for_auto_created()
++            return request.user.has_perm('%s.%s' % (opts.app_label, get_permission_codename('change', opts)))
+         return super().has_change_permission(request)
+ 
+     def has_delete_permission(self, request, obj=None):
+         if self.opts.auto_created:
+             # We're checking the rights to an auto-created intermediate model,
+             # which doesn't have its own individual permissions. The user needs
+-            # to have the view permission for the related model in order to
+-            # be able to do anything with the intermediate model.
+-            return self.has_view_permission(request, obj)
++            # to have the change permission for the related model in order to
++            # be able to add/change/delete intermediate model instances.
++            opts = self._get_related_model_opts_for_auto_created()
++            return request.user.has_perm('%s.%s' % (opts.app_label, get_permission_codename('change', opts)))
+         return super().has_delete_permission(request, obj)
+ 
+     def has_view_permission(self, request, obj=None):
+diff --git a/tests/admin_inlines/tests.py b/tests/admin_inlines/tests.py
+index 5272d44f35..0c0675fdaa 100644
+--- a/tests/admin_inlines/tests.py
++++ b/tests/admin_inlines/tests.py
+@@ -977,3 +977,78 @@ class SeleniumTests(AdminSeleniumTestCase):
+             self.wait_until_visible(field_name)
+             hide_links[hide_index].click()
+             self.wait_until_invisible(field_name)
++
++
++@override_settings(ROOT_URLCONF='admin_inlines.urls')
++class TestAutoCreatedM2MInlineViewOnlyPermissions(TestCase):
++    """
++    Test that auto-created ManyToMany inlines are not editable when the user
++    only has view permission on the related model. Regression test for the bug
++    where users with view-only permission could add/change/delete items in
++    ManyToMany inlines. Refs #8060.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.user = User.objects.create_user(
++            username='viewonly',
++            password='secret',
++            is_staff=True,
++            is_active=True,
++        )
++        cls.author_ct = ContentType.objects.get_for_model(Author)
++        cls.book_ct = ContentType.objects.get_for_model(Book)
++
++        # User has permissions to add/change Authors (parent model)
++        permission = Permission.objects.get(codename='add_author', content_type=cls.author_ct)
++        cls.user.user_permissions.add(permission)
++        permission = Permission.objects.get(codename='change_author', content_type=cls.author_ct)
++        cls.user.user_permissions.add(permission)
++
++        # Create test data
++        cls.author = Author.objects.create(pk=100, name='Test Author')
++        cls.book = cls.author.books.create(name='Test Book')
++
++    def setUp(self):
++        self.client.force_login(self.user)
++        self.author_change_url = reverse('admin:admin_inlines_author_change', args=(self.author.id,))
++
++    def test_inline_m2m_view_only_perm_no_edit(self):
++        """
++        With only view permission on Books, the ManyToMany inline should be
++        read-only (no add/change/delete).
++        """
++        # Add only view permission on books
++        permission = Permission.objects.get(codename='view_book', content_type=self.book_ct)
++        self.user.user_permissions.add(permission)
++        # Re-login to refresh the user's permission cache
++        self.client.force_login(self.user)
++
++        response = self.client.get(self.author_change_url)
++        # The inline should be visible (view permission allows viewing)
++        self.assertContains(response, '<h2>Author-book relationships</h2>')
++        # MAX_NUM_FORMS should be 0 (no adding allowed)
++        self.assertContains(
++            response,
++            '<input type="hidden" id="id_Author_books-MAX_NUM_FORMS" value="0" name="Author_books-MAX_NUM_FORMS">',
++            html=True
++        )
++        # No delete checkbox since user has no delete permission
++        self.assertNotContains(response, 'id="id_Author_books-0-DELETE"')
++
++    def test_inline_m2m_change_perm_can_edit(self):
++        """
++        With change permission on Books, the ManyToMany inline should be
++        editable (can add/change/delete).
++        """
++        # Add change permission on books
++        permission = Permission.objects.get(codename='change_book', content_type=self.book_ct)
++        self.user.user_permissions.add(permission)
++        # Re-login to refresh the user's permission cache
++        self.client.force_login(self.user)
++
++        response = self.client.get(self.author_change_url)
++        # The inline should be visible and editable
++        self.assertContains(response, '<h2>Author-book relationships</h2>')
++        self.assertContains(response, 'Add another Author-book relationship')
++        self.assertContains(response, 'id="id_Author_books-0-DELETE"')

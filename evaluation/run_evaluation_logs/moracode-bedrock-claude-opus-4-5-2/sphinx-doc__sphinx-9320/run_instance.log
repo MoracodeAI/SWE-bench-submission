@@ -1,0 +1,124 @@
+2026-01-09 06:29:40,855 - INFO - Creating container for sphinx-doc__sphinx-9320...
+2026-01-09 06:29:40,904 - INFO - Container for sphinx-doc__sphinx-9320 created: 64265af1f418d8ff0eccd6573f61f10a043a2987d19bd27c7c013e1cc5a8ca3e
+2026-01-09 06:29:41,020 - INFO - Container for sphinx-doc__sphinx-9320 started: 64265af1f418d8ff0eccd6573f61f10a043a2987d19bd27c7c013e1cc5a8ca3e
+2026-01-09 06:29:41,020 - INFO - Intermediate patch for sphinx-doc__sphinx-9320 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9320/patch.diff, now applying to container...
+2026-01-09 06:29:41,128 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/cmd/quickstart.py...
+Checking patch tests/test_quickstart.py...
+Applied patch sphinx/cmd/quickstart.py cleanly.
+Applied patch tests/test_quickstart.py cleanly.
+
+2026-01-09 06:29:42,341 - INFO - Git diff before:
+diff --git a/sphinx/cmd/quickstart.py b/sphinx/cmd/quickstart.py
+index a40a21073..7a863a92a 100644
+--- a/sphinx/cmd/quickstart.py
++++ b/sphinx/cmd/quickstart.py
+@@ -95,6 +95,14 @@ def is_path(x: str) -> str:
+     return x
+ 
+ 
++def allow_empty_path(x: str) -> str:
++    if x:
++        x = path.expanduser(x)
++        if not path.isdir(x):
++            raise ValidationError(__("Please enter a valid path name."))
++    return x
++
++
+ def allow_empty(x: str) -> str:
+     return x
+ 
+@@ -223,7 +231,7 @@ def ask_user(d: Dict) -> None:
+         print(__('sphinx-quickstart will not overwrite existing Sphinx projects.'))
+         print()
+         d['path'] = do_prompt(__('Please enter a new root path (or just Enter to exit)'),
+-                              '', is_path)
++                              '', allow_empty_path)
+         if not d['path']:
+             sys.exit(1)
+ 
+diff --git a/tests/test_quickstart.py b/tests/test_quickstart.py
+index 94144ef22..f03f28bb6 100644
+--- a/tests/test_quickstart.py
++++ b/tests/test_quickstart.py
+@@ -250,3 +250,42 @@ def test_extensions(tempdir):
+     ns = {}
+     exec(conffile.read_text(), ns)
+     assert ns['extensions'] == ['foo', 'bar', 'baz']
++
++
++class TestQuickstartExitOnExistingConfPy:
++    """Test that quickstart exits gracefully when conf.py exists and user presses Enter.
++
++    Regression test for: https://github.com/sphinx-doc/sphinx/issues/XXXX
++    """
++
++    def test_allow_empty_path_returns_empty_on_empty_input(self):
++        """Test allow_empty_path validator returns empty string when input is empty."""
++        assert qs.allow_empty_path('') == ''
++
++    def test_allow_empty_path_validates_nonempty_path(self, tempdir):
++        """Test allow_empty_path validates non-empty paths like is_path."""
++        # Valid path should work
++        assert qs.allow_empty_path(str(tempdir)) == str(tempdir)
++
++        # Invalid path should raise ValidationError
++        with pytest.raises(qs.ValidationError):
++            qs.allow_empty_path('/nonexistent/path/that/does/not/exist')
++
++    def test_quickstart_exits_when_enter_pressed_with_existing_conf(self, tempdir):
++        """Test pressing Enter exits quickstart when conf.py already exists."""
++        # Create existing conf.py
++        (tempdir / 'conf.py').write_text('')
++
++        # Mock input to return empty string (simulating pressing Enter)
++        answers = {
++            'Root path': tempdir,
++            'Please enter a new root path': '',  # Press Enter to exit
++        }
++        qs.term_input = mock_input(answers)
++
++        d = {}
++        with pytest.raises(SystemExit) as exc_info:
++            qs.ask_user(d)
++
++        # Should exit with code 1
++        assert exc_info.value.code == 1
+2026-01-09 06:29:42,341 - INFO - Eval script for sphinx-doc__sphinx-9320 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9320/eval.sh; copying to container...
+2026-01-09 06:29:45,798 - INFO - Test runtime: 3.42 seconds
+2026-01-09 06:29:45,799 - INFO - Test output for sphinx-doc__sphinx-9320 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9320/test_output.txt
+2026-01-09 06:29:45,842 - INFO - Git diff after:
+diff --git a/sphinx/cmd/quickstart.py b/sphinx/cmd/quickstart.py
+index a40a21073..7a863a92a 100644
+--- a/sphinx/cmd/quickstart.py
++++ b/sphinx/cmd/quickstart.py
+@@ -95,6 +95,14 @@ def is_path(x: str) -> str:
+     return x
+ 
+ 
++def allow_empty_path(x: str) -> str:
++    if x:
++        x = path.expanduser(x)
++        if not path.isdir(x):
++            raise ValidationError(__("Please enter a valid path name."))
++    return x
++
++
+ def allow_empty(x: str) -> str:
+     return x
+ 
+@@ -223,7 +231,7 @@ def ask_user(d: Dict) -> None:
+         print(__('sphinx-quickstart will not overwrite existing Sphinx projects.'))
+         print()
+         d['path'] = do_prompt(__('Please enter a new root path (or just Enter to exit)'),
+-                              '', is_path)
++                              '', allow_empty_path)
+         if not d['path']:
+             sys.exit(1)
+2026-01-09 06:29:45,842 - INFO - Git diff changed after running eval script
+2026-01-09 06:29:45,842 - INFO - Grading answer for sphinx-doc__sphinx-9320...
+2026-01-09 06:29:45,844 - INFO - report: {'sphinx-doc__sphinx-9320': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_quickstart.py::test_exits_when_existing_confpy'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_quickstart.py::test_do_prompt', 'tests/test_quickstart.py::test_do_prompt_inputstrip', 'tests/test_quickstart.py::test_do_prompt_with_nonascii', 'tests/test_quickstart.py::test_quickstart_defaults', 'tests/test_quickstart.py::test_quickstart_all_answers', 'tests/test_quickstart.py::test_generated_files_eol', 'tests/test_quickstart.py::test_quickstart_and_build', 'tests/test_quickstart.py::test_default_filename', 'tests/test_quickstart.py::test_extensions'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-9320: resolved: True
+2026-01-09 06:29:45,845 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-9320.moracode-run-007...
+2026-01-09 06:30:00,980 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-9320.moracode-run-007...
+2026-01-09 06:30:01,003 - INFO - Container sweb.eval.sphinx-doc__sphinx-9320.moracode-run-007 removed.

@@ -1,0 +1,212 @@
+diff --git a/sympy/physics/secondquant.py b/sympy/physics/secondquant.py
+index d19ee2fc63..85ebcc38df 100644
+--- a/sympy/physics/secondquant.py
++++ b/sympy/physics/secondquant.py
+@@ -439,7 +439,7 @@ def __repr__(self):
+         return "AnnihilateBoson(%s)" % self.state
+ 
+     def _latex(self, printer):
+-        return "b_{%s}" % self.state.name
++        return "{b_{%s}}" % self.state.name
+ 
+ 
+ class CreateBoson(BosonicOperator, Creator):
+@@ -478,7 +478,7 @@ def __repr__(self):
+         return "CreateBoson(%s)" % self.state
+ 
+     def _latex(self, printer):
+-        return "b^\\dagger_{%s}" % self.state.name
++        return "{b^\\dagger_{%s}}" % self.state.name
+ 
+ B = AnnihilateBoson
+ Bd = CreateBoson
+@@ -793,7 +793,7 @@ def __repr__(self):
+         return "AnnihilateFermion(%s)" % self.state
+ 
+     def _latex(self, printer):
+-        return "a_{%s}" % self.state.name
++        return "{a_{%s}}" % self.state.name
+ 
+ 
+ class CreateFermion(FermionicOperator, Creator):
+@@ -939,7 +939,7 @@ def __repr__(self):
+         return "CreateFermion(%s)" % self.state
+ 
+     def _latex(self, printer):
+-        return "a^\\dagger_{%s}" % self.state.name
++        return "{a^\\dagger_{%s}}" % self.state.name
+ 
+ Fd = CreateFermion
+ F = AnnihilateFermion
+diff --git a/sympy/physics/tests/test_secondquant.py b/sympy/physics/tests/test_secondquant.py
+index 39662ee318..eb0be078e7 100644
+--- a/sympy/physics/tests/test_secondquant.py
++++ b/sympy/physics/tests/test_secondquant.py
+@@ -94,7 +94,7 @@ def test_operator():
+ def test_create():
+     i, j, n, m = symbols('i,j,n,m')
+     o = Bd(i)
+-    assert latex(o) == "b^\\dagger_{i}"
++    assert latex(o) == "{b^\\dagger_{i}}"
+     assert isinstance(o, CreateBoson)
+     o = o.subs(i, j)
+     assert o.atoms(Symbol) == {j}
+@@ -107,7 +107,7 @@ def test_create():
+ def test_annihilate():
+     i, j, n, m = symbols('i,j,n,m')
+     o = B(i)
+-    assert latex(o) == "b_{i}"
++    assert latex(o) == "{b_{i}}"
+     assert isinstance(o, AnnihilateBoson)
+     o = o.subs(i, j)
+     assert o.atoms(Symbol) == {j}
+@@ -258,7 +258,7 @@ def test_commutation():
+     c1 = Commutator(F(a), Fd(a))
+     assert Commutator.eval(c1, c1) == 0
+     c = Commutator(Fd(a)*F(i),Fd(b)*F(j))
+-    assert latex(c) == r'\left[a^\dagger_{a} a_{i},a^\dagger_{b} a_{j}\right]'
++    assert latex(c) == r'\left[{a^\dagger_{a}} {a_{i}},{a^\dagger_{b}} {a_{j}}\right]'
+     assert repr(c) == 'Commutator(CreateFermion(a)*AnnihilateFermion(i),CreateFermion(b)*AnnihilateFermion(j))'
+     assert str(c) == '[CreateFermion(a)*AnnihilateFermion(i),CreateFermion(b)*AnnihilateFermion(j)]'
+ 
+@@ -288,7 +288,7 @@ def test_create_f():
+     assert Dagger(B(p)).apply_operator(q) == q*CreateBoson(p)
+     assert repr(Fd(p)) == 'CreateFermion(p)'
+     assert srepr(Fd(p)) == "CreateFermion(Symbol('p'))"
+-    assert latex(Fd(p)) == r'a^\dagger_{p}'
++    assert latex(Fd(p)) == r'{a^\dagger_{p}}'
+ 
+ 
+ def test_annihilate_f():
+@@ -313,7 +313,7 @@ def test_annihilate_f():
+     assert str(F(p)) == 'f(p)'
+     assert repr(F(p)) == 'AnnihilateFermion(p)'
+     assert srepr(F(p)) == "AnnihilateFermion(Symbol('p'))"
+-    assert latex(F(p)) == 'a_{p}'
++    assert latex(F(p)) == '{a_{p}}'
+ 
+ 
+ def test_create_b():
+@@ -426,7 +426,7 @@ def test_NO():
+     assert no.has_q_annihilators == -1
+     assert str(no) == ':CreateFermion(a)*CreateFermion(i):'
+     assert repr(no) == 'NO(CreateFermion(a)*CreateFermion(i))'
+-    assert latex(no) == r'\left\{a^\dagger_{a} a^\dagger_{i}\right\}'
++    assert latex(no) == r'\left\{{a^\dagger_{a}} {a^\dagger_{i}}\right\}'
+     raises(NotImplementedError, lambda:  NO(Bd(p)*F(q)))
+ 
+ 
+diff --git a/sympy/physics/tests/test_secondquant_latex.py b/sympy/physics/tests/test_secondquant_latex.py
+new file mode 100644
+index 0000000000..54bd80b0a9
+--- /dev/null
++++ b/sympy/physics/tests/test_secondquant_latex.py
+@@ -0,0 +1,108 @@
++"""Tests for LaTeX printing of second quantization operators.
++
++This test module specifically tests the fix for the double superscript
++issue when second quantization operators are raised to a power.
++
++The issue was that expressions like Bd(a)**2 would produce invalid LaTeX
++like "b^\dagger_{0}^{2}" instead of "{b^\dagger_{0}}^{2}".
++"""
++
++from sympy import Symbol, symbols, latex
++from sympy.physics.secondquant import (
++    B, Bd, F, Fd, Commutator, NO, AnnihilateBoson, CreateBoson,
++    AnnihilateFermion, CreateFermion
++)
++
++
++def test_boson_annihilate_latex():
++    """Test LaTeX output for bosonic annihilation operator."""
++    i = Symbol('i')
++    b = B(i)
++    assert latex(b) == r'{b_{i}}'
++
++
++def test_boson_create_latex():
++    """Test LaTeX output for bosonic creation operator."""
++    i = Symbol('i')
++    bd = Bd(i)
++    assert latex(bd) == r'{b^\dagger_{i}}'
++
++
++def test_fermion_annihilate_latex():
++    """Test LaTeX output for fermionic annihilation operator."""
++    i = Symbol('i')
++    f = F(i)
++    assert latex(f) == r'{a_{i}}'
++
++
++def test_fermion_create_latex():
++    """Test LaTeX output for fermionic creation operator."""
++    i = Symbol('i')
++    fd = Fd(i)
++    assert latex(fd) == r'{a^\dagger_{i}}'
++
++
++def test_boson_create_power_latex():
++    """Test that Bd(a)**2 renders without double superscript issue.
++    
++    This is the main test case from the issue report. The LaTeX output
++    should be {b^\dagger_{a}}^{2} (valid LaTeX), not b^\dagger_{a}^{2}
++    (invalid double superscript).
++    """
++    a = Symbol('a')
++    expr = Bd(a)**2
++    result = latex(expr)
++    # The result should have the base wrapped in braces
++    assert r'{b^\dagger_{a}}^{2}' in result or r'\left({b^\dagger_{a}}\right)^{2}' in result
++
++
++def test_boson_annihilate_power_latex():
++    """Test that B(a)**2 renders correctly."""
++    a = Symbol('a')
++    expr = B(a)**2
++    result = latex(expr)
++    # The result should have the base wrapped in braces
++    assert r'{b_{a}}^{2}' in result or r'\left({b_{a}}\right)^{2}' in result
++
++
++def test_fermion_create_power_latex():
++    """Test that Fd(a)**2 renders without double superscript issue."""
++    a = Symbol('a')
++    expr = Fd(a)**2
++    result = latex(expr)
++    # The result should have the base wrapped in braces
++    assert r'{a^\dagger_{a}}^{2}' in result or r'\left({a^\dagger_{a}}\right)^{2}' in result
++
++
++def test_fermion_annihilate_power_latex():
++    """Test that F(a)**2 renders correctly."""
++    a = Symbol('a')
++    expr = F(a)**2
++    result = latex(expr)
++    # The result should have the base wrapped in braces
++    assert r'{a_{a}}^{2}' in result or r'\left({a_{a}}\right)^{2}' in result
++
++
++def test_commutator_with_power_latex():
++    """Test the original issue case: Commutator(Bd(a)**2, B(a)).
++    
++    The issue reported that this produces invalid LaTeX with double
++    superscripts. After the fix, it should produce valid LaTeX.
++    """
++    a = Symbol('0')
++    comm = Commutator(Bd(a)**2, B(a))
++    result = latex(comm)
++    # Should not contain invalid double superscript pattern
++    # The fix wraps operators in braces, so we shouldn't have b^\dagger_{0}^{2}
++    assert r'b^\dagger_{0}^{2}' not in result
++
++
++def test_normal_ordering_latex():
++    """Test LaTeX output for normal ordering brackets with operators."""
++    i = symbols('i', below_fermi=True)
++    a = symbols('a', above_fermi=True)
++    no = NO(Fd(a)*Fd(i))
++    result = latex(no)
++    # Should contain properly formatted operators
++    assert r'{a^\dagger_{a}}' in result
++    assert r'{a^\dagger_{i}}' in result

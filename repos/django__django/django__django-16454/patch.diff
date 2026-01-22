@@ -1,0 +1,109 @@
+diff --git a/django/core/management/base.py b/django/core/management/base.py
+index abc6f79a15..d9ff1b8a44 100644
+--- a/django/core/management/base.py
++++ b/django/core/management/base.py
+@@ -71,6 +71,26 @@ class CommandParser(ArgumentParser):
+         else:
+             raise CommandError("Error: %s" % message)
+ 
++    def add_subparsers(self, **kwargs):
++        parser_class = kwargs.get("parser_class", type(self))
++        if issubclass(parser_class, CommandParser):
++            kwargs["parser_class"] = self._create_subparser_class(parser_class)
++        return super().add_subparsers(**kwargs)
++
++    def _create_subparser_class(self, parser_class):
++        """
++        Create a subparser class that inherits the called_from_command_line
++        attribute from the parent parser.
++        """
++        called_from_command_line = self.called_from_command_line
++
++        class Subparser(parser_class):
++            def __init__(self, **kwargs):
++                kwargs.setdefault("called_from_command_line", called_from_command_line)
++                super().__init__(**kwargs)
++
++        return Subparser
++
+ 
+ def handle_default_options(options):
+     """
+diff --git a/tests/user_commands/management/commands/subparser_vanilla.py b/tests/user_commands/management/commands/subparser_vanilla.py
+new file mode 100644
+index 0000000000..8926ac048e
+--- /dev/null
++++ b/tests/user_commands/management/commands/subparser_vanilla.py
+@@ -0,0 +1,11 @@
++from django.core.management.base import BaseCommand
++
++
++class Command(BaseCommand):
++    def add_arguments(self, parser):
++        subparsers = parser.add_subparsers(required=True)
++        create = subparsers.add_parser("create")
++        create.add_argument("name")
++
++    def handle(self, *args, **options):
++        self.stdout.write(",".join(options))
+diff --git a/tests/user_commands/tests.py b/tests/user_commands/tests.py
+index e40632385c..b7526b9434 100644
+--- a/tests/user_commands/tests.py
++++ b/tests/user_commands/tests.py
+@@ -510,3 +510,56 @@ class UtilsTests(SimpleTestCase):
+     def test_normalize_path_patterns_truncates_wildcard_base(self):
+         expected = [os.path.normcase(p) for p in ["foo/bar", "bar/*/"]]
+         self.assertEqual(normalize_path_patterns(["foo/bar/*", "bar/*/"]), expected)
++
++
++@override_settings(
++    INSTALLED_APPS=[
++        "django.contrib.auth",
++        "django.contrib.contenttypes",
++        "user_commands",
++    ],
++)
++class SubparserErrorFormattingTests(SimpleTestCase):
++    """
++    Tests for ensuring that subparsers retain error formatting from the parent
++    CommandParser. See ticket #XXXXX.
++    """
++
++    def test_subparser_missing_positional_argument_raises_command_error(self):
++        """
++        Missing a required positional argument in a subparser should raise
++        CommandError with proper formatting when called programmatically.
++        """
++        msg = "Error: the following arguments are required: name"
++        with self.assertRaisesMessage(CommandError, msg):
++            management.call_command("subparser_vanilla", "create")
++
++    def test_subparser_with_valid_args_works(self):
++        """Subparser commands work correctly when valid arguments are provided."""
++        out = StringIO()
++        management.call_command("subparser_vanilla", "create", "testname", stdout=out)
++        # Command should execute successfully
++        self.assertIn("name", out.getvalue())
++
++
++class SubparserErrorFormattingCommandLineTests(AdminScriptTestCase):
++    """
++    Tests for ensuring that subparsers retain error formatting when run from
++    the command line. See ticket #XXXXX.
++    """
++
++    def setUp(self):
++        super().setUp()
++        self.write_settings("settings.py", apps=["user_commands"])
++
++    def test_subparser_missing_positional_argument_shows_error_message(self):
++        """
++        Missing a required positional argument in a subparser should show a
++        proper error message (not a stack trace) when run from command line.
++        """
++        out, err = self.run_manage(["subparser_vanilla", "create"])
++        self.assertNoOutput(out)
++        # Should show usage message, not a traceback
++        self.assertNotIn("Traceback", err)
++        self.assertOutput(err, "error:")
++        self.assertOutput(err, "the following arguments are required: name")

@@ -1,0 +1,101 @@
+diff --git a/sympy/matrices/matrices.py b/sympy/matrices/matrices.py
+index 97cde62e26..40704c2ca9 100644
+--- a/sympy/matrices/matrices.py
++++ b/sympy/matrices/matrices.py
+@@ -177,8 +177,15 @@ def _eval_det_bareiss(self):
+         # XXX included as a workaround for issue #12362.  Should use `_find_reasonable_pivot` instead
+         def _find_pivot(l):
+             for pos,val in enumerate(l):
+-                if val:
++                # Check if val is nonzero.  Use .equals(0) for symbolic expressions
++                # but handle the case where val is NaN or comparison fails.
++                is_zero = val.is_zero
++                if is_zero is False:
+                     return (pos, val, None, None)
++                if is_zero is None:
++                    # cannot determine if val is zero, so try equals
++                    if not val.equals(S.Zero):
++                        return (pos, val, None, None)
+             return (None, None, None, None)
+ 
+ 
+diff --git a/sympy/matrices/tests/test_bareiss_symbolic.py b/sympy/matrices/tests/test_bareiss_symbolic.py
+new file mode 100644
+index 0000000000..80fba2f9da
+--- /dev/null
++++ b/sympy/matrices/tests/test_bareiss_symbolic.py
+@@ -0,0 +1,74 @@
++"""Tests for determinant with symbolic entries using Bareiss algorithm."""
++
++from sympy import Symbol, Matrix, det, simplify
++
++
++class TestBareissSymbolic:
++    """Tests for the Bareiss determinant algorithm with symbolic entries."""
++
++    def test_bareiss_symbolic_matrix_determinant(self):
++        """Test determinant of matrices with symbolic entries.
++        
++        This test addresses the issue where the Bareiss algorithm would
++        raise a TypeError ("Invalid NaN comparison") or return incorrect
++        results (nan) for certain symbolic matrices.
++        
++        The matrix [[i + a*j for i in range(n)] for j in range(n)] has
++        linearly dependent columns for n >= 2 when the first column is
++        (0, a, 2*a, ...) and subsequent columns are linear combinations.
++        """
++        a = Symbol('a')
++        
++        def symbolic_matrix(n):
++            return Matrix([[i + a*j for i in range(n)] for j in range(n)])
++        
++        # Test various sizes
++        # 1x1 matrix: [[0]] -> det = 0
++        assert det(symbolic_matrix(1)) == 0
++        
++        # 2x2 matrix: [[0, 1], [a, a+1]] -> det = 0*(a+1) - 1*a = -a
++        assert det(symbolic_matrix(2)) == -a
++        
++        # 3x3 and larger: these matrices are singular (det = 0)
++        # because columns are linearly dependent
++        assert det(symbolic_matrix(3)).equals(0) or simplify(det(symbolic_matrix(3))) == 0
++        assert det(symbolic_matrix(4)) == 0
++        
++        # These are the specific cases that were failing before the fix
++        # f(5) was returning nan
++        assert det(symbolic_matrix(5)) == 0
++        
++        # f(6) was raising TypeError: Invalid NaN comparison
++        assert det(symbolic_matrix(6)) == 0
++
++    def test_bareiss_with_various_methods(self):
++        """Verify consistency between different determinant methods."""
++        a = Symbol('a')
++        
++        def symbolic_matrix(n):
++            return Matrix([[i + a*j for i in range(n)] for j in range(n)])
++        
++        # For small matrices, compare bareiss and berkowitz methods
++        for n in [1, 2, 3, 4]:
++            M = symbolic_matrix(n)
++            det_bareiss = M.det(method='bareiss')
++            det_berkowitz = M.det(method='berkowitz')
++            # Both should give equivalent results
++            diff = simplify(det_bareiss - det_berkowitz)
++            assert diff == 0, f"Methods disagree for n={n}: bareiss={det_bareiss}, berkowitz={det_berkowitz}"
++
++    def test_bareiss_nonsingular_symbolic(self):
++        """Test bareiss on non-singular symbolic matrices."""
++        a = Symbol('a')
++        
++        # A non-singular symbolic matrix
++        M = Matrix([[a, 1], [0, a]])
++        assert M.det(method='bareiss') == a**2
++        
++        # Identity matrix
++        M = Matrix([[1, 0], [0, 1]])
++        assert M.det(method='bareiss') == 1
++        
++        # Matrix with symbolic entries that is non-singular
++        M = Matrix([[a, 0, 0], [0, a, 0], [0, 0, a]])
++        assert M.det(method='bareiss') == a**3

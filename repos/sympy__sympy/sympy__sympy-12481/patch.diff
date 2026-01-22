@@ -1,0 +1,121 @@
+diff --git a/sympy/combinatorics/permutations.py b/sympy/combinatorics/permutations.py
+index 136ed5a478..4854a07853 100644
+--- a/sympy/combinatorics/permutations.py
++++ b/sympy/combinatorics/permutations.py
+@@ -896,10 +896,7 @@ def __new__(cls, *args, **kwargs):
+ 
+         temp = flatten(args)
+         if has_dups(temp):
+-            if is_cycle:
+-                raise ValueError('there were repeated elements; to resolve '
+-                'cycles use Cycle%s.' % ''.join([str(tuple(c)) for c in args]))
+-            else:
++            if not is_cycle:
+                 raise ValueError('there were repeated elements.')
+         temp = set(temp)
+ 
+diff --git a/sympy/combinatorics/tests/test_non_disjoint_cycles.py b/sympy/combinatorics/tests/test_non_disjoint_cycles.py
+new file mode 100644
+index 0000000000..daeaf14ca6
+--- /dev/null
++++ b/sympy/combinatorics/tests/test_non_disjoint_cycles.py
+@@ -0,0 +1,99 @@
++"""Tests for non-disjoint cycle support in Permutation constructor."""
++
++from sympy.combinatorics.permutations import Permutation, Cycle
++
++
++class TestNonDisjointCycles:
++    """Test class for non-disjoint cycles in Permutation constructor.
++    
++    Non-disjoint cycles should be applied in left-to-right order to produce
++    the resulting permutation.
++    """
++
++    def test_identity_from_repeated_transposition(self):
++        """Applying the same transposition twice should give identity.
++        
++        (0 1)(0 1) = identity
++        """
++        p = Permutation([[0, 1], [0, 1]])
++        assert p.is_Identity
++        assert p.array_form == [0, 1]
++
++    def test_three_cycle_from_two_transpositions(self):
++        """Two non-disjoint transpositions can form a 3-cycle.
++        
++        (0 1)(1 2) produces (0 2 1), array form [2, 0, 1]
++        """
++        p = Permutation([[0, 1], [1, 2]])
++        # Verify it matches the Cycle class behavior
++        c = Cycle(0, 1)(1, 2)
++        assert p.array_form == c.list()
++        assert p.array_form == [2, 0, 1]
++        assert p.cyclic_form == [[0, 2, 1]]
++
++    def test_different_three_cycle_order(self):
++        """Order matters for non-disjoint cycles.
++        
++        (1 2)(0 1) produces (0 1 2), array form [1, 2, 0]
++        """
++        p = Permutation([[1, 2], [0, 1]])
++        c = Cycle(1, 2)(0, 1)
++        assert p.array_form == c.list()
++        assert p.array_form == [1, 2, 0]
++        assert p.cyclic_form == [[0, 1, 2]]
++
++    def test_multiple_non_disjoint_cycles(self):
++        """Multiple non-disjoint cycles applied left to right."""
++        p = Permutation([[0, 1], [1, 2], [2, 3]])
++        c = Cycle(0, 1)(1, 2)(2, 3)
++        assert p.array_form == c.list()
++
++    def test_cancelling_cycles(self):
++        """Cycles that cancel each other.
++        
++        (0 1 2)(0 2 1) = identity
++        """
++        p = Permutation([[0, 1, 2], [0, 2, 1]])
++        assert p.is_Identity
++
++    def test_repeated_element_in_consecutive_cycles(self):
++        """Element appearing in multiple consecutive cycles."""
++        p = Permutation([[0, 1], [0, 2], [0, 3]])
++        c = Cycle(0, 1)(0, 2)(0, 3)
++        assert p.array_form == c.list()
++
++    def test_non_disjoint_with_size(self):
++        """Non-disjoint cycles with explicit size."""
++        p = Permutation([[0, 1], [0, 1]], size=5)
++        assert p.is_Identity
++        assert p.size == 5
++        assert p.array_form == [0, 1, 2, 3, 4]
++
++    def test_mixed_disjoint_and_non_disjoint(self):
++        """Mix of disjoint and non-disjoint cycles.
++        
++        (0 1)(1 2)(3 4) - first two are non-disjoint, last is disjoint
++        """
++        p = Permutation([[0, 1], [1, 2], [3, 4]])
++        c = Cycle(0, 1)(1, 2)(3, 4)
++        assert p.array_form == c.list()
++        # (0 1)(1 2) = (0 2 1), and (3 4) is separate
++        assert p.cyclic_form == [[0, 2, 1], [3, 4]]
++
++
++def test_non_disjoint_cycles_basic():
++    """Basic test for non-disjoint cycles - regression test for the fix."""
++    # This was the original issue: Permutation([[0,1],[0,1]]) should work
++    p = Permutation([[0, 1], [0, 1]])
++    assert p.is_Identity
++    
++    # More complex case - should match Cycle behavior
++    p2 = Permutation([[0, 1], [1, 2]])
++    c2 = Cycle(0, 1)(1, 2)
++    assert p2.array_form == c2.list()
++
++
++def test_repeated_elements_still_error_for_array_form():
++    """Array form with repeated elements should still raise ValueError."""
++    from sympy.utilities.pytest import raises
++    raises(ValueError, lambda: Permutation([1, 1, 0]))

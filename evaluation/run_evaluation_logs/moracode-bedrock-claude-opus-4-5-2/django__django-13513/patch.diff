@@ -1,0 +1,132 @@
+diff --git a/tests/view_tests/tests/test_debug.py b/tests/view_tests/tests/test_debug.py
+index 3cbeb2e03a..bc49544806 100644
+--- a/tests/view_tests/tests/test_debug.py
++++ b/tests/view_tests/tests/test_debug.py
+@@ -1517,3 +1517,127 @@ class DecoratorsTests(SimpleTestCase):
+             @sensitive_post_parameters
+             def test_func(request):
+                 return index_page(request)
++
++
++class ExceptionReporterSuppressContextTests(SimpleTestCase):
++    """
++    Tests for exc.__suppress_context__ support (PEP 415).
++
++    When using 'raise ... from None', the __suppress_context__ attribute is
++    set to True, and the debug error view should respect this by not showing
++    the chained exception context.
++    """
++    rf = RequestFactory()
++
++    def test_suppress_context_in_html(self):
++        """
++        The HTML traceback should not show suppressed context exceptions.
++        """
++        try:
++            try:
++                raise RuntimeError('my error')
++            except Exception:
++                raise ValueError('my new error') from None
++        except ValueError:
++            exc_type, exc_value, tb = sys.exc_info()
++
++        reporter = ExceptionReporter(None, exc_type, exc_value, tb)
++        html = reporter.get_traceback_html()
++
++        # Should show the ValueError
++        self.assertIn('ValueError', html)
++        self.assertIn('my new error', html)
++
++        # Should NOT show the "During handling..." message since context is suppressed
++        self.assertNotIn('During handling of the above exception', html)
++
++    def test_suppress_context_in_text(self):
++        """
++        The plain text traceback should not show suppressed context exceptions.
++        """
++        try:
++            try:
++                raise RuntimeError('my error')
++            except Exception:
++                raise ValueError('my new error') from None
++        except ValueError:
++            exc_type, exc_value, tb = sys.exc_info()
++
++        reporter = ExceptionReporter(None, exc_type, exc_value, tb)
++        text = reporter.get_traceback_text()
++
++        # Should show the ValueError
++        self.assertIn('ValueError', text)
++        self.assertIn('my new error', text)
++
++        # Should NOT show the "During handling..." message since context is suppressed
++        self.assertNotIn('During handling of the above exception', text)
++
++    def test_suppress_context_get_traceback_frames(self):
++        """
++        get_traceback_frames() should not include frames from suppressed context.
++        """
++        try:
++            try:
++                raise RuntimeError('my error')
++            except Exception:
++                raise ValueError('my new error') from None
++        except ValueError:
++            exc_type, exc_value, tb = sys.exc_info()
++
++        reporter = ExceptionReporter(None, exc_type, exc_value, tb)
++        frames = reporter.get_traceback_frames()
++
++        # Verify exc_cause is None for all frames (since context is suppressed)
++        for frame in frames:
++            self.assertIsNone(frame['exc_cause'])
++
++    def test_explicit_cause_takes_precedence(self):
++        """
++        When __cause__ is set explicitly, it should be shown even if
++        __suppress_context__ is True (as per Python's behavior).
++        """
++        try:
++            try:
++                raise RuntimeError('root cause')
++            except RuntimeError as exc:
++                raise ValueError('new error') from exc
++        except ValueError:
++            exc_type, exc_value, tb = sys.exc_info()
++
++        reporter = ExceptionReporter(None, exc_type, exc_value, tb)
++        html = reporter.get_traceback_html()
++
++        # Both exceptions should be shown because we used 'from exc' (explicit cause)
++        self.assertIn('ValueError', html)
++        self.assertIn('new error', html)
++        self.assertIn('RuntimeError', html)
++        self.assertIn('root cause', html)
++
++        # Should show the "was the direct cause" message
++        self.assertIn('was the direct cause of the following exception', html)
++
++    def test_implicit_context_shown_when_not_suppressed(self):
++        """
++        When __suppress_context__ is False, the implicit context should be shown.
++        """
++        try:
++            try:
++                raise RuntimeError('original error')
++            except RuntimeError:
++                # Implicit chaining (no 'from' clause)
++                raise ValueError('subsequent error')
++        except ValueError:
++            exc_type, exc_value, tb = sys.exc_info()
++
++        reporter = ExceptionReporter(None, exc_type, exc_value, tb)
++        html = reporter.get_traceback_html()
++
++        # Both exceptions should be shown because there's no suppression
++        self.assertIn('ValueError', html)
++        self.assertIn('subsequent error', html)
++        self.assertIn('RuntimeError', html)
++        self.assertIn('original error', html)
++
++        # Should show the "During handling..." message
++        self.assertIn('During handling of the above exception', html)

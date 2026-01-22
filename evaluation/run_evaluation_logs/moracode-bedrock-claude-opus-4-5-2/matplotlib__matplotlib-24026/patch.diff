@@ -1,0 +1,221 @@
+diff --git a/lib/matplotlib/stackplot.py b/lib/matplotlib/stackplot.py
+index c580043eeb..af843ef90c 100644
+--- a/lib/matplotlib/stackplot.py
++++ b/lib/matplotlib/stackplot.py
+@@ -1,11 +1,12 @@
+-"""
+-Stacked area plot for 1D arrays inspired by Douglas Y'barbo's stackoverflow
++"""Stacked area plot for 1D arrays inspired by Douglas Y'barbo's stackoverflow
+ answer:
+ https://stackoverflow.com/q/2225995/
+ 
+ (https://stackoverflow.com/users/66549/doug)
+ """
+ 
++import itertools
++
+ import numpy as np
+ 
+ from matplotlib import _api
+@@ -70,7 +71,7 @@ def stackplot(axes, x, *args,
+ 
+     labels = iter(labels)
+     if colors is not None:
+-        axes.set_prop_cycle(color=colors)
++        colors = itertools.cycle(colors)
+ 
+     # Assume data passed has not been 'stacked', so stack it here.
+     # We'll need a float buffer for the upcoming calculations.
+@@ -108,7 +109,10 @@ def stackplot(axes, x, *args,
+         stack += first_line
+ 
+     # Color between x = 0 and the first array.
+-    color = axes._get_lines.get_next_color()
++    if colors is not None:
++        color = next(colors)
++    else:
++        color = axes._get_lines.get_next_color()
+     coll = axes.fill_between(x, first_line, stack[0, :],
+                              facecolor=color, label=next(labels, None),
+                              **kwargs)
+@@ -117,7 +121,10 @@ def stackplot(axes, x, *args,
+ 
+     # Color between array i-1 and array i
+     for i in range(len(y) - 1):
+-        color = axes._get_lines.get_next_color()
++        if colors is not None:
++            color = next(colors)
++        else:
++            color = axes._get_lines.get_next_color()
+         r.append(axes.fill_between(x, stack[i, :], stack[i + 1, :],
+                                    facecolor=color, label=next(labels, None),
+                                    **kwargs))
+diff --git a/lib/matplotlib/tests/test_stackplot_cycler.py b/lib/matplotlib/tests/test_stackplot_cycler.py
+new file mode 100644
+index 0000000000..eb24b827dd
+--- /dev/null
++++ b/lib/matplotlib/tests/test_stackplot_cycler.py
+@@ -0,0 +1,163 @@
++"""
++Tests for stackplot not changing Axes cycler and supporting CN colors.
++
++This addresses GitHub issue where stackplot with colors=['C0', 'C1', ...] etc.
++would fail with ValueError because set_prop_cycle doesn't accept CN references.
++"""
++import numpy as np
++import pytest
++
++import matplotlib.pyplot as plt
++import matplotlib.colors as mcolors
++from matplotlib.patches import Rectangle
++
++
++class TestStackplotCycler:
++    """Test class for stackplot cycler-related fixes."""
++
++    def test_stackplot_cn_colors(self):
++        """Test that stackplot accepts CN color aliases."""
++        # This was the original bug - CN colors should work
++        my_data = np.array([[1, 1, 1], [1, 2, 3], [4, 3, 2]])
++        fig, ax = plt.subplots()
++        # This should not raise ValueError
++        result = ax.stackplot([1, 2, 3], my_data, colors=['C0', 'C1', 'C2'])
++        assert len(result) == 3
++        plt.close(fig)
++
++    def test_stackplot_does_not_modify_cycler(self):
++        """Test that stackplot doesn't change the Axes prop_cycle."""
++        fig, ax = plt.subplots()
++        
++        # Get initial cycler color
++        initial_color = ax._get_lines.get_next_color()
++        
++        # Reset to get the same starting point
++        ax.set_prop_cycle(None)
++        first_color = ax._get_lines.get_next_color()
++        
++        # Reset again and do stackplot with custom colors
++        ax.set_prop_cycle(None)
++        my_data = np.array([[1, 1, 1], [1, 2, 3]])
++        ax.stackplot([1, 2, 3], my_data, colors=['red', 'blue'])
++        
++        # After stackplot with explicit colors, the cycler should be advanced
++        # by the number of stacks (as get_next_color is called)
++        # But the cycler itself should not be replaced
++        
++        # Reset and check the cycle is still intact
++        ax.set_prop_cycle(None)
++        color_after = ax._get_lines.get_next_color()
++        
++        # The cycler should still be the default one
++        assert first_color == color_after
++        plt.close(fig)
++
++    def test_stackplot_cn_colors_with_plot(self):
++        """Test that CN colors in stackplot are consistent with plot colors."""
++        fig, ax = plt.subplots()
++        
++        # Plot a line with C0
++        line, = ax.plot([1, 2], [1, 2], color='C0')
++        line_color = line.get_color()
++        
++        # Add a rectangle with C1
++        rect = Rectangle(xy=(1.5, 1.5), width=0.5, height=0.5, facecolor='C1')
++        ax.add_patch(rect)
++        rect_color = rect.get_facecolor()
++        
++        # Now stackplot with C2, C3, C4
++        my_data = np.array([[1, 1, 1], [1, 2, 3], [4, 3, 2]])
++        polys = ax.stackplot([1, 2, 3], my_data, colors=['C2', 'C3', 'C4'])
++        
++        # Verify colors are resolved correctly
++        assert len(polys) == 3
++        # The facecolors should be the resolved C2, C3, C4 colors
++        c2_expected = mcolors.to_rgba('C2')
++        c3_expected = mcolors.to_rgba('C3')
++        c4_expected = mcolors.to_rgba('C4')
++        
++        # PolyCollection stores facecolor - get it
++        assert mcolors.same_color(polys[0].get_facecolor()[0], c2_expected)
++        assert mcolors.same_color(polys[1].get_facecolor()[0], c3_expected)
++        assert mcolors.same_color(polys[2].get_facecolor()[0], c4_expected)
++        
++        plt.close(fig)
++
++    def test_stackplot_colors_cycle(self):
++        """Test that colors cycle when fewer colors than stacks."""
++        fig, ax = plt.subplots()
++        my_data = np.array([[1, 1, 1], [1, 2, 3], [4, 3, 2], [2, 1, 2]])
++        
++        # Only 2 colors for 4 stacks - should cycle
++        polys = ax.stackplot([1, 2, 3], my_data, colors=['red', 'blue'])
++        
++        assert len(polys) == 4
++        red_rgba = mcolors.to_rgba('red')
++        blue_rgba = mcolors.to_rgba('blue')
++        
++        assert mcolors.same_color(polys[0].get_facecolor()[0], red_rgba)
++        assert mcolors.same_color(polys[1].get_facecolor()[0], blue_rgba)
++        assert mcolors.same_color(polys[2].get_facecolor()[0], red_rgba)  # cycles
++        assert mcolors.same_color(polys[3].get_facecolor()[0], blue_rgba)  # cycles
++        
++        plt.close(fig)
++
++    def test_stackplot_no_colors_uses_cycler(self):
++        """Test that stackplot without colors uses the Axes cycler."""
++        fig, ax = plt.subplots()
++        
++        my_data = np.array([[1, 1, 1], [1, 2, 3]])
++        polys = ax.stackplot([1, 2, 3], my_data)
++        
++        # Should use default cycle colors (C0, C1)
++        c0_expected = mcolors.to_rgba('C0')
++        c1_expected = mcolors.to_rgba('C1')
++        
++        assert len(polys) == 2
++        assert mcolors.same_color(polys[0].get_facecolor()[0], c0_expected)
++        assert mcolors.same_color(polys[1].get_facecolor()[0], c1_expected)
++        
++        plt.close(fig)
++
++    def test_stackplot_subsequent_plots_use_cycler(self):
++        """Test that subsequent plots after stackplot use the cycler correctly."""
++        fig, ax = plt.subplots()
++        
++        # Do a stackplot with explicit colors
++        my_data = np.array([[1, 1, 1], [1, 2, 3]])
++        ax.stackplot([1, 2, 3], my_data, colors=['red', 'blue'])
++        
++        # Now plot something - it should continue from where the cycler was
++        # before stackplot, since stackplot with colors shouldn't change the cycler
++        # However, it does call get_next_color() internally, so it will advance
++        line, = ax.plot([1, 2, 3], [1, 2, 3])
++        
++        # The line color should be C2 since stackplot used 2 calls to get_next_color
++        # (even though it used explicit colors, it still called get_next_color)
++        # Actually, looking at the fixed code, when colors is specified,
++        # we use next(colors) not get_next_color(), so the cycler is not advanced
++        # ... wait, let me re-check the implementation
++        
++        # In our fix, when colors is not None, we use next(colors) iterator
++        # and don't call get_next_color(), so the cycler should NOT advance
++        expected_color = mcolors.to_rgba('C0')
++        assert mcolors.same_color(line.get_color(), expected_color)
++        
++        plt.close(fig)
++
++    def test_stackplot_mixed_color_formats(self):
++        """Test stackplot with various color format mixes."""
++        fig, ax = plt.subplots()
++        my_data = np.array([[1, 1, 1], [1, 2, 3], [4, 3, 2]])
++        
++        # Mix of color formats
++        colors = ['C0', 'red', '#00FF00']
++        polys = ax.stackplot([1, 2, 3], my_data, colors=colors)
++        
++        assert len(polys) == 3
++        assert mcolors.same_color(polys[0].get_facecolor()[0], mcolors.to_rgba('C0'))
++        assert mcolors.same_color(polys[1].get_facecolor()[0], mcolors.to_rgba('red'))
++        assert mcolors.same_color(polys[2].get_facecolor()[0], mcolors.to_rgba('#00FF00'))
++        
++        plt.close(fig)

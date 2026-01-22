@@ -1,0 +1,133 @@
+diff --git a/sympy/crypto/crypto.py b/sympy/crypto/crypto.py
+index ca552191c0..0c556b6efb 100644
+--- a/sympy/crypto/crypto.py
++++ b/sympy/crypto/crypto.py
+@@ -1520,7 +1520,7 @@ def decipher_kid_rsa(msg, key):
+     "..-": "U", "...-": "V",
+     ".--": "W", "-..-": "X",
+     "-.--": "Y", "--..": "Z",
+-    "-----": "0", "----": "1",
++    "-----": "0", ".----": "1",
+     "..---": "2", "...--": "3",
+     "....-": "4", ".....": "5",
+     "-....": "6", "--...": "7",
+diff --git a/sympy/crypto/tests/test_crypto.py b/sympy/crypto/tests/test_crypto.py
+index 6220e7d286..0186c29dd9 100644
+--- a/sympy/crypto/tests/test_crypto.py
++++ b/sympy/crypto/tests/test_crypto.py
+@@ -400,3 +400,115 @@ def test_bg_public_key():
+     assert 5293 == bg_public_key(67, 79)
+     assert 713 == bg_public_key(23, 31)
+     raises(ValueError, lambda: bg_private_key(13, 17))
++
++
++class TestMorseCodeMapping:
++    """Test class to validate Morse code mappings, especially for digits."""
++
++    def test_morse_digit_1_encoding(self):
++        """Test that digit '1' is correctly encoded to '.----' (one dot, four dashes)."""
++        assert encode_morse('1') == '.----'
++
++    def test_morse_digit_1_decoding(self):
++        """Test that '.----' is correctly decoded to '1'."""
++        assert decode_morse('.----') == '1'
++
++    def test_morse_all_digits_encoding(self):
++        """Test that all digits 0-9 are correctly encoded."""
++        # Standard Morse code for digits:
++        # 0: -----  (five dashes)
++        # 1: .----  (one dot, four dashes)
++        # 2: ..---  (two dots, three dashes)
++        # 3: ...--  (three dots, two dashes)
++        # 4: ....-  (four dots, one dash)
++        # 5: .....  (five dots)
++        # 6: -....  (one dash, four dots)
++        # 7: --...  (two dashes, three dots)
++        # 8: ---..  (three dashes, two dots)
++        # 9: ----.  (four dashes, one dot)
++        assert encode_morse('0') == '-----'
++        assert encode_morse('1') == '.----'
++        assert encode_morse('2') == '..---'
++        assert encode_morse('3') == '...--'
++        assert encode_morse('4') == '....-'
++        assert encode_morse('5') == '.....'
++        assert encode_morse('6') == '-....'
++        assert encode_morse('7') == '--...'
++        assert encode_morse('8') == '---..'
++        assert encode_morse('9') == '----.'
++
++    def test_morse_all_digits_decoding(self):
++        """Test that all Morse digit codes are correctly decoded."""
++        assert decode_morse('-----') == '0'
++        assert decode_morse('.----') == '1'
++        assert decode_morse('..---') == '2'
++        assert decode_morse('...--') == '3'
++        assert decode_morse('....-') == '4'
++        assert decode_morse('.....') == '5'
++        assert decode_morse('-....') == '6'
++        assert decode_morse('--...') == '7'
++        assert decode_morse('---..') == '8'
++        assert decode_morse('----.') == '9'
++
++    def test_morse_roundtrip_digits(self):
++        """Test that encoding and then decoding digits gives back the original."""
++        for digit in '0123456789':
++            encoded = encode_morse(digit)
++            decoded = decode_morse(encoded)
++            assert decoded == digit, f"Roundtrip failed for digit {digit}: encoded={encoded}, decoded={decoded}"
++
++
++class TestMorseCodeMapping:
++    """Test class to validate Morse code mappings, especially for digits."""
++
++    def test_morse_digit_1_encoding(self):
++        """Test that digit '1' is correctly encoded to '.----' (one dot, four dashes)."""
++        assert encode_morse('1') == '.----'
++
++    def test_morse_digit_1_decoding(self):
++        """Test that '.----' is correctly decoded to '1'."""
++        assert decode_morse('.----') == '1'
++
++    def test_morse_all_digits_encoding(self):
++        """Test that all digits 0-9 are correctly encoded."""
++        # Standard Morse code for digits:
++        # 0: -----  (five dashes)
++        # 1: .----  (one dot, four dashes)
++        # 2: ..---  (two dots, three dashes)
++        # 3: ...--  (three dots, two dashes)
++        # 4: ....-  (four dots, one dash)
++        # 5: .....  (five dots)
++        # 6: -....  (one dash, four dots)
++        # 7: --...  (two dashes, three dots)
++        # 8: ---..  (three dashes, two dots)
++        # 9: ----.  (four dashes, one dot)
++        assert encode_morse('0') == '-----'
++        assert encode_morse('1') == '.----'
++        assert encode_morse('2') == '..---'
++        assert encode_morse('3') == '...--'
++        assert encode_morse('4') == '....-.'
++        assert encode_morse('5') == '.....'
++        assert encode_morse('6') == '-....'
++        assert encode_morse('7') == '--...'
++        assert encode_morse('8') == '---..'
++        assert encode_morse('9') == '----.'
++
++    def test_morse_all_digits_decoding(self):
++        """Test that all Morse digit codes are correctly decoded."""
++        assert decode_morse('-----') == '0'
++        assert decode_morse('.----') == '1'
++        assert decode_morse('..---') == '2'
++        assert decode_morse('...--') == '3'
++        assert decode_morse('....-') == '4'
++        assert decode_morse('.....') == '5'
++        assert decode_morse('-....') == '6'
++        assert decode_morse('--...') == '7'
++        assert decode_morse('---..') == '8'
++        assert decode_morse('----.') == '9'
++
++    def test_morse_roundtrip_digits(self):
++        """Test that encoding and then decoding digits gives back the original."""
++        for digit in '0123456789':
++            encoded = encode_morse(digit)
++            decoded = decode_morse(encoded)
++            assert decoded == digit, f"Roundtrip failed for digit {digit}: encoded={encoded}, decoded={decoded}"

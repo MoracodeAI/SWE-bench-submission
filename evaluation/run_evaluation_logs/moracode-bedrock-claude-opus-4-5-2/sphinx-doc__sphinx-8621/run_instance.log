@@ -1,0 +1,151 @@
+2026-01-09 06:29:15,456 - INFO - Creating container for sphinx-doc__sphinx-8621...
+2026-01-09 06:29:15,514 - INFO - Container for sphinx-doc__sphinx-8621 created: b1e081a157f47c6109b6a88c6d7414333d59ab9c56d42464d918b1b1890d9693
+2026-01-09 06:29:15,631 - INFO - Container for sphinx-doc__sphinx-8621 started: b1e081a157f47c6109b6a88c6d7414333d59ab9c56d42464d918b1b1890d9693
+2026-01-09 06:29:15,632 - INFO - Intermediate patch for sphinx-doc__sphinx-8621 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8621/patch.diff, now applying to container...
+2026-01-09 06:29:15,734 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:171: trailing whitespace.
+        
+/tmp/patch.diff:174: trailing whitespace.
+        
+/tmp/patch.diff:178: trailing whitespace.
+        
+/tmp/patch.diff:191: trailing whitespace.
+        
+/tmp/patch.diff:194: trailing whitespace.
+        
+Checking patch sphinx/builders/html/transforms.py...
+Checking patch tests/test_markup_kbd.py...
+Applied patch sphinx/builders/html/transforms.py cleanly.
+Applied patch tests/test_markup_kbd.py cleanly.
+warning: squelched 4 whitespace errors
+warning: 9 lines add whitespace errors.
+
+2026-01-09 06:29:17,043 - INFO - Git diff before:
+diff --git a/sphinx/builders/html/transforms.py b/sphinx/builders/html/transforms.py
+index c91da57e9..987972bb0 100644
+--- a/sphinx/builders/html/transforms.py
++++ b/sphinx/builders/html/transforms.py
+@@ -9,7 +9,7 @@
+ """
+ 
+ import re
+-from typing import Any, Dict
++from typing import Any, Dict, List
+ 
+ from docutils import nodes
+ 
+@@ -43,13 +43,22 @@ class KeyboardTransform(SphinxPostTransform):
+         matcher = NodeMatcher(nodes.literal, classes=["kbd"])
+         for node in self.document.traverse(matcher):  # type: nodes.literal
+             parts = self.pattern.split(node[-1].astext())
+-            if len(parts) == 1:
++            if len(parts) == 1 or self.is_compound_key(parts):
+                 continue
+ 
+             node.pop()
+             while parts:
+                 key = parts.pop(0)
+-                node += nodes.literal('', key, classes=["kbd"])
++                if key:
++                    node += nodes.literal('', key, classes=["kbd"])
++                else:
++                    # When a key position is empty, the separator character
++                    # is actually a keystroke itself (e.g., "-" in :kbd:`-`
++                    # or "+" in :kbd:`Shift-+`)
++                    if parts:
++                        key = parts.pop(0)
++                        node += nodes.literal('', key, classes=["kbd"])
++                    continue
+ 
+                 try:
+                     # key separator (ex. -, +, ^)
+@@ -58,6 +67,20 @@ class KeyboardTransform(SphinxPostTransform):
+                 except IndexError:
+                     pass
+ 
++    def is_compound_key(self, parts: List[str]) -> bool:
++        """Check if the parts represent a compound keystroke.
++
++        Returns True if the parts only contain a single keystroke (possibly
++        a separator character like '-', '+', or '^'), meaning no transformation
++        is needed.
++        """
++        # If there's only one non-empty part and it's a separator char,
++        # then it's a standalone key like :kbd:`-`
++        if len(parts) == 3 and parts[0] == '' and parts[2] == '':
++            # Pattern like ['', '-', ''] means just the separator itself
++            return True
++        return False
++
+ 
+ def setup(app: Sphinx) -> Dict[str, Any]:
+     app.add_post_transform(KeyboardTransform)
+2026-01-09 06:29:17,043 - INFO - Eval script for sphinx-doc__sphinx-8621 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8621/eval.sh; copying to container...
+2026-01-09 06:29:22,470 - INFO - Test runtime: 5.39 seconds
+2026-01-09 06:29:22,470 - INFO - Test output for sphinx-doc__sphinx-8621 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8621/test_output.txt
+2026-01-09 06:29:22,513 - INFO - Git diff after:
+diff --git a/sphinx/builders/html/transforms.py b/sphinx/builders/html/transforms.py
+index c91da57e9..987972bb0 100644
+--- a/sphinx/builders/html/transforms.py
++++ b/sphinx/builders/html/transforms.py
+@@ -9,7 +9,7 @@
+ """
+ 
+ import re
+-from typing import Any, Dict
++from typing import Any, Dict, List
+ 
+ from docutils import nodes
+ 
+@@ -43,13 +43,22 @@ class KeyboardTransform(SphinxPostTransform):
+         matcher = NodeMatcher(nodes.literal, classes=["kbd"])
+         for node in self.document.traverse(matcher):  # type: nodes.literal
+             parts = self.pattern.split(node[-1].astext())
+-            if len(parts) == 1:
++            if len(parts) == 1 or self.is_compound_key(parts):
+                 continue
+ 
+             node.pop()
+             while parts:
+                 key = parts.pop(0)
+-                node += nodes.literal('', key, classes=["kbd"])
++                if key:
++                    node += nodes.literal('', key, classes=["kbd"])
++                else:
++                    # When a key position is empty, the separator character
++                    # is actually a keystroke itself (e.g., "-" in :kbd:`-`
++                    # or "+" in :kbd:`Shift-+`)
++                    if parts:
++                        key = parts.pop(0)
++                        node += nodes.literal('', key, classes=["kbd"])
++                    continue
+ 
+                 try:
+                     # key separator (ex. -, +, ^)
+@@ -58,6 +67,20 @@ class KeyboardTransform(SphinxPostTransform):
+                 except IndexError:
+                     pass
+ 
++    def is_compound_key(self, parts: List[str]) -> bool:
++        """Check if the parts represent a compound keystroke.
++
++        Returns True if the parts only contain a single keystroke (possibly
++        a separator character like '-', '+', or '^'), meaning no transformation
++        is needed.
++        """
++        # If there's only one non-empty part and it's a separator char,
++        # then it's a standalone key like :kbd:`-`
++        if len(parts) == 3 and parts[0] == '' and parts[2] == '':
++            # Pattern like ['', '-', ''] means just the separator itself
++            return True
++        return False
++
+ 
+ def setup(app: Sphinx) -> Dict[str, Any]:
+     app.add_post_transform(KeyboardTransform)
+2026-01-09 06:29:22,513 - INFO - Grading answer for sphinx-doc__sphinx-8621...
+2026-01-09 06:29:22,523 - INFO - report: {'sphinx-doc__sphinx-8621': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_markup.py::test_inline[verify-:kbd:`Alt+^`-<p><kbd', 'tests/test_markup.py::test_inline[verify-:kbd:`-`-<p><kbd'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_markup.py::test_inline[verify-:rfc:`2324`-<p><span', 'tests/test_markup.py::test_inline[verify-:rfc:`2324#id1`-<p><span', 'tests/test_markup.py::test_inline[verify_re-``code', 'tests/test_markup.py::test_inline[verify-:menuselection:`a', 'tests/test_markup.py::test_inline[verify-:menuselection:`&Foo', 'tests/test_markup.py::test_inline[verify-:guilabel:`&Foo', 'tests/test_markup.py::test_inline[verify-:guilabel:`Foo`-<p><span', 'tests/test_markup.py::test_inline[verify-:kbd:`space`-<p><kbd', 'tests/test_markup.py::test_inline[verify-:kbd:`Control+X`-<p><kbd', 'tests/test_markup.py::test_inline[verify-:kbd:`M-x', 'tests/test_markup.py::test_inline[verify_re-:option:`--with-option`-<p><code(', 'tests/test_markup.py::test_inline[verify-"John"-<p>\\u201cJohn\\u201d</p>-\\u201cJohn\\u201d]', 'tests/test_markup.py::test_inline[verify-``"John"``-<p><code', 'tests/test_markup.py::test_inline[verify-:manpage:`mp(1)`-<p><em', 'tests/test_markup.py::test_inline[verify-\\u0393\\\\\\\\\\u221e$-None-\\u0393\\\\textbackslash{}\\\\(\\\\infty\\\\)\\\\$]', 'tests/test_markup.py::test_inline[verify-::\\n\\n', 'tests/test_markup.py::test_inline[verify_re-`test', 'tests/test_markup.py::test_inline[verify-term\\n', 'tests/test_markup.py::test_inline[verify-term', 'tests/test_markup.py::test_inline[verify-..', 'tests/test_markup.py::test_inline_docutils16[verify-4', 'tests/test_markup.py::test_inline_for_unicode_latex_engine[verify-::\\n\\n', 'tests/test_markup.py::test_samp_role', 'tests/test_markup.py::test_download_role', 'tests/test_markup.py::test_XRefRole', 'tests/test_markup.py::test_rst_prolog', 'tests/test_markup.py::test_keep_warnings_is_True', 'tests/test_markup.py::test_keep_warnings_is_False', 'tests/test_markup.py::test_compact_refonly_bullet_list', 'tests/test_markup.py::test_default_role1', 'tests/test_markup.py::test_default_role2'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8621: resolved: True
+2026-01-09 06:29:22,523 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8621.moracode-run-007...
+2026-01-09 06:29:37,656 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8621.moracode-run-007...
+2026-01-09 06:29:37,693 - INFO - Container sweb.eval.sphinx-doc__sphinx-8621.moracode-run-007 removed.

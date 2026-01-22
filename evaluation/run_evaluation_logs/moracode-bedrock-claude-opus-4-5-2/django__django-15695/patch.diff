@@ -1,0 +1,57 @@
+diff --git a/django/db/migrations/operations/models.py b/django/db/migrations/operations/models.py
+index d17232e4ec..7e8a40f4d8 100644
+--- a/django/db/migrations/operations/models.py
++++ b/django/db/migrations/operations/models.py
+@@ -963,6 +963,9 @@ class RenameIndex(IndexOperation):
+ 
+         to_model_state = to_state.models[app_label, self.model_name_lower]
+         new_index = to_model_state.get_index_by_name(self.new_name)
++        # Skip the rename if the index already has the new name.
++        if old_index.name == new_index.name:
++            return
+         schema_editor.rename_index(model, old_index, new_index)
+ 
+     def database_backwards(self, app_label, schema_editor, from_state, to_state):
+diff --git a/tests/migrations/test_operations.py b/tests/migrations/test_operations.py
+index cfd28b1b39..f9b079c82c 100644
+--- a/tests/migrations/test_operations.py
++++ b/tests/migrations/test_operations.py
+@@ -5330,3 +5330,38 @@ class FieldOperationTests(SimpleTestCase):
+         self.assertIs(
+             operation.references_field("Through", "second", "migrations"), True
+         )
++
++
++class RenameIndexForwardBackwardTests(OperationTestBase):
++    """Tests for RenameIndex forward-backward-forward cycle."""
++
++    def test_rename_index_unnamed_index_forward_backward_forward(self):
++        """
++        RenameIndex should not crash when re-applying after a backward
++        operation (which is a no-op for unnamed indexes).
++        Regression test for ticket #35137.
++        """
++        app_label = "test_rninuifbf"
++        project_state = self.set_up_test_model(app_label, index_together=True)
++        table_name = app_label + "_pony"
++        self.assertIndexNameNotExists(table_name, "new_pony_test_idx")
++        operation = migrations.RenameIndex(
++            "Pony", new_name="new_pony_test_idx", old_fields=("weight", "pink")
++        )
++
++        new_state = project_state.clone()
++        operation.state_forwards(app_label, new_state)
++        # Apply the rename (forward).
++        with connection.schema_editor() as editor:
++            operation.database_forwards(app_label, editor, project_state, new_state)
++        self.assertIndexNameExists(table_name, "new_pony_test_idx")
++
++        # Backward operation is a no-op for unnamed indexes.
++        with connection.schema_editor() as editor, self.assertNumQueries(0):
++            operation.database_backwards(app_label, editor, new_state, project_state)
++        self.assertIndexNameExists(table_name, "new_pony_test_idx")
++
++        # Re-apply the rename (forward again). This should not crash.
++        with connection.schema_editor() as editor:
++            operation.database_forwards(app_label, editor, project_state, new_state)
++        self.assertIndexNameExists(table_name, "new_pony_test_idx")

@@ -1,0 +1,13 @@
+{"ts": "2026-01-07T22:34:42.872311+00:00", "approval_id": "a428fd76-6a3e-4566-8132-1934c36a7a46", "type": 1, "title": "Modify cds.py", "description": "+10 -20 lines"}
+{"ts": "2026-01-07T22:34:53.536745+00:00", "approval_id": "ff93101b-a09e-4c57-b93a-4895934cb94d", "type": 2, "title": "Execute: rm astropy/units/format/cds_parsetab.py && rm -f a...", "description": "Risk level: medium"}
+{"ts": "2026-01-07T22:35:08.877904+00:00", "approval_id": "1fdf84d6-e154-4d45-a34f-64cb289a93d3", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:35:14.349403+00:00", "approval_id": "9df3fd21-f203-4fa9-ae5b-90f370afd47d", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:35:19.483167+00:00", "approval_id": "9b78de8f-3cc4-43aa-b7a8-03d84b4c46fc", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:35:27.643420+00:00", "approval_id": "2d6cc874-d7e9-49b8-941e-e6fa310985da", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:35:32.879485+00:00", "approval_id": "2a1df7f2-5cad-46a8-9f2e-c671e2e838f2", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:36:14.467982+00:00", "approval_id": "44c1fb59-4477-4cb6-bba8-7ed08419f5b7", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:36:40.604097+00:00", "approval_id": "84a5a2d2-c881-47ed-a282-7e92edf07f25", "type": 1, "title": "Modify test_format.py", "description": "+53 -0 lines"}
+{"ts": "2026-01-07T22:36:51.990259+00:00", "approval_id": "43ed3d37-d328-4954-b506-b48fd738613b", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:36:59.815471+00:00", "approval_id": "1f084dcf-623d-4e02-8c77-ce673ea858e3", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:37:07.194432+00:00", "approval_id": "f26f6cae-87ef-4a28-b726-4d96ac9844a1", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}
+{"ts": "2026-01-07T22:37:14.762720+00:00", "approval_id": "730dfa9e-b7f2-456c-8e8b-80c0a5bd75c2", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/astropy__astropy/commits...", "description": "Risk level: low"}

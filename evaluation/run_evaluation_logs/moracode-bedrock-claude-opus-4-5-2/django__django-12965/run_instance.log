@@ -1,0 +1,122 @@
+2026-01-09 05:57:09,366 - INFO - Creating container for django__django-12965...
+2026-01-09 05:57:09,457 - INFO - Container for django__django-12965 created: e1365b305cbe6f49186d04a5a17b579b275600651aba5668a6b89a56ca83dfd6
+2026-01-09 05:57:09,602 - INFO - Container for django__django-12965 started: e1365b305cbe6f49186d04a5a17b579b275600651aba5668a6b89a56ca83dfd6
+2026-01-09 05:57:09,602 - INFO - Intermediate patch for django__django-12965 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12965/patch.diff, now applying to container...
+2026-01-09 05:57:09,721 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/sql/compiler.py...
+Checking patch tests/delete/tests.py...
+Applied patch django/db/models/sql/compiler.py cleanly.
+Applied patch tests/delete/tests.py cleanly.
+
+2026-01-09 05:57:15,724 - INFO - Git diff before:
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 29e33c075f..5263386c94 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1425,6 +1425,12 @@ class SQLDeleteCompiler(SQLCompiler):
+         """
+         if self.single_alias:
+             return self._as_sql(self.query)
++        # When there's no WHERE clause and we have a valid base_table,
++        # skip the subquery and just do DELETE FROM table. There's no
++        # need for a self-referencing subquery when we want to delete
++        # all rows.
++        if not self.query.where and self.query.base_table:
++            return self._as_sql(self.query)
+         innerq = self.query.clone()
+         innerq.__class__ = Query
+         innerq.clear_select_clause()
+diff --git a/tests/delete/tests.py b/tests/delete/tests.py
+index c32ebba83f..d0bede96c5 100644
+--- a/tests/delete/tests.py
++++ b/tests/delete/tests.py
+@@ -703,3 +703,61 @@ class FastDeleteTests(TestCase):
+         referer = Referrer.objects.create(origin=origin, unique_field=42)
+         with self.assertNumQueries(2):
+             referer.delete()
++
++
++class DeleteAllWithoutSubqueryTests(TestCase):
++    """
++    Test that Model.objects.all().delete() doesn't generate an unnecessary
++    subquery for self-referencing when there's no WHERE clause.
++
++    Regression test for the performance issue reported in:
++    https://code.djangoproject.com/ticket/XXXXX
++
++    Django 3.0 generated: DELETE FROM `table`
++    Django 3.1 generated: DELETE FROM `table` WHERE `table`.`id` IN (SELECT `table`.`id` FROM `table`)
++
++    The subquery is unnecessary and causes a ~37x performance regression on MySQL/MariaDB.
++    """
++
++    def test_delete_all_without_subquery(self):
++        """
++        Model.objects.all().delete() should not use a subquery when there's
++        no WHERE clause.
++        """
++        User.objects.create()
++        User.objects.create()
++        qs = User.objects.all()
++        sql = str(qs.query.get_compiler(using=qs.db).as_sql()[0])
++        # Create the delete query
++        del_query = qs._chain()
++        del_query._for_write = True
++        del_query.query.select_for_update = False
++        del_query.query.select_related = False
++        del_query.query.clear_ordering(force_empty=True)
++        # Check that the delete SQL doesn't contain a subquery
++        from django.db.models.sql import DeleteQuery
++        del_query.query.__class__ = DeleteQuery
++        compiler = del_query.query.get_compiler(using=del_query.db)
++        sql, params = compiler.as_sql()
++        # The SQL should be a simple DELETE FROM without a subquery
++        self.assertNotIn('SELECT', sql)
++        self.assertNotIn('IN', sql)
++        # The SQL should be simple: DELETE FROM "delete_user"
++        self.assertIn('DELETE FROM', sql)
++        # Verify the delete actually works
++        deleted, _ = User.objects.all().delete()
++        self.assertEqual(deleted, 2)
++        self.assertEqual(User.objects.count(), 0)
++
++    def test_delete_with_filter_uses_subquery_when_needed(self):
++        """
++        Deletes with filters that require joins should still work correctly.
++        """
++        a = Avatar.objects.create(desc='test')
++        User.objects.create(avatar=a)
++        User.objects.create(avatar=a)
++        User.objects.create()  # No avatar
++        # Delete users with a specific avatar - this involves a join
++        deleted, _ = User.objects.filter(avatar__desc='test').delete()
++        self.assertEqual(deleted, 2)
++        self.assertEqual(User.objects.count(), 1)
+2026-01-09 05:57:15,726 - INFO - Eval script for django__django-12965 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12965/eval.sh; copying to container...
+2026-01-09 05:57:25,022 - INFO - Test runtime: 9.25 seconds
+2026-01-09 05:57:25,022 - INFO - Test output for django__django-12965 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12965/test_output.txt
+2026-01-09 05:57:25,069 - INFO - Git diff after:
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 29e33c075f..5263386c94 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1425,6 +1425,12 @@ class SQLDeleteCompiler(SQLCompiler):
+         """
+         if self.single_alias:
+             return self._as_sql(self.query)
++        # When there's no WHERE clause and we have a valid base_table,
++        # skip the subquery and just do DELETE FROM table. There's no
++        # need for a self-referencing subquery when we want to delete
++        # all rows.
++        if not self.query.where and self.query.base_table:
++            return self._as_sql(self.query)
+         innerq = self.query.clone()
+         innerq.__class__ = Query
+         innerq.clear_select_clause()
+2026-01-09 05:57:25,069 - INFO - Git diff changed after running eval script
+2026-01-09 05:57:25,069 - INFO - Grading answer for django__django-12965...
+2026-01-09 05:57:25,070 - INFO - report: {'django__django-12965': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_fast_delete_all (delete.tests.FastDeleteTests)']}, 'PASS_TO_PASS': {'success': ['test_fast_delete_combined_relationships (delete.tests.FastDeleteTests)', 'test_fast_delete_empty_no_update_can_self_select (delete.tests.FastDeleteTests)', 'test_fast_delete_fk (delete.tests.FastDeleteTests)', 'test_fast_delete_inheritance (delete.tests.FastDeleteTests)', 'test_fast_delete_instance_set_pk_none (delete.tests.FastDeleteTests)', 'test_fast_delete_joined_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_large_batch (delete.tests.FastDeleteTests)', 'test_fast_delete_m2m (delete.tests.FastDeleteTests)', 'test_fast_delete_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_revm2m (delete.tests.FastDeleteTests)', 'test_auto (delete.tests.OnDeleteTests)', 'test_auto_nullable (delete.tests.OnDeleteTests)', 'test_cascade (delete.tests.OnDeleteTests)', 'test_cascade_from_child (delete.tests.OnDeleteTests)', 'test_cascade_from_parent (delete.tests.OnDeleteTests)', 'test_cascade_nullable (delete.tests.OnDeleteTests)', 'test_do_nothing (delete.tests.OnDeleteTests)', 'test_do_nothing_qscount (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_down (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_up (delete.tests.OnDeleteTests)', 'test_non_callable (delete.tests.OnDeleteTests)', 'test_o2o_setnull (delete.tests.OnDeleteTests)', 'test_protect (delete.tests.OnDeleteTests)', 'test_protect_multiple (delete.tests.OnDeleteTests)', 'test_protect_path (delete.tests.OnDeleteTests)', 'test_restrict (delete.tests.OnDeleteTests)', 'test_restrict_gfk_no_fast_delete (delete.tests.OnDeleteTests)', 'test_restrict_multiple (delete.tests.OnDeleteTests)', 'test_restrict_path_cascade_direct (delete.tests.OnDeleteTests)', 'test_restrict_path_cascade_indirect (delete.tests.OnDeleteTests)', 'test_restrict_path_cascade_indirect_diamond (delete.tests.OnDeleteTests)', 'test_setdefault (delete.tests.OnDeleteTests)', 'test_setdefault_none (delete.tests.OnDeleteTests)', 'test_setnull (delete.tests.OnDeleteTests)', 'test_setnull_from_child (delete.tests.OnDeleteTests)', 'test_setnull_from_parent (delete.tests.OnDeleteTests)', 'test_setvalue (delete.tests.OnDeleteTests)', 'test_bulk (delete.tests.DeletionTests)', 'test_can_defer_constraint_checks (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents_relationships (delete.tests.DeletionTests)', 'test_deletion_order (delete.tests.DeletionTests)', 'test_hidden_related (delete.tests.DeletionTests)', 'test_instance_update (delete.tests.DeletionTests)', 'test_large_delete (delete.tests.DeletionTests)', 'test_large_delete_related (delete.tests.DeletionTests)', 'test_m2m (delete.tests.DeletionTests)', 'test_model_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_only_referenced_fields_selected (delete.tests.DeletionTests)', 'test_proxied_model_duplicate_queries (delete.tests.DeletionTests)', 'test_queryset_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_relational_post_delete_signals_happen_before_parent_object (delete.tests.DeletionTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12965: resolved: False
+2026-01-09 05:57:25,070 - INFO - Attempting to stop container sweb.eval.django__django-12965.moracode-run-007...
+2026-01-09 05:57:40,354 - INFO - Attempting to remove container sweb.eval.django__django-12965.moracode-run-007...
+2026-01-09 05:57:40,423 - INFO - Container sweb.eval.django__django-12965.moracode-run-007 removed.

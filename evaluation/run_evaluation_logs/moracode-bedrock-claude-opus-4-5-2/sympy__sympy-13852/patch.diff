@@ -1,0 +1,182 @@
+diff --git a/sympy/functions/special/tests/test_polylog_evaluation.py b/sympy/functions/special/tests/test_polylog_evaluation.py
+new file mode 100644
+index 0000000000..4cd92feb37
+--- /dev/null
++++ b/sympy/functions/special/tests/test_polylog_evaluation.py
+@@ -0,0 +1,126 @@
++"""
++Tests for polylog evaluation improvements.
++
++This module tests:
++1. polylog(2, 1/2) evaluates to pi**2/12 - log(2)**2/2
++2. expand_func(polylog(1, z)) returns -log(1-z) without exp_polar
++3. Derivative consistency for polylog(1, z) expansion
++"""
++from sympy import (Symbol, Rational, pi, log, expand_func, polylog, S, I, 
++                   simplify, diff, exp_polar)
++
++
++class TestPolylogEvaluation:
++    """Test class for polylog evaluation improvements."""
++
++    def test_polylog_2_half_evaluation(self):
++        """Test that polylog(2, 1/2) evaluates to the known closed form."""
++        result = polylog(2, Rational(1, 2))
++        expected = pi**2/12 - log(2)**2/2
++        assert result == expected
++
++    def test_polylog_2_half_with_S_Half(self):
++        """Test that polylog(2, S.Half) also works."""
++        result = polylog(2, S.Half)
++        expected = pi**2/12 - log(2)**2/2
++        assert result == expected
++
++    def test_polylog_1_expand_no_exp_polar(self):
++        """Test that expand_func(polylog(1, z)) returns -log(1-z) without exp_polar."""
++        z = Symbol('z')
++        result = expand_func(polylog(1, z))
++        expected = -log(1 - z)
++        assert result == expected
++        # Verify exp_polar is not in the result
++        assert not result.has(exp_polar)
++
++    def test_polylog_1_derivative_consistency(self):
++        """Test that polylog(1, z) and its expansion have consistent derivatives.
++        
++        Previously, expand_func(polylog(1, z)) returned -log(z*exp_polar(-I*pi) + 1)
++        which caused the derivative to not simplify to 0 when subtracted from
++        the derivative of polylog(1, z).
++        """
++        z = Symbol('z')
++        # polylog(1, z) has derivative polylog(0, z)/z with respect to z
++        # which is (z/(1-z))/z = 1/(1-z)
++        # And -log(1-z).diff(z) = 1/(1-z)
++        
++        # The derivative of polylog(1, z), expanded
++        deriv_polylog = expand_func(diff(polylog(1, z), z))
++        
++        # The derivative of -log(1-z)
++        expanded = expand_func(polylog(1, z))
++        deriv_expanded = diff(expanded, z)
++        
++        # Both should simplify to the same thing
++        diff_result = simplify(deriv_polylog - deriv_expanded)
++        assert diff_result == 0
++
++    def test_polylog_1_at_specific_values(self):
++        """Test polylog(1, z) expansion at specific values."""
++        # polylog(1, 0) should be 0 (from eval)
++        assert polylog(1, 0) == 0
++        
++        # expand_func(polylog(1, z)) at z=0 should give -log(1) = 0
++        z = Symbol('z')
++        expanded = expand_func(polylog(1, z))
++        assert expanded.subs(z, 0) == 0
++
++    def test_polylog_other_special_values_unchanged(self):
++        """Ensure other polylog special values still work."""
++        from sympy import zeta, dirichlet_eta
++        s = Symbol('s')
++        
++        # polylog(s, 0) = 0
++        assert polylog(s, 0) == 0
++        
++        # polylog(s, 1) = zeta(s)
++        assert polylog(s, 1) == zeta(s)
++        
++        # polylog(s, -1) = -dirichlet_eta(s)
++        assert polylog(s, -1) == -dirichlet_eta(s)
++
++    def test_polylog_expand_func_negative_integers(self):
++        """Test that expand_func still works for negative integer s values."""
++        z = Symbol('z')
++        
++        # polylog(0, z) = z/(1-z)
++        result = expand_func(polylog(0, z))
++        expected = z/(1 - z)
++        assert simplify(result - expected) == 0
++        
++        # polylog(-1, z) = z/(1-z)^2 + z/(1-z) = z/(1-z)^2
++        result = expand_func(polylog(-1, z))
++        # This should expand to z**2/(1-z)**2 + z/(1-z)
++        expected = z**2/(1 - z)**2 + z/(1 - z)
++        assert simplify(result - expected) == 0
++
++
++def test_polylog_2_half_evaluation():
++    """Test that polylog(2, 1/2) evaluates to the known closed form."""
++    result = polylog(2, Rational(1, 2))
++    expected = pi**2/12 - log(2)**2/2
++    assert result == expected
++
++
++def test_polylog_1_expand_no_exp_polar():
++    """Test that expand_func(polylog(1, z)) returns -log(1-z) without exp_polar."""
++    z = Symbol('z')
++    result = expand_func(polylog(1, z))
++    expected = -log(1 - z)
++    assert result == expected
++    # Verify exp_polar is not in the result
++    assert not result.has(exp_polar)
++
++
++def test_polylog_1_derivative_consistency():
++    """Test derivative consistency between polylog(1, z) and its expansion."""
++    z = Symbol('z')
++    
++    deriv_polylog = expand_func(diff(polylog(1, z), z))
++    expanded = expand_func(polylog(1, z))
++    deriv_expanded = diff(expanded, z)
++    
++    diff_result = simplify(deriv_polylog - deriv_expanded)
++    assert diff_result == 0
+diff --git a/sympy/functions/special/tests/test_zeta_functions.py b/sympy/functions/special/tests/test_zeta_functions.py
+index 3911dadd10..697d2a0d72 100644
+--- a/sympy/functions/special/tests/test_zeta_functions.py
++++ b/sympy/functions/special/tests/test_zeta_functions.py
+@@ -128,7 +128,10 @@ def test_polylog_expansion():
+     assert polylog(s, 1) == zeta(s)
+     assert polylog(s, -1) == -dirichlet_eta(s)
+ 
+-    assert myexpand(polylog(1, z), -log(1 + exp_polar(-I*pi)*z))
++    # polylog(2, 1/2) should evaluate to pi**2/12 - log(2)**2/2
++    assert polylog(2, Rational(1, 2)) == pi**2/12 - log(2)**2/2
++
++    assert myexpand(polylog(1, z), -log(1 - z))
+     assert myexpand(polylog(0, z), z/(1 - z))
+     assert myexpand(polylog(-1, z), z**2/(1 - z)**2 + z/(1 - z))
+     assert myexpand(polylog(-5, z), None)
+diff --git a/sympy/functions/special/zeta_functions.py b/sympy/functions/special/zeta_functions.py
+index b8e2b66195..16406582bd 100644
+--- a/sympy/functions/special/zeta_functions.py
++++ b/sympy/functions/special/zeta_functions.py
+@@ -253,7 +253,7 @@ class polylog(Function):
+     >>> from sympy import expand_func
+     >>> from sympy.abc import z
+     >>> expand_func(polylog(1, z))
+-    -log(z*exp_polar(-I*pi) + 1)
++    -log(1 - z)
+     >>> expand_func(polylog(0, z))
+     z/(-z + 1)
+ 
+@@ -278,6 +278,11 @@ def eval(cls, s, z):
+         elif z == 0:
+             return 0
+ 
++        # special value: Li_2(1/2) = pi**2/12 - log(2)**2/2
++        if s == 2:
++            if z == S.Half:
++                return pi**2/12 - log(2)**2/2
++
+     def fdiff(self, argindex=1):
+         s, z = self.args
+         if argindex == 2:
+@@ -291,7 +296,7 @@ def _eval_expand_func(self, **hints):
+         from sympy import log, expand_mul, Dummy, exp_polar, I
+         s, z = self.args
+         if s == 1:
+-            return -log(1 + exp_polar(-I*pi)*z)
++            return -log(1 - z)
+         if s.is_Integer and s <= 0:
+             u = Dummy('u')
+             start = u/(1 - u)

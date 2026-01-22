@@ -1,0 +1,97 @@
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index 1b8005e1d2..b62a9103ae 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -507,7 +507,7 @@ def _eval_evalf(self, prec):
+             func = getattr(mpmath, fname)
+         except (AttributeError, KeyError):
+             try:
+-                return Float(self._imp_(*self.args), prec)
++                return Float(self._imp_(*[i.evalf(mlib.libmpf.prec_to_dps(prec)) for i in self.args]), prec)
+             except (AttributeError, TypeError, ValueError):
+                 return
+ 
+diff --git a/sympy/core/tests/test_evalf_implemented_function.py b/sympy/core/tests/test_evalf_implemented_function.py
+new file mode 100644
+index 0000000000..c4129b5ec5
+--- /dev/null
++++ b/sympy/core/tests/test_evalf_implemented_function.py
+@@ -0,0 +1,78 @@
++"""
++Tests for evalf with implemented_function - specifically testing
++that evalf calls _imp_ recursively for nested implemented functions.
++"""
++
++from sympy.utilities.lambdify import implemented_function
++from sympy import Function, Symbol
++
++
++class TestImplementedFunctionEvalfRecursive:
++    """Test class for recursive evalf of implemented functions."""
++
++    def test_implemented_function_evalf_composition(self):
++        """Test that evalf works correctly for composition of implemented functions.
++        
++        This is a regression test for the issue where f(g(2)).evalf() returned
++        the unevaluated expression f(g(2)) instead of the numerical result.
++        
++        See: https://stackoverflow.com/questions/41818842
++        """
++        f = implemented_function('f', lambda x: x ** 2)
++        g = implemented_function('g', lambda x: 2 * x)
++        
++        # Basic evaluations should work
++        assert f(2).evalf() == 4.0
++        assert g(2).evalf() == 4.0
++        
++        # Composition should also evaluate correctly
++        # f(g(2)) = f(4) = 16
++        result = f(g(2)).evalf()
++        assert result == 16.0
++
++    def test_implemented_function_evalf_triple_composition(self):
++        """Test evalf with triple composition of implemented functions."""
++        f = implemented_function('f', lambda x: x ** 2)
++        g = implemented_function('g', lambda x: 2 * x)
++        h = implemented_function('h', lambda x: x + 1)
++        
++        # h(2) = 3, g(h(2)) = g(3) = 6, f(g(h(2))) = f(6) = 36
++        result = f(g(h(2))).evalf()
++        assert result == 36.0
++
++    def test_implemented_function_evalf_with_symbolic_stays_symbolic(self):
++        """Test that symbolic arguments don't get wrongly evaluated."""
++        f = implemented_function('f', lambda x: x ** 2)
++        x = Symbol('x')
++        
++        # Should remain symbolic
++        result = f(x).evalf()
++        assert result == f(x)
++
++    def test_implemented_function_evalf_nested_with_float(self):
++        """Test evalf with nested functions and float input."""
++        f = implemented_function('f', lambda x: x ** 2)
++        g = implemented_function('g', lambda x: 2.5 * x)
++        
++        # g(2) = 5.0, f(g(2)) = f(5.0) = 25.0
++        result = f(g(2)).evalf()
++        assert abs(result - 25.0) < 1e-10
++
++
++def test_implemented_function_evalf_composition():
++    """Standalone test function for evalf composition."""
++    f = implemented_function('f', lambda x: x ** 2)
++    g = implemented_function('g', lambda x: 2 * x)
++    
++    assert f(2).evalf() == 4.0
++    assert g(2).evalf() == 4.0
++    assert f(g(2)).evalf() == 16.0
++
++
++def test_implemented_function_evalf_triple_nesting():
++    """Test deeply nested implemented functions."""
++    f = implemented_function('f', lambda x: x + 1)
++    
++    # f(f(f(0))) = f(f(1)) = f(2) = 3
++    result = f(f(f(0))).evalf()
++    assert result == 3.0

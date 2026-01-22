@@ -1,0 +1,71 @@
+2026-01-09 06:28:50,294 - INFO - Creating container for sphinx-doc__sphinx-8459...
+2026-01-09 06:28:50,343 - INFO - Container for sphinx-doc__sphinx-8459 created: a88ee779c06659a536d0662bc14e7c010c9db3fbd6816f3d74b7878c2f3ec572
+2026-01-09 06:28:50,458 - INFO - Container for sphinx-doc__sphinx-8459 started: a88ee779c06659a536d0662bc14e7c010c9db3fbd6816f3d74b7878c2f3ec572
+2026-01-09 06:28:50,458 - INFO - Intermediate patch for sphinx-doc__sphinx-8459 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8459/patch.diff, now applying to container...
+2026-01-09 06:28:50,559 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/ext/autodoc/typehints.py...
+Checking patch tests/roots/test-ext-autodoc/autodoc_type_aliases.rst...
+Checking patch tests/test_ext_autodoc_configs.py...
+Applied patch sphinx/ext/autodoc/typehints.py cleanly.
+Applied patch tests/roots/test-ext-autodoc/autodoc_type_aliases.rst cleanly.
+Applied patch tests/test_ext_autodoc_configs.py cleanly.
+
+2026-01-09 06:28:51,717 - INFO - Git diff before:
+diff --git a/sphinx/ext/autodoc/typehints.py b/sphinx/ext/autodoc/typehints.py
+index 70cbc3ba1..e6451b52c 100644
+--- a/sphinx/ext/autodoc/typehints.py
++++ b/sphinx/ext/autodoc/typehints.py
+@@ -27,7 +27,7 @@ def record_typehints(app: Sphinx, objtype: str, name: str, obj: Any,
+         if callable(obj):
+             annotations = app.env.temp_data.setdefault('annotations', {})
+             annotation = annotations.setdefault(name, OrderedDict())
+-            sig = inspect.signature(obj)
++            sig = inspect.signature(obj, type_aliases=app.config.autodoc_type_aliases)
+             for param in sig.parameters.values():
+                 if param.annotation is not param.empty:
+                     annotation[param.name] = typing.stringify(param.annotation)
+diff --git a/tests/test_ext_autodoc_configs.py b/tests/test_ext_autodoc_configs.py
+index 496059b7c..487a4bedd 100644
+--- a/tests/test_ext_autodoc_configs.py
++++ b/tests/test_ext_autodoc_configs.py
+@@ -921,3 +921,16 @@ def test_autodoc_default_options_with_values(app):
+         assert '      list of weak references to the object (if defined)' not in actual
+     assert '   .. py:method:: CustomIter.snafucate()' not in actual
+     assert '      Makes this snafucated.' not in actual
++
++
++@pytest.mark.skipif(sys.version_info < (3, 7), reason='python 3.7+ is required.')
++@pytest.mark.sphinx('text', testroot='ext-autodoc',
++                    confoverrides={'autodoc_typehints': "description",
++                                   'autodoc_type_aliases': {'myint': 'myint'}})
++def test_autodoc_type_aliases_with_typehints_description(app):
++    """Test autodoc_type_aliases works when autodoc_typehints='description'."""
++    app.build()
++    context = (app.outdir / 'autodoc_type_aliases.txt').read_text()
++    # Check that type aliases are applied in the description typehints
++    assert 'myint' in context
++    assert 'target.annotations.sum(x, y)' in context
+2026-01-09 06:28:51,717 - INFO - Eval script for sphinx-doc__sphinx-8459 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8459/eval.sh; copying to container...
+2026-01-09 06:28:55,681 - INFO - Test runtime: 3.92 seconds
+2026-01-09 06:28:55,681 - INFO - Test output for sphinx-doc__sphinx-8459 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8459/test_output.txt
+2026-01-09 06:28:55,725 - INFO - Git diff after:
+diff --git a/sphinx/ext/autodoc/typehints.py b/sphinx/ext/autodoc/typehints.py
+index 70cbc3ba1..e6451b52c 100644
+--- a/sphinx/ext/autodoc/typehints.py
++++ b/sphinx/ext/autodoc/typehints.py
+@@ -27,7 +27,7 @@ def record_typehints(app: Sphinx, objtype: str, name: str, obj: Any,
+         if callable(obj):
+             annotations = app.env.temp_data.setdefault('annotations', {})
+             annotation = annotations.setdefault(name, OrderedDict())
+-            sig = inspect.signature(obj)
++            sig = inspect.signature(obj, type_aliases=app.config.autodoc_type_aliases)
+             for param in sig.parameters.values():
+                 if param.annotation is not param.empty:
+                     annotation[param.name] = typing.stringify(param.annotation)
+2026-01-09 06:28:55,725 - INFO - Git diff changed after running eval script
+2026-01-09 06:28:55,725 - INFO - Grading answer for sphinx-doc__sphinx-8459...
+2026-01-09 06:28:55,729 - INFO - report: {'sphinx-doc__sphinx-8459': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_ext_autodoc_configs.py::test_autodoc_typehints_description_and_type_aliases'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_ext_autodoc_configs.py::test_autoclass_content_class', 'tests/test_ext_autodoc_configs.py::test_autoclass_content_init', 'tests/test_ext_autodoc_configs.py::test_autoclass_content_both', 'tests/test_ext_autodoc_configs.py::test_autodoc_inherit_docstrings', 'tests/test_ext_autodoc_configs.py::test_autodoc_docstring_signature', 'tests/test_ext_autodoc_configs.py::test_autoclass_content_and_docstring_signature_class', 'tests/test_ext_autodoc_configs.py::test_autoclass_content_and_docstring_signature_init', 'tests/test_ext_autodoc_configs.py::test_autoclass_content_and_docstring_signature_both', 'tests/test_ext_autodoc_configs.py::test_mocked_module_imports', 'tests/test_ext_autodoc_configs.py::test_autodoc_typehints_signature', 'tests/test_ext_autodoc_configs.py::test_autodoc_typehints_none', 'tests/test_ext_autodoc_configs.py::test_autodoc_typehints_none_for_overload', 'tests/test_ext_autodoc_configs.py::test_autodoc_typehints_description', 'tests/test_ext_autodoc_configs.py::test_autodoc_typehints_description_for_invalid_node', 'tests/test_ext_autodoc_configs.py::test_autodoc_type_aliases', 'tests/test_ext_autodoc_configs.py::test_autodoc_default_options', 'tests/test_ext_autodoc_configs.py::test_autodoc_default_options_with_values'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8459: resolved: True
+2026-01-09 06:28:55,729 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8459.moracode-run-007...
+2026-01-09 06:29:10,873 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8459.moracode-run-007...
+2026-01-09 06:29:10,895 - INFO - Container sweb.eval.sphinx-doc__sphinx-8459.moracode-run-007 removed.

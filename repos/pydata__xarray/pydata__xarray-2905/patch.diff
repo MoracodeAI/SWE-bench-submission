@@ -1,0 +1,147 @@
+diff --git a/xarray/core/variable.py b/xarray/core/variable.py
+index 45553eb9..8f6d8cc1 100644
+--- a/xarray/core/variable.py
++++ b/xarray/core/variable.py
+@@ -218,7 +218,8 @@ def as_compatible_data(data, fastpath=False):
+         data = np.timedelta64(getattr(data, "value", data), "ns")
+ 
+     # we don't want nested self-described arrays
+-    data = getattr(data, "values", data)
++    if isinstance(data, (pd.Series, pd.DataFrame)):
++        data = data.values
+ 
+     if isinstance(data, np.ma.MaskedArray):
+         mask = np.ma.getmaskarray(data)
+diff --git a/xarray/tests/test_variable_setitem_values.py b/xarray/tests/test_variable_setitem_values.py
+new file mode 100644
+index 00000000..9b6ad242
+--- /dev/null
++++ b/xarray/tests/test_variable_setitem_values.py
+@@ -0,0 +1,127 @@
++"""Test that Variable.__setitem__ does not coerce types on objects with a values property.
++
++Regression test for GitHub issue:
++https://github.com/pydata/xarray/issues/2746
++
++Variable.__setitem__ was coercing types on objects with a `.values` property, 
++preventing storing objects inside arrays of `dtype==object` when the RHS 
++has a `.values` attribute.
++"""
++
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray import DataArray, Variable
++
++
++class TestSetitemWithValuesProperty:
++    """Test that objects with a .values property are not incorrectly coerced."""
++
++    def test_setitem_object_with_values_property(self):
++        """Test that assigning an object with a .values property stores the object itself.
++        
++        This is a regression test for GH issue where objects with a `.values` attribute
++        would have that attribute extracted instead of storing the object.
++        """
++
++        class HasValues:
++            """A simple class with a .values property."""
++            values = 5
++
++        da = DataArray([None], dims=["dim_0"])
++        obj = HasValues()
++        da.loc[{"dim_0": 0}] = obj
++
++        # The DataArray should contain the HasValues object itself,
++        # not the .values attribute (5)
++        assert da.values[0] is obj
++        assert isinstance(da.values[0], HasValues)
++
++    def test_setitem_set_without_values_property(self):
++        """Test that assigning a set (no .values property) works correctly."""
++        da = DataArray([None], dims=["dim_0"])
++        da.loc[{"dim_0": 0}] = set()
++
++        assert da.values[0] == set()
++        assert isinstance(da.values[0], set)
++
++    def test_setitem_object_with_values_property_variable(self):
++        """Test the same issue at the Variable level."""
++
++        class HasValues:
++            values = 42
++
++        v = Variable(["x"], np.array([None], dtype=object))
++        obj = HasValues()
++        v[{"x": 0}] = obj
++
++        # The Variable should contain the HasValues object itself
++        assert v.values[0] is obj
++        assert isinstance(v.values[0], HasValues)
++
++    def test_setitem_multiple_objects_with_values_property(self):
++        """Test storing multiple objects with .values properties."""
++
++        class ModelResult:
++            """Simulates an object like lmfit's ModelResult which has a .values property."""
++            def __init__(self, name):
++                self.name = name
++                self.values = {"param": 1.0}
++
++        da = DataArray([None, None, None], dims=["x"])
++        
++        results = [ModelResult(f"result_{i}") for i in range(3)]
++        for i, result in enumerate(results):
++            da.loc[{"x": i}] = result
++
++        for i in range(3):
++            assert da.values[i] is results[i]
++            assert da.values[i].name == f"result_{i}"
++
++    def test_setitem_pandas_series_still_extracts_values(self):
++        """Test that pandas Series .values are still correctly extracted."""
++        import pandas as pd
++
++        da = DataArray(np.zeros((3,)), dims=["x"])
++        series = pd.Series([1, 2, 3])
++        
++        # When assigning a pandas Series to a numeric DataArray slice,
++        # the values should be extracted properly
++        v = Variable(["x"], np.zeros(3))
++        v[:] = series
++        
++        np.testing.assert_array_equal(v.values, [1, 2, 3])
++
++    def test_setitem_dataframe_still_works(self):
++        """Test that pandas DataFrame .values are still correctly extracted."""
++        import pandas as pd
++
++        df = pd.DataFrame([[1, 2], [3, 4]])
++        v = Variable(["x", "y"], np.zeros((2, 2)))
++        v[:] = df
++        
++        np.testing.assert_array_equal(v.values, [[1, 2], [3, 4]])
++
++    def test_object_dtype_preserved(self):
++        """Test that object dtype arrays can store arbitrary objects."""
++
++        class CustomObject:
++            values = "should not be extracted"
++            
++            def __init__(self, data):
++                self.data = data
++
++        # Create an object dtype array
++        da = DataArray(np.array([None, None], dtype=object), dims=["x"])
++        
++        obj1 = CustomObject("first")
++        obj2 = CustomObject("second")
++        
++        da[0] = obj1
++        da[1] = obj2
++        
++        assert da.values[0] is obj1
++        assert da.values[1] is obj2
++        assert da.values[0].data == "first"
++        assert da.values[1].data == "second"

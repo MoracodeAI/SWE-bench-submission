@@ -1,0 +1,105 @@
+2026-01-09 06:02:13,781 - INFO - Creating container for django__django-14007...
+2026-01-09 06:02:13,841 - INFO - Container for django__django-14007 created: ead1ffc048d93affceccd026962d4db6f8b7edebb4e5466e18947314368a4d6e
+2026-01-09 06:02:13,970 - INFO - Container for django__django-14007 started: ead1ffc048d93affceccd026962d4db6f8b7edebb4e5466e18947314368a4d6e
+2026-01-09 06:02:13,971 - INFO - Intermediate patch for django__django-14007 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14007/patch.diff, now applying to container...
+2026-01-09 06:02:14,082 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/base.py...
+Checking patch django/db/models/query.py...
+Checking patch tests/custom_pk/test_returning_converter.py...
+Applied patch django/db/models/base.py cleanly.
+Applied patch django/db/models/query.py cleanly.
+Applied patch tests/custom_pk/test_returning_converter.py cleanly.
+
+2026-01-09 06:02:20,535 - INFO - Git diff before:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 55b1691166..3da7ecfdf4 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -872,6 +872,10 @@ class Model(metaclass=ModelBase):
+             results = self._do_insert(cls._base_manager, using, fields, returning_fields, raw)
+             if results:
+                 for value, field in zip(results[0], returning_fields):
++                    if value is not None:
++                        converters = field.get_db_converters(connections[using])
++                        for converter in converters:
++                            value = converter(value, field, connections[using])
+                     setattr(self, field.attname, value)
+         return updated
+ 
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 387deca527..8c370900db 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -505,6 +505,10 @@ class QuerySet:
+                 for obj_with_pk, results in zip(objs_with_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
+                         if field != opts.pk:
++                            if result is not None:
++                                converters = field.get_db_converters(connection)
++                                for converter in converters:
++                                    result = converter(result, field, connection)
+                             setattr(obj_with_pk, field.attname, result)
+                 for obj_with_pk in objs_with_pk:
+                     obj_with_pk._state.adding = False
+@@ -518,6 +522,10 @@ class QuerySet:
+                     assert len(returned_columns) == len(objs_without_pk)
+                 for obj_without_pk, results in zip(objs_without_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
++                        if result is not None:
++                            converters = field.get_db_converters(connection)
++                            for converter in converters:
++                                result = converter(result, field, connection)
+                         setattr(obj_without_pk, field.attname, result)
+                     obj_without_pk._state.adding = False
+                     obj_without_pk._state.db = self.db
+2026-01-09 06:02:20,536 - INFO - Eval script for django__django-14007 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14007/eval.sh; copying to container...
+2026-01-09 06:02:25,479 - INFO - Test runtime: 4.90 seconds
+2026-01-09 06:02:25,479 - INFO - Test output for django__django-14007 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14007/test_output.txt
+2026-01-09 06:02:25,528 - INFO - Git diff after:
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 55b1691166..3da7ecfdf4 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -872,6 +872,10 @@ class Model(metaclass=ModelBase):
+             results = self._do_insert(cls._base_manager, using, fields, returning_fields, raw)
+             if results:
+                 for value, field in zip(results[0], returning_fields):
++                    if value is not None:
++                        converters = field.get_db_converters(connections[using])
++                        for converter in converters:
++                            value = converter(value, field, connections[using])
+                     setattr(self, field.attname, value)
+         return updated
+ 
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 387deca527..8c370900db 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -505,6 +505,10 @@ class QuerySet:
+                 for obj_with_pk, results in zip(objs_with_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
+                         if field != opts.pk:
++                            if result is not None:
++                                converters = field.get_db_converters(connection)
++                                for converter in converters:
++                                    result = converter(result, field, connection)
+                             setattr(obj_with_pk, field.attname, result)
+                 for obj_with_pk in objs_with_pk:
+                     obj_with_pk._state.adding = False
+@@ -518,6 +522,10 @@ class QuerySet:
+                     assert len(returned_columns) == len(objs_without_pk)
+                 for obj_without_pk, results in zip(objs_without_pk, returned_columns):
+                     for result, field in zip(results, opts.db_returning_fields):
++                        if result is not None:
++                            converters = field.get_db_converters(connection)
++                            for converter in converters:
++                                result = converter(result, field, connection)
+                         setattr(obj_without_pk, field.attname, result)
+                     obj_without_pk._state.adding = False
+                     obj_without_pk._state.db = self.db
+2026-01-09 06:02:25,528 - INFO - Grading answer for django__django-14007...
+2026-01-09 06:02:25,529 - INFO - report: {'django__django-14007': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_auto_field_subclass_create (custom_pk.tests.CustomPKTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Get can accept pk or the real attribute name', 'Custom pks work with in_bulk, both for integer and non-integer types', 'pk and attribute name are available on the model', 'Both pk and custom attribute_name can be used in filter and friends', "Custom pk doesn't affect related_name based lookups", 'Queries across tables, involving primary key', 'custom pks do not affect save', 'test_custom_field_pk (custom_pk.tests.CustomPKTests)', 'New objects can be created both with pk and the custom name', 'test_unicode_pk (custom_pk.tests.CustomPKTests)', 'test_unique_pk (custom_pk.tests.CustomPKTests)', 'test_zero_non_autoincrement_pk (custom_pk.tests.CustomPKTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14007: resolved: True
+2026-01-09 06:02:25,529 - INFO - Attempting to stop container sweb.eval.django__django-14007.moracode-run-007...
+2026-01-09 06:02:40,844 - INFO - Attempting to remove container sweb.eval.django__django-14007.moracode-run-007...
+2026-01-09 06:02:40,884 - INFO - Container sweb.eval.django__django-14007.moracode-run-007 removed.

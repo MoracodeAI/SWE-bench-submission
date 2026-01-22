@@ -1,0 +1,348 @@
+2026-01-09 06:28:34,438 - INFO - Creating container for sphinx-doc__sphinx-8056...
+2026-01-09 06:28:34,498 - INFO - Container for sphinx-doc__sphinx-8056 created: d32122d299b983fe888237edeca1e3044a128350dc679bd70e16b33791b2dbe6
+2026-01-09 06:28:34,620 - INFO - Container for sphinx-doc__sphinx-8056 started: d32122d299b983fe888237edeca1e3044a128350dc679bd70e16b33791b2dbe6
+2026-01-09 06:28:34,620 - INFO - Intermediate patch for sphinx-doc__sphinx-8056 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8056/patch.diff, now applying to container...
+2026-01-09 06:28:34,725 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/ext/napoleon/docstring.py...
+Checking patch tests/test_ext_napoleon_docstring.py...
+Applied patch sphinx/ext/napoleon/docstring.py cleanly.
+Applied patch tests/test_ext_napoleon_docstring.py cleanly.
+
+2026-01-09 06:28:35,890 - INFO - Git diff before:
+diff --git a/sphinx/ext/napoleon/docstring.py b/sphinx/ext/napoleon/docstring.py
+index b3daa06f1..178bca901 100644
+--- a/sphinx/ext/napoleon/docstring.py
++++ b/sphinx/ext/napoleon/docstring.py
+@@ -392,15 +392,26 @@ class GoogleDocstring:
+         lines = []
+         for _name, _type, _desc in fields:
+             _desc = self._strip_empty(_desc)
++
+             if any(_desc):
+                 _desc = self._fix_field_desc(_desc)
+-                field = ':%s %s: ' % (field_role, _name)
+-                lines.extend(self._format_block(field, _desc))
+-            else:
+-                lines.append(':%s %s:' % (field_role, _name))
+ 
+-            if _type:
+-                lines.append(':%s %s: %s' % (type_role, _name, _type))
++            # Check if the name contains multiple parameters (comma-separated)
++            _names = _name.split(", ") if _name else [_name]
++            for i, _name in enumerate(_names):
++                if i == 0:
++                    # First parameter gets the description
++                    if any(_desc):
++                        field = ':%s %s: ' % (field_role, _name)
++                        lines.extend(self._format_block(field, _desc))
++                    else:
++                        lines.append(':%s %s:' % (field_role, _name))
++                else:
++                    # Subsequent parameters in the same line get empty description
++                    lines.append(':%s %s:' % (field_role, _name))
++
++                if _type:
++                    lines.append(':%s %s: %s' % (type_role, _name, _type))
+         return lines + ['']
+ 
+     def _format_field(self, _name: str, _type: str, _desc: List[str]) -> List[str]:
+diff --git a/tests/test_ext_napoleon_docstring.py b/tests/test_ext_napoleon_docstring.py
+index bf3c878a8..1fc874fd9 100644
+--- a/tests/test_ext_napoleon_docstring.py
++++ b/tests/test_ext_napoleon_docstring.py
+@@ -2250,3 +2250,247 @@ class TestNumpyDocstring:
+         actual = numpy_docstring._escape_args_and_kwargs(name)
+ 
+         assert actual == expected
++
++
++class TestNumpyDocstringMultipleParameters:
++    """Test class for handling multiple parameters on one line in NumPy style docstrings.
++
++    This addresses the issue where combining multiple input parameters in a docstring
++    like 'x1, x2 : array_like' was not rendered correctly.
++    """
++
++    def test_multiple_parameters_on_one_line_with_use_param(self):
++        """Test that multiple parameters on one line are split correctly when napoleon_use_param=True."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_on_one_line_with_optional(self):
++        """Test that multiple parameters with 'optional' keyword are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like, optional
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`, *optional*
++:param x2:
++:type x2: :class:`array_like`, *optional*
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_without_description(self):
++        """Test multiple parameters without description."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : int
++"""
++        expected = """\
++:param x1:
++:type x1: :class:`int`
++:param x2:
++:type x2: :class:`int`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_three_parameters_on_one_line(self):
++        """Test that three parameters on one line are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x, y, z : float
++    Coordinates.
++"""
++        expected = """\
++:param x: Coordinates.
++:type x: :class:`float`
++:param y:
++:type y: :class:`float`
++:param z:
++:type z: :class:`float`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_mixed_with_single(self):
++        """Test a mix of single and multiple parameters."""
++        docstring = """\
++Parameters
++----------
++first : int
++    First parameter.
++x1, x2 : array_like
++    Input arrays.
++last : str
++    Last parameter.
++"""
++        expected = """\
++:param first: First parameter.
++:type first: :class:`int`
++:param x1: Input arrays.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++:param last: Last parameter.
++:type last: :class:`str`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_use_param_false(self):
++        """Test that multiple parameters work with napoleon_use_param=False (default behavior)."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:Parameters: **x1, x2** (:class:`array_like`) -- Input arrays, description of `x1`, `x2`.
++"""
++        config = Config(napoleon_use_param=False)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++
++class TestNumpyDocstringMultipleParameters:
++    """Test class for handling multiple parameters on one line in NumPy style docstrings.
++
++    This addresses the issue where combining multiple input parameters in a docstring
++    like 'x1, x2 : array_like' was not rendered correctly.
++    """
++
++    def test_multiple_parameters_on_one_line_with_use_param(self):
++        """Test that multiple parameters on one line are split correctly when napoleon_use_param=True."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_on_one_line_with_optional(self):
++        """Test that multiple parameters with 'optional' keyword are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like, optional
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`, *optional*
++:param x2:
++:type x2: :class:`array_like`, *optional*
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_without_description(self):
++        """Test multiple parameters without description."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : int
++"""
++        expected = """\
++:param x1:
++:type x1: :class:`int`
++:param x2:
++:type x2: :class:`int`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_three_parameters_on_one_line(self):
++        """Test that three parameters on one line are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x, y, z : float
++    Coordinates.
++"""
++        expected = """\
++:param x: Coordinates.
++:type x: :class:`float`
++:param y:
++:type y: :class:`float`
++:param z:
++:type z: :class:`float`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_mixed_with_single(self):
++        """Test a mix of single and multiple parameters."""
++        docstring = """\
++Parameters
++----------
++first : int
++    First parameter.
++x1, x2 : array_like
++    Input arrays.
++last : str
++    Last parameter.
++"""
++        expected = """\
++:param first: First parameter.
++:type first: :class:`int`
++:param x1: Input arrays.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++:param last: Last parameter.
++:type last: :class:`str`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_use_param_false(self):
++        """Test that multiple parameters work with napoleon_use_param=False (default behavior)."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:Parameters: **x1, x2** (:class:`array_like`) -- Input arrays, description of `x1`, `x2`.
++"""
++        config = Config(napoleon_use_param=False)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
+2026-01-09 06:28:35,890 - INFO - Eval script for sphinx-doc__sphinx-8056 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8056/eval.sh; copying to container...
+2026-01-09 06:28:39,597 - INFO - Test runtime: 3.67 seconds
+2026-01-09 06:28:39,597 - INFO - Test output for sphinx-doc__sphinx-8056 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8056/test_output.txt
+2026-01-09 06:28:39,643 - INFO - Git diff after:
+diff --git a/sphinx/ext/napoleon/docstring.py b/sphinx/ext/napoleon/docstring.py
+index b3daa06f1..178bca901 100644
+--- a/sphinx/ext/napoleon/docstring.py
++++ b/sphinx/ext/napoleon/docstring.py
+@@ -392,15 +392,26 @@ class GoogleDocstring:
+         lines = []
+         for _name, _type, _desc in fields:
+             _desc = self._strip_empty(_desc)
++
+             if any(_desc):
+                 _desc = self._fix_field_desc(_desc)
+-                field = ':%s %s: ' % (field_role, _name)
+-                lines.extend(self._format_block(field, _desc))
+-            else:
+-                lines.append(':%s %s:' % (field_role, _name))
+ 
+-            if _type:
+-                lines.append(':%s %s: %s' % (type_role, _name, _type))
++            # Check if the name contains multiple parameters (comma-separated)
++            _names = _name.split(", ") if _name else [_name]
++            for i, _name in enumerate(_names):
++                if i == 0:
++                    # First parameter gets the description
++                    if any(_desc):
++                        field = ':%s %s: ' % (field_role, _name)
++                        lines.extend(self._format_block(field, _desc))
++                    else:
++                        lines.append(':%s %s:' % (field_role, _name))
++                else:
++                    # Subsequent parameters in the same line get empty description
++                    lines.append(':%s %s:' % (field_role, _name))
++
++                if _type:
++                    lines.append(':%s %s: %s' % (type_role, _name, _type))
+         return lines + ['']
+ 
+     def _format_field(self, _name: str, _type: str, _desc: List[str]) -> List[str]:
+2026-01-09 06:28:39,643 - INFO - Git diff changed after running eval script
+2026-01-09 06:28:39,643 - INFO - Grading answer for sphinx-doc__sphinx-8056...
+2026-01-09 06:28:39,644 - INFO - report: {'sphinx-doc__sphinx-8056': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_multiple_parameters']}, 'PASS_TO_PASS': {'success': ['tests/test_ext_napoleon_docstring.py::NamedtupleSubclassTest::test_attributes_docstring', 'tests/test_ext_napoleon_docstring.py::InlineAttributeTest::test_class_data_member', 'tests/test_ext_napoleon_docstring.py::InlineAttributeTest::test_class_data_member_inline', 'tests/test_ext_napoleon_docstring.py::InlineAttributeTest::test_class_data_member_inline_no_type', 'tests/test_ext_napoleon_docstring.py::InlineAttributeTest::test_class_data_member_inline_ref_in_type', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_attributes_with_class_reference', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_code_block_in_returns_section', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_colon_in_return_type', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_custom_generic_sections', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_docstrings', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_keywords_with_types', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_kwargs_in_arguments', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_list_in_parameter_description', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_noindex', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_parameters_with_class_reference', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_raises_types', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_section_header_formatting', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_sphinx_admonitions', 'tests/test_ext_napoleon_docstring.py::GoogleDocstringTest::test_xrefs_in_return_type', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_colon_in_return_type', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_convert_numpy_type_spec', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_docstrings', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_list_in_parameter_description', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_parameter_types', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_parameters_with_class_reference', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_parameters_without_class_reference', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_raises_types', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_recombine_set_tokens', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_recombine_set_tokens_invalid', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_section_header_underline_length', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_see_also_refs', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_sphinx_admonitions', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_token_type', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_tokenize_type_spec', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_underscore_in_attribute', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_underscore_in_attribute_strip_signature_backslash', 'tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_xrefs_in_return_type', 'tests/test_ext_napoleon_docstring.py::TestNumpyDocstring::test_escape_args_and_kwargs[x,', 'tests/test_ext_napoleon_docstring.py::TestNumpyDocstring::test_escape_args_and_kwargs[*args,', 'tests/test_ext_napoleon_docstring.py::TestNumpyDocstring::test_escape_args_and_kwargs[*x,'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8056: resolved: False
+2026-01-09 06:28:39,644 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8056.moracode-run-007...
+2026-01-09 06:28:54,788 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8056.moracode-run-007...
+2026-01-09 06:28:54,810 - INFO - Container sweb.eval.sphinx-doc__sphinx-8056.moracode-run-007 removed.

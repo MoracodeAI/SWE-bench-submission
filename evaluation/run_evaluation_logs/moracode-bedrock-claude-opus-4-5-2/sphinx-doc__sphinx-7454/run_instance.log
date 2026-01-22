@@ -1,0 +1,71 @@
+2026-01-09 06:27:53,331 - INFO - Creating container for sphinx-doc__sphinx-7454...
+2026-01-09 06:27:53,381 - INFO - Container for sphinx-doc__sphinx-7454 created: 70aacad4c1bf0a676d1c62d3ec4db741624e8dffd700d0657ab0ac87f816d93f
+2026-01-09 06:27:53,495 - INFO - Container for sphinx-doc__sphinx-7454 started: 70aacad4c1bf0a676d1c62d3ec4db741624e8dffd700d0657ab0ac87f816d93f
+2026-01-09 06:27:53,495 - INFO - Intermediate patch for sphinx-doc__sphinx-7454 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7454/patch.diff, now applying to container...
+2026-01-09 06:27:53,592 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:80: trailing whitespace.
+        
+/tmp/patch.diff:86: trailing whitespace.
+        
+/tmp/patch.diff:90: trailing whitespace.
+        
+/tmp/patch.diff:101: trailing whitespace.
+        
+/tmp/patch.diff:106: trailing whitespace.
+        
+Checking patch sphinx/domains/python.py...
+Checking patch tests/test_domain_py_none_annotation.py...
+Applied patch sphinx/domains/python.py cleanly.
+Applied patch tests/test_domain_py_none_annotation.py cleanly.
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+
+2026-01-09 06:27:54,706 - INFO - Git diff before:
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 893bb0a22..9da36b093 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -71,8 +71,13 @@ pairindextypes = {
+ def _parse_annotation(annotation: str) -> List[Node]:
+     """Parse type annotation."""
+     def make_xref(text: str) -> addnodes.pending_xref:
++        if text == 'None':
++            # None is not a type, so use obj role instead.
++            reftype = 'obj'
++        else:
++            reftype = 'class'
+         return pending_xref('', nodes.Text(text),
+-                            refdomain='py', reftype='class', reftarget=text)
++                            refdomain='py', reftype=reftype, reftarget=text)
+ 
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+2026-01-09 06:27:54,706 - INFO - Eval script for sphinx-doc__sphinx-7454 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7454/eval.sh; copying to container...
+2026-01-09 06:27:59,641 - INFO - Test runtime: 4.89 seconds
+2026-01-09 06:27:59,642 - INFO - Test output for sphinx-doc__sphinx-7454 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7454/test_output.txt
+2026-01-09 06:27:59,686 - INFO - Git diff after:
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 893bb0a22..9da36b093 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -71,8 +71,13 @@ pairindextypes = {
+ def _parse_annotation(annotation: str) -> List[Node]:
+     """Parse type annotation."""
+     def make_xref(text: str) -> addnodes.pending_xref:
++        if text == 'None':
++            # None is not a type, so use obj role instead.
++            reftype = 'obj'
++        else:
++            reftype = 'class'
+         return pending_xref('', nodes.Text(text),
+-                            refdomain='py', reftype='class', reftarget=text)
++                            refdomain='py', reftype=reftype, reftarget=text)
+ 
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+2026-01-09 06:27:59,686 - INFO - Grading answer for sphinx-doc__sphinx-7454...
+2026-01-09 06:27:59,691 - INFO - report: {'sphinx-doc__sphinx-7454': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_domain_py.py::test_parse_annotation'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_domain_py.py::test_function_signatures', 'tests/test_domain_py.py::test_domain_py_xrefs', 'tests/test_domain_py.py::test_domain_py_objects', 'tests/test_domain_py.py::test_resolve_xref_for_properties', 'tests/test_domain_py.py::test_domain_py_find_obj', 'tests/test_domain_py.py::test_get_full_qualified_name', 'tests/test_domain_py.py::test_pyfunction_signature', 'tests/test_domain_py.py::test_pyfunction_signature_full', 'tests/test_domain_py.py::test_pyfunction_signature_full_py38', 'tests/test_domain_py.py::test_optional_pyfunction_signature', 'tests/test_domain_py.py::test_pyexception_signature', 'tests/test_domain_py.py::test_exceptions_module_is_ignored', 'tests/test_domain_py.py::test_pydata_signature', 'tests/test_domain_py.py::test_pydata_signature_old', 'tests/test_domain_py.py::test_pyobject_prefix', 'tests/test_domain_py.py::test_pydata', 'tests/test_domain_py.py::test_pyfunction', 'tests/test_domain_py.py::test_pymethod_options', 'tests/test_domain_py.py::test_pyclassmethod', 'tests/test_domain_py.py::test_pystaticmethod', 'tests/test_domain_py.py::test_pyattribute', 'tests/test_domain_py.py::test_pydecorator_signature', 'tests/test_domain_py.py::test_pydecoratormethod_signature', 'tests/test_domain_py.py::test_module_index', 'tests/test_domain_py.py::test_module_index_submodule', 'tests/test_domain_py.py::test_module_index_not_collapsed', 'tests/test_domain_py.py::test_modindex_common_prefix'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-7454: resolved: True
+2026-01-09 06:27:59,691 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-7454.moracode-run-007...
+2026-01-09 06:28:14,823 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-7454.moracode-run-007...
+2026-01-09 06:28:14,857 - INFO - Container sweb.eval.sphinx-doc__sphinx-7454.moracode-run-007 removed.

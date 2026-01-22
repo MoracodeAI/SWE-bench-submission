@@ -1,0 +1,50 @@
+diff --git a/django/contrib/auth/forms.py b/django/contrib/auth/forms.py
+index b9eb33329f..e6c88df167 100644
+--- a/django/contrib/auth/forms.py
++++ b/django/contrib/auth/forms.py
+@@ -56,6 +56,7 @@ class ReadOnlyPasswordHashField(forms.Field):
+ 
+     def __init__(self, *args, **kwargs):
+         kwargs.setdefault("required", False)
++        kwargs.setdefault("disabled", True)
+         super().__init__(*args, **kwargs)
+ 
+     def bound_data(self, data, initial):
+@@ -163,12 +164,6 @@ class UserChangeForm(forms.ModelForm):
+         if user_permissions:
+             user_permissions.queryset = user_permissions.queryset.select_related('content_type')
+ 
+-    def clean_password(self):
+-        # Regardless of what the user provides, return the initial value.
+-        # This is done here, rather than on the field, because the
+-        # field does not have access to the initial value
+-        return self.initial.get('password')
+-
+ 
+ class AuthenticationForm(forms.Form):
+     """
+diff --git a/tests/auth_tests/test_forms.py b/tests/auth_tests/test_forms.py
+index 88b4b32667..0da656635b 100644
+--- a/tests/auth_tests/test_forms.py
++++ b/tests/auth_tests/test_forms.py
+@@ -1025,6 +1025,20 @@ class ReadOnlyPasswordHashTest(SimpleTestCase):
+         self.assertFalse(field.has_changed('aaa', 'bbb'))
+ 
+ 
++class ReadOnlyPasswordHashFieldDisabledTest(SimpleTestCase):
++    """Tests for the disabled property on ReadOnlyPasswordHashField."""
++
++    def test_field_is_disabled_by_default(self):
++        """ReadOnlyPasswordHashField should be disabled by default."""
++        field = ReadOnlyPasswordHashField()
++        self.assertTrue(field.disabled)
++
++    def test_field_can_be_enabled(self):
++        """ReadOnlyPasswordHashField can be explicitly enabled."""
++        field = ReadOnlyPasswordHashField(disabled=False)
++        self.assertFalse(field.disabled)
++
++
+ class AdminPasswordChangeFormTest(TestDataMixin, TestCase):
+ 
+     @mock.patch('django.contrib.auth.password_validation.password_changed')

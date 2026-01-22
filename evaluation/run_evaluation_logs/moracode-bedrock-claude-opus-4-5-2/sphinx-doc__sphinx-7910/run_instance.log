@@ -1,0 +1,170 @@
+2026-01-09 06:28:14,981 - INFO - Creating container for sphinx-doc__sphinx-7910...
+2026-01-09 06:28:15,051 - INFO - Container for sphinx-doc__sphinx-7910 created: 6275127902b4478d990140115edf8aad2d5a1640ff6beea957c8a1bf3f92a2c4
+2026-01-09 06:28:15,164 - INFO - Container for sphinx-doc__sphinx-7910 started: 6275127902b4478d990140115edf8aad2d5a1640ff6beea957c8a1bf3f92a2c4
+2026-01-09 06:28:15,165 - INFO - Intermediate patch for sphinx-doc__sphinx-7910 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7910/patch.diff, now applying to container...
+2026-01-09 06:28:15,252 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:77: trailing whitespace.
+    
+/tmp/patch.diff:79: trailing whitespace.
+    with functools.wraps were not being documented even with 
+/tmp/patch.diff:82: trailing whitespace.
+    
+/tmp/patch.diff:89: trailing whitespace.
+        
+/tmp/patch.diff:104: trailing whitespace.
+        
+Checking patch sphinx/ext/napoleon/__init__.py...
+Checking patch tests/test_ext_napoleon.py...
+Applied patch sphinx/ext/napoleon/__init__.py cleanly.
+Applied patch tests/test_ext_napoleon.py cleanly.
+warning: 5 lines add whitespace errors.
+
+2026-01-09 06:28:16,391 - INFO - Git diff before:
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..4b0936fe7 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -430,15 +430,12 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+             cls_path, _, _ = qualname.rpartition('.')
+             if cls_path:
+                 try:
+-                    if '.' in cls_path:
+-                        import importlib
+-                        import functools
+-
+-                        mod = importlib.import_module(obj.__module__)
+-                        mod_path = cls_path.split('.')
+-                        cls = functools.reduce(getattr, mod_path, mod)
+-                    else:
+-                        cls = obj.__globals__[cls_path]
++                    import importlib
++                    import functools
++
++                    mod = importlib.import_module(obj.__module__)
++                    mod_path = cls_path.split('.')
++                    cls = functools.reduce(getattr, mod_path, mod)
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+diff --git a/tests/test_ext_napoleon.py b/tests/test_ext_napoleon.py
+index 7c3379757..1ef27f36e 100644
+--- a/tests/test_ext_napoleon.py
++++ b/tests/test_ext_napoleon.py
+@@ -9,6 +9,7 @@
+     :license: BSD, see LICENSE for details.
+ """
+ 
++import functools
+ import sys
+ from collections import namedtuple
+ from unittest import TestCase, mock
+@@ -17,6 +18,14 @@ from sphinx.application import Sphinx
+ from sphinx.ext.napoleon import _process_docstring, _skip_member, Config, setup
+ 
+ 
++def _my_decorator(func):
++    """A simple decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
+ def _private_doc():
+     """module._private_doc.DOCSTRING"""
+     pass
+@@ -67,6 +76,14 @@ class SampleError(Exception):
+         pass
+ 
+ 
++class SampleClassWithDecoratedInit:
++    """Sample class with a decorated __init__ method."""
++    @_my_decorator
++    def __init__(self):
++        """SampleClassWithDecoratedInit.__init__.DOCSTRING"""
++        pass
++
++
+ SampleNamedTuple = namedtuple('SampleNamedTuple', 'user_id block_type def_id')
+ 
+ 
+@@ -205,3 +222,42 @@ class SkipMemberTest(TestCase):
+     def test_module_special_undoc(self):
+         self.assertSkip('module', '__special_undoc__', __special_undoc__, True,
+                         'napoleon_include_special_with_doc')
++
++
++class DecoratedInitSkipMemberTest(TestCase):
++    """Test class for decorated __init__ methods.
++    
++    This test validates the fix for the issue where decorated __init__ methods
++    with functools.wraps were not being documented even with 
++    napoleon_include_init_with_doc = True.
++    """
++    
++    def test_decorated_init_with_doc(self):
++        """Test that decorated __init__ with docstring is included in docs."""
++        skip = True
++        app = mock.Mock()
++        app.config = Config()
++        app.config.napoleon_include_init_with_doc = True
++        
++        # _skip_member should return False to include __init__ in docs
++        result = _skip_member(
++            app, 'class', '__init__',
++            SampleClassWithDecoratedInit.__init__,
++            skip, mock.Mock()
++        )
++        self.assertFalse(result)
++
++    def test_decorated_init_without_config(self):
++        """Test that decorated __init__ is skipped when config is False."""
++        skip = True
++        app = mock.Mock()
++        app.config = Config()
++        app.config.napoleon_include_init_with_doc = False
++        
++        # _skip_member should return None (default behavior) when config is False
++        result = _skip_member(
++            app, 'class', '__init__',
++            SampleClassWithDecoratedInit.__init__,
++            skip, mock.Mock()
++        )
++        self.assertEqual(None, result)
+2026-01-09 06:28:16,391 - INFO - Eval script for sphinx-doc__sphinx-7910 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7910/eval.sh; copying to container...
+2026-01-09 06:28:19,361 - INFO - Test runtime: 2.93 seconds
+2026-01-09 06:28:19,361 - INFO - Test output for sphinx-doc__sphinx-7910 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7910/test_output.txt
+2026-01-09 06:28:19,410 - INFO - Git diff after:
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..4b0936fe7 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -430,15 +430,12 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+             cls_path, _, _ = qualname.rpartition('.')
+             if cls_path:
+                 try:
+-                    if '.' in cls_path:
+-                        import importlib
+-                        import functools
+-
+-                        mod = importlib.import_module(obj.__module__)
+-                        mod_path = cls_path.split('.')
+-                        cls = functools.reduce(getattr, mod_path, mod)
+-                    else:
+-                        cls = obj.__globals__[cls_path]
++                    import importlib
++                    import functools
++
++                    mod = importlib.import_module(obj.__module__)
++                    mod_path = cls_path.split('.')
++                    cls = functools.reduce(getattr, mod_path, mod)
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+2026-01-09 06:28:19,410 - INFO - Git diff changed after running eval script
+2026-01-09 06:28:19,410 - INFO - Grading answer for sphinx-doc__sphinx-7910...
+2026-01-09 06:28:19,411 - INFO - report: {'sphinx-doc__sphinx-7910': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_ext_napoleon.py::SkipMemberTest::test_class_decorated_doc'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_ext_napoleon.py::ProcessDocstringTest::test_modify_in_place', 'tests/test_ext_napoleon.py::SetupTest::test_add_config_values', 'tests/test_ext_napoleon.py::SetupTest::test_unknown_app_type', 'tests/test_ext_napoleon.py::SkipMemberTest::test_class_private_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_class_private_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_class_special_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_class_special_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_exception_private_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_exception_private_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_exception_special_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_exception_special_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_module_private_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_module_private_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_module_special_doc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_module_special_undoc', 'tests/test_ext_napoleon.py::SkipMemberTest::test_namedtuple'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-7910: resolved: True
+2026-01-09 06:28:19,412 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-7910.moracode-run-007...
+2026-01-09 06:28:34,537 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-7910.moracode-run-007...
+2026-01-09 06:28:34,559 - INFO - Container sweb.eval.sphinx-doc__sphinx-7910.moracode-run-007 removed.

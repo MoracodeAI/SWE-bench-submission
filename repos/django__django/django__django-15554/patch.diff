@@ -1,0 +1,185 @@
+diff --git a/django/db/models/sql/datastructures.py b/django/db/models/sql/datastructures.py
+index 1edf040e82..0949a67acf 100644
+--- a/django/db/models/sql/datastructures.py
++++ b/django/db/models/sql/datastructures.py
+@@ -162,8 +162,7 @@ class Join:
+         return hash(self.identity)
+ 
+     def equals(self, other):
+-        # Ignore filtered_relation in equality check.
+-        return self.identity[:-1] == other.identity[:-1]
++        return self.identity == other.identity
+ 
+     def demote(self):
+         new = self.relabeled_clone({})
+diff --git a/tests/filtered_relation/tests.py b/tests/filtered_relation/tests.py
+index 790a90d9e2..b8d40a4c28 100644
+--- a/tests/filtered_relation/tests.py
++++ b/tests/filtered_relation/tests.py
+@@ -902,3 +902,166 @@ class FilteredRelationAnalyticalAggregationTests(TestCase):
+                         {"title": self.book3.title, "sales_sum": None},
+                     ],
+                 )
++
++
++class MultipleFilteredRelationWithDifferentConditionsTests(TestCase):
++    """
++    Tests for using multiple FilteredRelation with different filters
++    but for the same relation. Regression test for issue where using
++    multiple FilteredRelation with different conditions on the same
++    relation would generate only a single SQL JOIN, ignoring the other.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.author1 = Author.objects.create(name="Alice")
++        cls.author2 = Author.objects.create(name="Jane")
++        cls.editor_a = Editor.objects.create(name="a")
++        cls.editor_b = Editor.objects.create(name="b")
++        cls.book1 = Book.objects.create(
++            title="Poem by Alice",
++            editor=cls.editor_a,
++            author=cls.author1,
++        )
++        cls.book2 = Book.objects.create(
++            title="The book by Jane A",
++            editor=cls.editor_b,
++            author=cls.author2,
++        )
++        cls.book3 = Book.objects.create(
++            title="The book by Jane B",
++            editor=cls.editor_b,
++            author=cls.author2,
++        )
++        cls.book4 = Book.objects.create(
++            title="The book by Alice",
++            editor=cls.editor_a,
++            author=cls.author1,
++        )
++
++    def test_multiple_filtered_relations_same_relation_different_conditions(self):
++        """
++        Multiple FilteredRelation annotations on the same relation with
++        different conditions should generate separate JOINs.
++        """
++        qs = Author.objects.annotate(
++            book_title_alice=FilteredRelation(
++                "book",
++                condition=Q(book__title__icontains="Alice"),
++            ),
++            book_title_jane=FilteredRelation(
++                "book",
++                condition=Q(book__title__icontains="Jane"),
++            ),
++        )
++        # Check that both aliases appear in the SQL query, indicating separate joins
++        sql = str(qs.query)
++        self.assertIn("book_title_alice", sql)
++        self.assertIn("book_title_jane", sql)
++        # The SQL should have two separate JOINs for the book table
++        self.assertEqual(sql.count("JOIN"), 2)
++
++    def test_multiple_filtered_relations_with_case_when(self):
++        """
++        Using multiple FilteredRelation with Case/When to select between them
++        should work correctly with separate JOINs for each.
++        """
++        qs = (
++            Author.objects.annotate(
++                book_alice=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Alice"),
++                ),
++                book_jane=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Jane"),
++                ),
++            )
++            .annotate(
++                selected_title=Case(
++                    When(
++                        book_alice__isnull=False,
++                        then=F("book_alice__title"),
++                    ),
++                    default=F("book_jane__title"),
++                )
++            )
++            .order_by("pk")
++        )
++        # Check that separate joins are created
++        sql = str(qs.query)
++        self.assertEqual(sql.count("JOIN"), 2)
++        # Verify the query runs without error and returns results
++        results = list(qs)
++        self.assertEqual(len(results), 4)
++
++    def test_multiple_filtered_relations_values(self):
++        """
++        Multiple FilteredRelation annotations should allow accessing
++        values from each separately.
++        """
++        qs = (
++            Author.objects.annotate(
++                book_alice=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Alice"),
++                ),
++                book_jane=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Jane"),
++                ),
++            )
++            .values("name", "book_alice__title", "book_jane__title")
++            .order_by("name", "book_alice__title", "book_jane__title")
++        )
++        results = list(qs)
++        # Alice should have book_alice titles, Jane should have book_jane titles
++        alice_results = [r for r in results if r["name"] == "Alice"]
++        jane_results = [r for r in results if r["name"] == "Jane"]
++
++        # Alice has 2 books with "Alice" in title
++        self.assertTrue(
++            any(r["book_alice__title"] is not None for r in alice_results)
++        )
++        # Jane has 2 books with "Jane" in title
++        self.assertTrue(
++            any(r["book_jane__title"] is not None for r in jane_results)
++        )
++
++    def test_filtered_relations_different_conditions_count(self):
++        """
++        Verify that counts through multiple FilteredRelation with different
++        conditions work correctly.
++        """
++        qs = (
++            Author.objects.annotate(
++                books_alice=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Alice"),
++                ),
++                books_jane=FilteredRelation(
++                    "book",
++                    condition=Q(book__title__icontains="Jane"),
++                ),
++            )
++            .annotate(
++                alice_count=Count("books_alice"),
++                jane_count=Count("books_jane"),
++            )
++            .values("name", "alice_count", "jane_count")
++            .order_by("name")
++        )
++        results = list(qs)
++        # Find Alice's counts
++        alice_row = next(r for r in results if r["name"] == "Alice")
++        # Alice has 2 books with "Alice" in the title
++        self.assertEqual(alice_row["alice_count"], 2)
++        # Alice has 0 books with "Jane" in the title
++        self.assertEqual(alice_row["jane_count"], 0)
++
++        # Find Jane's counts
++        jane_row = next(r for r in results if r["name"] == "Jane")
++        # Jane has 0 books with "Alice" in the title
++        self.assertEqual(jane_row["alice_count"], 0)
++        # Jane has 2 books with "Jane" in the title
++        self.assertEqual(jane_row["jane_count"], 2)

@@ -1,0 +1,147 @@
+diff --git a/sklearn/model_selection/_search.py b/sklearn/model_selection/_search.py
+index 99d6096af7..38f9372f53 100644
+--- a/sklearn/model_selection/_search.py
++++ b/sklearn/model_selection/_search.py
+@@ -17,6 +17,7 @@ from collections import Mapping, namedtuple, defaultdict, Sequence, Iterable
+ from functools import partial, reduce
+ from itertools import product
+ import operator
++import time
+ import warnings
+ 
+ import numpy as np
+@@ -766,10 +767,12 @@ class BaseSearchCV(six.with_metaclass(ABCMeta, BaseEstimator,
+         if self.refit:
+             self.best_estimator_ = clone(base_estimator).set_params(
+                 **self.best_params_)
++            refit_start_time = time.time()
+             if y is not None:
+                 self.best_estimator_.fit(X, y, **fit_params)
+             else:
+                 self.best_estimator_.fit(X, **fit_params)
++            self.refit_time_ = time.time() - refit_start_time
+ 
+         # Store the only scorer not as a dict for single metric evaluation
+         self.scorer_ = scorers if self.multimetric_ else scorers['score']
+diff --git a/sklearn/model_selection/tests/test_search_refit_time.py b/sklearn/model_selection/tests/test_search_refit_time.py
+new file mode 100644
+index 0000000000..1534e3fb1d
+--- /dev/null
++++ b/sklearn/model_selection/tests/test_search_refit_time.py
+@@ -0,0 +1,116 @@
++"""
++Tests for refit_time_ attribute in BaseSearchCV.
++"""
++
++import numpy as np
++from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
++from sklearn.datasets import make_classification
++from sklearn.svm import SVC
++from sklearn.tree import DecisionTreeClassifier
++from sklearn.utils.testing import assert_true, assert_false
++
++
++class TestRefitTime:
++    """Test class for refit_time_ attribute in GridSearchCV and RandomizedSearchCV."""
++
++    def test_grid_search_refit_time_with_refit_true(self):
++        """Test that refit_time_ is set when refit=True for GridSearchCV."""
++        X, y = make_classification(n_samples=50, n_features=4, random_state=42)
++        
++        clf = GridSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_grid={'max_depth': [1, 2, 3]},
++            refit=True
++        )
++        clf.fit(X, y)
++        
++        # Check that refit_time_ attribute exists
++        assert_true(hasattr(clf, 'refit_time_'))
++        # Check that refit_time_ is a positive number
++        assert_true(isinstance(clf.refit_time_, float))
++        assert_true(clf.refit_time_ >= 0)
++
++    def test_grid_search_refit_time_with_refit_false(self):
++        """Test that refit_time_ is NOT set when refit=False for GridSearchCV."""
++        X, y = make_classification(n_samples=50, n_features=4, random_state=42)
++        
++        clf = GridSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_grid={'max_depth': [1, 2, 3]},
++            refit=False
++        )
++        clf.fit(X, y)
++        
++        # Check that refit_time_ attribute does NOT exist when refit=False
++        assert_false(hasattr(clf, 'refit_time_'))
++
++    def test_random_search_refit_time_with_refit_true(self):
++        """Test that refit_time_ is set when refit=True for RandomizedSearchCV."""
++        X, y = make_classification(n_samples=50, n_features=4, random_state=42)
++        
++        clf = RandomizedSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_distributions={'max_depth': [1, 2, 3]},
++            n_iter=3,
++            refit=True,
++            random_state=0
++        )
++        clf.fit(X, y)
++        
++        # Check that refit_time_ attribute exists
++        assert_true(hasattr(clf, 'refit_time_'))
++        # Check that refit_time_ is a positive number
++        assert_true(isinstance(clf.refit_time_, float))
++        assert_true(clf.refit_time_ >= 0)
++
++    def test_random_search_refit_time_with_refit_false(self):
++        """Test that refit_time_ is NOT set when refit=False for RandomizedSearchCV."""
++        X, y = make_classification(n_samples=50, n_features=4, random_state=42)
++        
++        clf = RandomizedSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_distributions={'max_depth': [1, 2, 3]},
++            n_iter=3,
++            refit=False,
++            random_state=0
++        )
++        clf.fit(X, y)
++        
++        # Check that refit_time_ attribute does NOT exist when refit=False
++        assert_false(hasattr(clf, 'refit_time_'))
++
++    def test_grid_search_refit_time_multimetric(self):
++        """Test refit_time_ with multi-metric scoring and string refit."""
++        X, y = make_classification(n_samples=50, n_features=4, random_state=42)
++        
++        scoring = {'accuracy': 'accuracy', 'f1': 'f1_macro'}
++        
++        clf = GridSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_grid={'max_depth': [1, 2, 3]},
++            scoring=scoring,
++            refit='accuracy'  # Must specify which scorer for multi-metric
++        )
++        clf.fit(X, y)
++        
++        # Check that refit_time_ attribute exists
++        assert_true(hasattr(clf, 'refit_time_'))
++        # Check that refit_time_ is a positive number
++        assert_true(isinstance(clf.refit_time_, float))
++        assert_true(clf.refit_time_ >= 0)
++
++    def test_refit_time_is_reasonable(self):
++        """Test that refit_time_ is reasonable (less than some threshold)."""
++        X, y = make_classification(n_samples=100, n_features=4, random_state=42)
++        
++        clf = GridSearchCV(
++            DecisionTreeClassifier(random_state=0),
++            param_grid={'max_depth': [1, 2, 3]},
++            refit=True
++        )
++        clf.fit(X, y)
++        
++        # The refit time for a simple DecisionTree should be very fast
++        # (typically well under 1 second)
++        assert_true(clf.refit_time_ >= 0)
++        assert_true(clf.refit_time_ < 10)  # Should be less than 10 seconds

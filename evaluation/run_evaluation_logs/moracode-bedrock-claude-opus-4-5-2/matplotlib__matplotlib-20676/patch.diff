@@ -1,0 +1,87 @@
+diff --git a/lib/matplotlib/tests/test_widgets.py b/lib/matplotlib/tests/test_widgets.py
+index 71ebd176f0..ba462bea1d 100644
+--- a/lib/matplotlib/tests/test_widgets.py
++++ b/lib/matplotlib/tests/test_widgets.py
+@@ -729,3 +729,63 @@ def test_polygon_selector_redraw():
+     # After removing two verts, only one remains, and the
+     # selector should be automatically resete
+     assert tool.verts == verts[0:2]
++
++
++class TestSpanSelectorAxesLimits:
++    """Tests for SpanSelector not changing the axes limits."""
++
++    def test_span_selector_interactive_does_not_change_xlim(self):
++        """Test that interactive SpanSelector does not expand xlim to include 0.
++
++        This is a regression test for the bug report where creating a
++        SpanSelector with interactive=True on axes with data not including 0
++        would expand the axes limits to include 0.
++        """
++        fig, ax = plt.subplots()
++        ax.plot([10, 20], [10, 20])
++        xlim_before = ax.get_xlim()
++
++        # Create interactive SpanSelector
++        ss = widgets.SpanSelector(ax, print, 'horizontal', interactive=True)
++
++        xlim_after = ax.get_xlim()
++        # xlim should not have changed
++        assert xlim_after == xlim_before, \
++            f"xlim changed from {xlim_before} to {xlim_after}"
++        # Specifically check that 0 is not included when data starts at 10
++        assert xlim_after[0] > 9, \
++            f"xlim was incorrectly expanded to include 0: {xlim_after}"
++        plt.close(fig)
++
++    def test_span_selector_interactive_does_not_change_ylim(self):
++        """Test that interactive vertical SpanSelector does not expand ylim."""
++        fig, ax = plt.subplots()
++        ax.plot([10, 20], [10, 20])
++        ylim_before = ax.get_ylim()
++
++        # Create interactive vertical SpanSelector
++        ss = widgets.SpanSelector(ax, print, 'vertical', interactive=True)
++
++        ylim_after = ax.get_ylim()
++        # ylim should not have changed
++        assert ylim_after == ylim_before, \
++            f"ylim changed from {ylim_before} to {ylim_after}"
++        # Specifically check that 0 is not included when data starts at 10
++        assert ylim_after[0] > 9, \
++            f"ylim was incorrectly expanded to include 0: {ylim_after}"
++        plt.close(fig)
++
++    def test_span_selector_non_interactive_does_not_change_xlim(self):
++        """Test that non-interactive SpanSelector also preserves xlim."""
++        fig, ax = plt.subplots()
++        ax.plot([10, 20], [10, 20])
++        xlim_before = ax.get_xlim()
++
++        # Create non-interactive SpanSelector
++        ss = widgets.SpanSelector(ax, print, 'horizontal', interactive=False)
++
++        xlim_after = ax.get_xlim()
++        # xlim should not have changed
++        assert xlim_after == xlim_before, \
++            f"xlim changed from {xlim_before} to {xlim_after}"
++        plt.close(fig)
+diff --git a/lib/matplotlib/widgets.py b/lib/matplotlib/widgets.py
+index a199e45d40..269fbf05a4 100644
+--- a/lib/matplotlib/widgets.py
++++ b/lib/matplotlib/widgets.py
+@@ -2156,7 +2156,13 @@ class SpanSelector(_SelectorWidget):
+             self.artists.append(self._rect)
+ 
+     def _setup_edge_handle(self, props):
+-        self._edge_handles = ToolLineHandles(self.ax, self.extents,
++        # Define initial position using the axis bounds to avoid changing
++        # the axis limits to include 0 when handles are created at position 0
++        if self.direction == 'horizontal':
++            positions = self.ax.get_xlim()
++        else:
++            positions = self.ax.get_ylim()
++        self._edge_handles = ToolLineHandles(self.ax, positions,
+                                              direction=self.direction,
+                                              line_props=props,
+                                              useblit=self.useblit)

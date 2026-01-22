@@ -1,0 +1,87 @@
+diff --git a/django/utils/numberformat.py b/django/utils/numberformat.py
+index 88b35fc435..36c361faf3 100644
+--- a/django/utils/numberformat.py
++++ b/django/utils/numberformat.py
+@@ -31,6 +31,11 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
+         # scientific notation to avoid high memory usage in {:f}'.format().
+         _, digits, exponent = number.as_tuple()
+         if abs(exponent) + len(digits) > 200:
++            if exponent < 0 and decimal_pos is not None and -exponent > decimal_pos + len(digits) - 1:
++                # Very small numbers are rounded to zero.
++                if decimal_pos:
++                    return '0' + decimal_sep + '0' * decimal_pos
++                return '0'
+             number = '{:e}'.format(number)
+             coefficient, exponent = number.split('e')
+             # Format the coefficient.
+diff --git a/tests/utils_tests/test_numberformat.py b/tests/utils_tests/test_numberformat.py
+index 3d656025ab..79ef6325d7 100644
+--- a/tests/utils_tests/test_numberformat.py
++++ b/tests/utils_tests/test_numberformat.py
+@@ -94,7 +94,8 @@ class TestNumberFormat(SimpleTestCase):
+             ('1e-10', 8, '0.00000000'),
+             ('1e-11', 8, '0.00000000'),
+             ('1' + ('0' * 300), 3, '1.000e+300'),
+-            ('0.{}1234'.format('0' * 299), 3, '1.234e-300'),
++            # Very small numbers with decimal_pos should return zeros.
++            ('0.{}1234'.format('0' * 299), 3, '0.000'),
+         ]
+         for value, decimal_pos, expected_value in tests:
+             with self.subTest(value=value):
+@@ -111,3 +112,56 @@ class TestNumberFormat(SimpleTestCase):
+ 
+         price = EuroDecimal('1.23')
+         self.assertEqual(nformat(price, ','), '€ 1,23')
++
++
++class TestVerySmallDecimals(SimpleTestCase):
++    """
++    Test formatting of very small decimals that would exceed the 200-digit
++    cutoff and trigger exponential notation. When decimal_pos is specified
++    and the number is smaller than what can be represented, it should return
++    zeros instead of exponential notation.
++    """
++
++    def test_small_decimal_with_decimal_pos(self):
++        """
++        Very small decimals with decimal_pos should return zeros, not
++        exponential notation.
++        """
++        # This was the issue reported: 1e-200 with decimal_pos=2 returned
++        # '1.00e-200' instead of '0.00'
++        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
++        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=10), '0.0000000000')
++        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=0), '0')
++
++    def test_boundary_case_at_200_digits(self):
++        """
++        Test the boundary at exactly 200 digits vs 201 digits.
++        """
++        # abs(-199) + 1 = 200 -> normal path (not > 200)
++        self.assertEqual(nformat(Decimal('1e-199'), '.', decimal_pos=2), '0.00')
++        # abs(-200) + 1 = 201 -> exponential path, but should still return zeros
++        self.assertEqual(nformat(Decimal('1e-200'), '.', decimal_pos=2), '0.00')
++
++    def test_negative_small_decimal(self):
++        """
++        Negative very small decimals should also format as zeros.
++        """
++        self.assertEqual(nformat(Decimal('-1e-200'), '.', decimal_pos=2), '0.00')
++        self.assertEqual(nformat(Decimal('-1e-999'), '.', decimal_pos=5), '0.00000')
++
++    def test_small_decimal_without_decimal_pos(self):
++        """
++        Very small decimals without decimal_pos should still use exponential
++        notation (existing behavior).
++        """
++        self.assertEqual(nformat(Decimal('1e-200'), '.'), '1e-200')
++        self.assertEqual(nformat(Decimal('1e-999'), '.'), '1e-999')
++
++    def test_small_decimal_various_exponents(self):
++        """
++        Test various very small exponents with decimal_pos.
++        """
++        # All of these are too small to represent with the given decimal_pos
++        self.assertEqual(nformat(Decimal('1e-300'), '.', decimal_pos=2), '0.00')
++        self.assertEqual(nformat(Decimal('1e-500'), '.', decimal_pos=5), '0.00000')
++        self.assertEqual(nformat(Decimal('1e-999'), '.', decimal_pos=10), '0.0000000000')

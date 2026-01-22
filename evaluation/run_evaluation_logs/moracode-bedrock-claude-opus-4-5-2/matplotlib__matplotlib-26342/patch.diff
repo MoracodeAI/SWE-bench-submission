@@ -1,0 +1,159 @@
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 3f84250b64..4326383676 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -986,6 +986,19 @@ class ContourSet(ContourLabeler, mcoll.Collection):
+             self._transform = self._transform._as_mpl_transform(self.axes)
+         return self._transform
+ 
++
++    def set_paths(self, paths):
++        """
++        Set the paths for this ContourSet.
++
++        Parameters
++        ----------
++        paths : list of `.Path`
++            The paths to set.
++        """
++        self._paths = paths
++        self.stale = True
++
+     def __getstate__(self):
+         state = self.__dict__.copy()
+         # the C object _contour_generator cannot currently be pickled. This
+diff --git a/lib/matplotlib/tests/test_contour.py b/lib/matplotlib/tests/test_contour.py
+index b6ddb2830a..82dc0e5f9c 100644
+--- a/lib/matplotlib/tests/test_contour.py
++++ b/lib/matplotlib/tests/test_contour.py
+@@ -823,3 +823,130 @@ def test_deprecated_apis():
+         assert_array_equal(cs.tcolors, [c.get_edgecolor() for c in colls])
+     with pytest.warns(mpl.MatplotlibDeprecationWarning, match="tlinewidths"):
+         assert cs.tlinewidths == [c.get_linewidth() for c in colls]
++
++
++class TestContourSetPaths:
++    """Test class for ContourSet.set_paths method."""
++
++    def test_set_paths_basic(self):
++        """Test that set_paths correctly replaces paths."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Get original paths
++        original_paths = cs.get_paths()
++        assert len(original_paths) > 0
++
++        # Create new transformed paths (simple identity transform for test)
++        new_paths = [Path(p.vertices * 2) for p in original_paths]
++
++        # Set new paths
++        cs.set_paths(new_paths)
++
++        # Verify paths were replaced
++        updated_paths = cs.get_paths()
++        assert len(updated_paths) == len(new_paths)
++        for updated, expected in zip(updated_paths, new_paths):
++            assert_array_almost_equal(updated.vertices, expected.vertices)
++
++        plt.close(fig)
++
++    def test_set_paths_marks_stale(self):
++        """Test that set_paths marks the ContourSet as stale."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Draw the figure to clear stale state
++        fig.canvas.draw()
++        assert not cs.stale
++
++        # Set paths should mark as stale
++        original_paths = cs.get_paths()
++        cs.set_paths(original_paths)
++        assert cs.stale
++
++        plt.close(fig)
++
++    def test_set_paths_empty_list(self):
++        """Test that set_paths works with an empty list."""
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Set empty paths
++        cs.set_paths([])
++
++        # Verify paths are now empty
++        assert cs.get_paths() == []
++
++        plt.close(fig)
++
++    def test_set_paths_contourf(self):
++        """Test that set_paths works with filled contours."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contourf(z)
++
++        # Get original paths
++        original_paths = cs.get_paths()
++        assert len(original_paths) > 0
++
++        # Create new transformed paths
++        new_paths = [Path(p.vertices + 1, p.codes) for p in original_paths]
++
++        # Set new paths
++        cs.set_paths(new_paths)
++
++        # Verify paths were replaced
++        updated_paths = cs.get_paths()
++        assert len(updated_paths) == len(new_paths)
++        for updated, expected in zip(updated_paths, new_paths):
++            assert_array_almost_equal(updated.vertices, expected.vertices)
++
++        plt.close(fig)
++
++    def test_set_paths_cartopy_workaround(self):
++        """Test that set_paths enables the Cartopy-style workaround pattern.
++        
++        This tests the specific use case mentioned in the issue:
++        paths = cs.get_paths()
++        paths[:] = transformed_paths  # Old workaround
++        cs.set_paths(transformed_paths)  # New cleaner API
++        """
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Get paths and transform them (simulating Cartopy use case)
++        original_paths = cs.get_paths()
++        transformed_paths = [
++            Path(p.vertices * 1.5, p.codes) for p in original_paths
++        ]
++
++        # Use the new cleaner API
++        cs.set_paths(transformed_paths)
++
++        # Verify the ContourSet now uses the transformed paths
++        result_paths = cs.get_paths()
++        for result, expected in zip(result_paths, transformed_paths):
++            assert_array_almost_equal(result.vertices, expected.vertices)
++            if result.codes is not None and expected.codes is not None:
++                assert_array_equal(result.codes, expected.codes)
++
++        plt.close(fig)

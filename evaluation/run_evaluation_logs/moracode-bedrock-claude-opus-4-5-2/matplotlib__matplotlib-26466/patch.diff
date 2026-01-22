@@ -1,0 +1,74 @@
+diff --git a/lib/matplotlib/tests/test_text.py b/lib/matplotlib/tests/test_text.py
+index 47121b7a22..0a18bed008 100644
+--- a/lib/matplotlib/tests/test_text.py
++++ b/lib/matplotlib/tests/test_text.py
+@@ -988,3 +988,56 @@ def test_text_math_antialiased_off_default_vs_manual(fig_test, fig_ref):
+ 
+     mpl.rcParams['text.antialiased'] = False
+     fig_ref.text(0.5, 0.5, r"OutsideMath $I\'m \sqrt{2}$")
++
++
++class TestAnnotationXYCopy:
++    """Test that xy parameter passed to annotate is copied and not mutated."""
++
++    def test_annotation_xy_input_copied(self):
++        # Test that modifying the input array after creating an annotation
++        # does not change the annotation position (issue reported in bug).
++        fig, ax = plt.subplots()
++        xy = np.array([1.0, 2.0])
++        ann = ax.annotate('test', xy=xy, xytext=(0, 0))
++        # Modify the original array
++        xy[0] = 100.0
++        xy[1] = 200.0
++        # The annotation's xy should still be the original values
++        assert ann.xy == (1.0, 2.0)
++
++    def test_annotation_xy_list_input_copied(self):
++        # Test with a list input
++        fig, ax = plt.subplots()
++        xy = [1.0, 2.0]
++        ann = ax.annotate('test', xy=xy, xytext=(0, 0))
++        # Modify the original list
++        xy[0] = 100.0
++        xy[1] = 200.0
++        # The annotation's xy should still be the original values
++        assert ann.xy == (1.0, 2.0)
++
++    def test_annotation_xy_tuple_input(self):
++        # Test with a tuple input (immutable, but should still work)
++        fig, ax = plt.subplots()
++        xy = (1.0, 2.0)
++        ann = ax.annotate('test', xy=xy, xytext=(0, 0))
++        assert ann.xy == (1.0, 2.0)
++
++    def test_annotation_arrow_position_not_affected_by_input_mutation(self):
++        # Test that arrow position is not affected by input array mutation.
++        # This is the exact scenario from the bug report.
++        fig, ax = plt.subplots()
++        ax.set_xlim(-5, 5)
++        ax.set_ylim(-3, 3)
++
++        xy_0 = np.array((-4, 1))
++        xy_f = np.array((-1, 1))
++        ann = ax.annotate('', xy=xy_0, xytext=xy_f,
++                          arrowprops=dict(arrowstyle='<->'))
++        # Store original position
++        original_xy = ann.xy
++        # Mutate the input array (this was causing the bug)
++        xy_0[1] = 3
++        # The annotation's position should not have changed
++        assert ann.xy == original_xy
++        assert ann.xy == (-4, 1)
+diff --git a/lib/matplotlib/text.py b/lib/matplotlib/text.py
+index d4922fc517..1a560038bf 100644
+--- a/lib/matplotlib/text.py
++++ b/lib/matplotlib/text.py
+@@ -1456,7 +1456,7 @@ class _AnnotationBase:
+                  xycoords='data',
+                  annotation_clip=None):
+ 
+-        self.xy = xy
++        self.xy = (xy[0], xy[1])
+         self.xycoords = xycoords
+         self.set_annotation_clip(annotation_clip)
+ 

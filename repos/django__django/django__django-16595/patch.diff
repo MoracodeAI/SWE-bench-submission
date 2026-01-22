@@ -1,0 +1,121 @@
+diff --git a/django/db/migrations/operations/fields.py b/django/db/migrations/operations/fields.py
+index cd3aab43ad..4f3d4c7fcc 100644
+--- a/django/db/migrations/operations/fields.py
++++ b/django/db/migrations/operations/fields.py
+@@ -251,6 +251,10 @@ class AlterField(FieldOperation):
+             operation
+         ):
+             return [operation]
++        elif isinstance(operation, AlterField) and self.is_same_field_operation(
++            operation
++        ):
++            return [operation]
+         elif (
+             isinstance(operation, RenameField)
+             and self.is_same_field_operation(operation)
+diff --git a/tests/migrations/test_optimizer.py b/tests/migrations/test_optimizer.py
+index 6485009eb4..e5a68da075 100644
+--- a/tests/migrations/test_optimizer.py
++++ b/tests/migrations/test_optimizer.py
+@@ -1152,3 +1152,101 @@ class OptimizerTests(SimpleTestCase):
+                 ),
+             ]
+         )
++
++
++class AlterFieldReduceTests(SimpleTestCase):
++    """
++    Tests for AlterField reduction when followed by another AlterField.
++    """
++
++    def optimize(self, operations, app_label):
++        optimizer = MigrationOptimizer()
++        return optimizer.optimize(operations, app_label)
++
++    def test_alter_field_alter_field(self):
++        """
++        Multiple AlterField operations on the same field should reduce to
++        the last one.
++        """
++        result = self.optimize(
++            [
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=256, null=True)
++                ),
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=128, null=True)
++                ),
++            ],
++            "books",
++        )
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.AlterField)
++        self.assertEqual(result[0].field.max_length, 128)
++
++    def test_alter_field_alter_field_multiple(self):
++        """
++        Multiple AlterField operations (more than 2) on the same field should
++        reduce to the last one.
++        """
++        result = self.optimize(
++            [
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=256, null=True)
++                ),
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=128, null=True)
++                ),
++                migrations.AlterField(
++                    "Book",
++                    "title",
++                    models.CharField(max_length=128, null=True, help_text="help"),
++                ),
++                migrations.AlterField(
++                    "Book",
++                    "title",
++                    models.CharField(
++                        max_length=128, null=True, help_text="help", default=None
++                    ),
++                ),
++            ],
++            "books",
++        )
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.AlterField)
++        self.assertEqual(result[0].field.max_length, 128)
++        self.assertEqual(result[0].field.help_text, "help")
++        self.assertIsNone(result[0].field.default)
++
++    def test_alter_field_alter_field_different_fields(self):
++        """
++        AlterField operations on different fields should not be reduced.
++        """
++        result = self.optimize(
++            [
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=256)
++                ),
++                migrations.AlterField(
++                    "Book", "author", models.CharField(max_length=128)
++                ),
++            ],
++            "books",
++        )
++        self.assertEqual(len(result), 2)
++
++    def test_alter_field_alter_field_different_models(self):
++        """
++        AlterField operations on different models should not be reduced.
++        """
++        result = self.optimize(
++            [
++                migrations.AlterField(
++                    "Book", "title", models.CharField(max_length=256)
++                ),
++                migrations.AlterField(
++                    "Author", "title", models.CharField(max_length=128)
++                ),
++            ],
++            "books",
++        )
++        self.assertEqual(len(result), 2)

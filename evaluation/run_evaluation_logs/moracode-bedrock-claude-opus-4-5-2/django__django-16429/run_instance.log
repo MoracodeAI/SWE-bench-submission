@@ -1,0 +1,97 @@
+2026-01-09 06:09:17,721 - INFO - Creating container for django__django-16429...
+2026-01-09 06:09:17,773 - INFO - Container for django__django-16429 created: 9ea14521823f7233af21446ad564930f90b4e5247a6c96940ae966314054e8ea
+2026-01-09 06:09:17,903 - INFO - Container for django__django-16429 started: 9ea14521823f7233af21446ad564930f90b4e5247a6c96940ae966314054e8ea
+2026-01-09 06:09:17,903 - INFO - Intermediate patch for django__django-16429 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16429/patch.diff, now applying to container...
+2026-01-09 06:09:18,010 - INFO - >>>>> Applied Patch:
+Checking patch django/utils/timesince.py...
+Checking patch tests/utils_tests/test_timesince.py...
+Applied patch django/utils/timesince.py cleanly.
+Applied patch tests/utils_tests/test_timesince.py cleanly.
+
+2026-01-09 06:09:24,402 - INFO - Git diff before:
+diff --git a/django/utils/timesince.py b/django/utils/timesince.py
+index 701c49bab9..f052116849 100644
+--- a/django/utils/timesince.py
++++ b/django/utils/timesince.py
+@@ -97,6 +97,8 @@ def timesince(d, now=None, reversed=False, time_strings=None, depth=2):
+             d.hour,
+             d.minute,
+             d.second,
++            d.microsecond,
++            d.tzinfo,
+         )
+     else:
+         pivot = d
+diff --git a/tests/utils_tests/test_timesince.py b/tests/utils_tests/test_timesince.py
+index bf05f32f5e..a61cfd4643 100644
+--- a/tests/utils_tests/test_timesince.py
++++ b/tests/utils_tests/test_timesince.py
+@@ -240,3 +240,44 @@ class TimesinceTests(TestCase):
+         msg = "depth must be greater than 0."
+         with self.assertRaisesMessage(ValueError, msg):
+             timesince(self.t, self.t, depth=0)
++
++
++from django.test import override_settings
++
++
++class TZAwareTimesinceLongIntervalTests(TestCase):
++    """Tests for timesince() with USE_TZ=True and long intervals (>1 month)."""
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_long_interval_with_tz(self):
++        """timesince() works with timezone-aware datetime and >1 month interval."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=31)
++        self.assertEqual(timesince(d), "1\xa0month")
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_long_interval_with_tz_timeuntil(self):
++        """timeuntil() works with timezone-aware datetime and >1 month interval."""
++        now = timezone.now()
++        d = now + datetime.timedelta(days=62)  # ~2 months
++        result = timeuntil(d)
++        self.assertIn("month", result)
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_multiple_months_with_tz(self):
++        """timesince() works with timezone-aware datetime and multiple months."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=93)  # ~3 months
++        result = timesince(d)
++        self.assertIn("month", result)
++
++    @requires_tz_support
++    @override_settings(USE_TZ=True)
++    def test_year_with_tz(self):
++        """timesince() works with timezone-aware datetime and >1 year interval."""
++        now = timezone.now()
++        d = now - datetime.timedelta(days=366)
++        self.assertEqual(timesince(d), "1\xa0year")
+2026-01-09 06:09:24,403 - INFO - Eval script for django__django-16429 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16429/eval.sh; copying to container...
+2026-01-09 06:09:29,204 - INFO - Test runtime: 4.76 seconds
+2026-01-09 06:09:29,205 - INFO - Test output for django__django-16429 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16429/test_output.txt
+2026-01-09 06:09:29,256 - INFO - Git diff after:
+diff --git a/django/utils/timesince.py b/django/utils/timesince.py
+index 701c49bab9..f052116849 100644
+--- a/django/utils/timesince.py
++++ b/django/utils/timesince.py
+@@ -97,6 +97,8 @@ def timesince(d, now=None, reversed=False, time_strings=None, depth=2):
+             d.hour,
+             d.minute,
+             d.second,
++            d.microsecond,
++            d.tzinfo,
+         )
+     else:
+         pivot = d
+2026-01-09 06:09:29,256 - INFO - Git diff changed after running eval script
+2026-01-09 06:09:29,256 - INFO - Grading answer for django__django-16429...
+2026-01-09 06:09:29,257 - INFO - report: {'django__django-16429': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_depth (utils_tests.test_timesince.TZAwareTimesinceTests)', 'test_depth_invalid (utils_tests.test_timesince.TZAwareTimesinceTests)', 'Test other units.', 'test_thousand_years_ago (utils_tests.test_timesince.TZAwareTimesinceTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Timesince should work with both date objects (#9672)', 'Both timesince and timeuntil should work on date objects (#17937).', 'When using two different timezones.', "If the two differing units aren't adjacent, only the first unit is", 'When the second date occurs before the first, we should always', 'equal datetimes.', 'Microseconds and seconds are ignored.', 'test_leap_year (utils_tests.test_timesince.TZAwareTimesinceTests)', 'test_leap_year_new_years_eve (utils_tests.test_timesince.TZAwareTimesinceTests)', 'test_months_edge (utils_tests.test_timesince.TZAwareTimesinceTests)', 'Test multiple units.', 'test_naive_datetime_with_tzinfo_attribute (utils_tests.test_timesince.TZAwareTimesinceTests)', 'test_second_before_equal_first_humanize_time_strings (utils_tests.test_timesince.TZAwareTimesinceTests)', 'test_depth (utils_tests.test_timesince.TimesinceTests)', 'test_depth_invalid (utils_tests.test_timesince.TimesinceTests)', 'test_leap_year (utils_tests.test_timesince.TimesinceTests)', 'test_leap_year_new_years_eve (utils_tests.test_timesince.TimesinceTests)', 'test_months_edge (utils_tests.test_timesince.TimesinceTests)', 'test_naive_datetime_with_tzinfo_attribute (utils_tests.test_timesince.TimesinceTests)', 'test_second_before_equal_first_humanize_time_strings (utils_tests.test_timesince.TimesinceTests)', 'test_thousand_years_ago (utils_tests.test_timesince.TimesinceTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16429: resolved: True
+2026-01-09 06:09:29,257 - INFO - Attempting to stop container sweb.eval.django__django-16429.moracode-run-007...
+2026-01-09 06:09:44,434 - INFO - Attempting to remove container sweb.eval.django__django-16429.moracode-run-007...
+2026-01-09 06:09:44,460 - INFO - Container sweb.eval.django__django-16429.moracode-run-007 removed.

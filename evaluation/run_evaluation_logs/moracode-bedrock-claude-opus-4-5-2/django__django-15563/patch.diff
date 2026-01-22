@@ -1,0 +1,203 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 59a5d6abbb..2d50da2a3b 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1836,7 +1836,22 @@ class SQLUpdateCompiler(SQLCompiler):
+         query.clear_ordering(force=True)
+         query.extra = {}
+         query.select = []
+-        query.add_fields([query.get_meta().pk.name])
++        # Collect all fields needed for the SELECT query.
++        # Start with the primary key, then add parent link fields for any
++        # related updates. Each parent model that needs updating may have
++        # a different parent link field with different values (for multiple
++        # inheritance).
++        fields_to_select = [query.get_meta().pk.name]
++        related_ids_index = {}
++        for model in self.query.related_updates:
++            # Find the parent link field for this model.
++            link_field = query.get_meta().get_ancestor_link(model)
++            if link_field is not None:
++                # Store the index where this field will be in the result row.
++                related_ids_index[model] = len(fields_to_select)
++                fields_to_select.append(link_field.attname)
++        query.add_fields(fields_to_select)
++
+         super().pre_sql_setup()
+ 
+         must_pre_select = (
+@@ -1851,10 +1866,17 @@ class SQLUpdateCompiler(SQLCompiler):
+             # don't want them to change), or the db backend doesn't support
+             # selecting from the updating table (e.g. MySQL).
+             idents = []
++            # Store per-model ids for models that have their own parent link.
++            related_ids_lists = {model: [] for model in related_ids_index}
+             for rows in query.get_compiler(self.using).execute_sql(MULTI):
+-                idents.extend(r[0] for r in rows)
++                for row in rows:
++                    idents.append(row[0])
++                    for model, index in related_ids_index.items():
++                        related_ids_lists[model].append(row[index])
+             self.query.add_filter("pk__in", idents)
+             self.query.related_ids = idents
++            # Store per-model ids for use in get_related_updates().
++            self.query.related_ids_map = related_ids_lists
+         else:
+             # The fast path. Filters and updates in one query.
+             self.query.add_filter("pk__in", query)
+diff --git a/django/db/models/sql/subqueries.py b/django/db/models/sql/subqueries.py
+index 04063f73bc..8c98c0487d 100644
+--- a/django/db/models/sql/subqueries.py
++++ b/django/db/models/sql/subqueries.py
+@@ -61,6 +61,7 @@ class UpdateQuery(Query):
+         """
+         self.values = []
+         self.related_ids = None
++        self.related_ids_map = {}
+         self.related_updates = {}
+ 
+     def clone(self):
+@@ -134,7 +135,11 @@ class UpdateQuery(Query):
+             query = UpdateQuery(model)
+             query.values = values
+             if self.related_ids is not None:
+-                query.add_filter("pk__in", self.related_ids)
++                # Use model-specific IDs if available (for multiple inheritance).
++                if model in self.related_ids_map:
++                    query.add_filter("pk__in", self.related_ids_map[model])
++                else:
++                    query.add_filter("pk__in", self.related_ids)
+             result.append(query)
+         return result
+ 
+diff --git a/tests/update/models.py b/tests/update/models.py
+index 3993763eca..6e584274b7 100644
+--- a/tests/update/models.py
++++ b/tests/update/models.py
+@@ -49,3 +49,18 @@ class UniqueNumber(models.Model):
+ 
+ class UniqueNumberChild(UniqueNumber):
+     pass
++
++
++# Models for testing multiple inheritance update behavior.
++class Base(models.Model):
++    base_id = models.AutoField(primary_key=True)
++    field_base = models.IntegerField(default=0)
++
++
++class OtherBase(models.Model):
++    otherbase_id = models.AutoField(primary_key=True)
++    field_otherbase = models.IntegerField(default=0)
++
++
++class MultipleInheritanceChild(Base, OtherBase):
++    pass
+diff --git a/tests/update/tests.py b/tests/update/tests.py
+index 15a657fab0..2287426161 100644
+--- a/tests/update/tests.py
++++ b/tests/update/tests.py
+@@ -11,9 +11,12 @@ from .models import (
+     A,
+     B,
+     Bar,
++    Base,
+     D,
+     DataPoint,
+     Foo,
++    MultipleInheritanceChild,
++    OtherBase,
+     RelatedPoint,
+     UniqueNumber,
+     UniqueNumberChild,
+@@ -283,3 +286,90 @@ class MySQLUpdateOrderByTest(TestCase):
+         self.assertEqual(updated, 1)
+         related.refresh_from_db()
+         self.assertEqual(related.name, "new")
++
++
++class MultipleInheritanceUpdateTests(TestCase):
++    """
++    Test queryset update with multiple inheritance.
++
++    Regression test for the bug where updating a field from a second parent
++    would incorrectly use the primary key values from the first parent,
++    causing updates to wrong rows in the second parent's table.
++    """
++
++    def test_update_field_from_second_parent(self):
++        """
++        Updating a field from a second parent class should update the correct
++        rows in the second parent's table.
++        """
++        # Create standalone OtherBase instances that should NOT be affected.
++        other1 = OtherBase.objects.create(field_otherbase=100)
++        other2 = OtherBase.objects.create(field_otherbase=101)
++
++        # Create Child instances which have their own OtherBase rows.
++        child1 = MultipleInheritanceChild.objects.create(
++            field_base=0, field_otherbase=0
++        )
++        child2 = MultipleInheritanceChild.objects.create(
++            field_base=1, field_otherbase=1
++        )
++
++        # Update the field from the second parent (OtherBase).
++        num_updated = MultipleInheritanceChild.objects.update(field_otherbase=55)
++        self.assertEqual(num_updated, 2)
++
++        # Verify Child instances were updated.
++        child1.refresh_from_db()
++        child2.refresh_from_db()
++        self.assertEqual(child1.field_otherbase, 55)
++        self.assertEqual(child2.field_otherbase, 55)
++
++        # Verify standalone OtherBase instances were NOT modified.
++        other1.refresh_from_db()
++        other2.refresh_from_db()
++        self.assertEqual(other1.field_otherbase, 100)
++        self.assertEqual(other2.field_otherbase, 101)
++
++    def test_update_fields_from_both_parents(self):
++        """
++        Updating fields from both parent classes should work correctly.
++        """
++        child = MultipleInheritanceChild.objects.create(
++            field_base=10, field_otherbase=20
++        )
++
++        num_updated = MultipleInheritanceChild.objects.update(
++            field_base=99, field_otherbase=88
++        )
++        self.assertEqual(num_updated, 1)
++
++        child.refresh_from_db()
++        self.assertEqual(child.field_base, 99)
++        self.assertEqual(child.field_otherbase, 88)
++
++    def test_filtered_update_on_second_parent_field(self):
++        """
++        Filtered queryset update on second parent field.
++        """
++        # Create standalone OtherBase instances.
++        OtherBase.objects.create(field_otherbase=100)
++        OtherBase.objects.create(field_otherbase=101)
++
++        # Create Child instances.
++        child1 = MultipleInheritanceChild.objects.create(
++            field_base=0, field_otherbase=0
++        )
++        child2 = MultipleInheritanceChild.objects.create(
++            field_base=1, field_otherbase=1
++        )
++
++        # Update only child1 using a filter.
++        num_updated = MultipleInheritanceChild.objects.filter(
++            base_id=child1.base_id
++        ).update(field_otherbase=77)
++        self.assertEqual(num_updated, 1)
++
++        child1.refresh_from_db()
++        child2.refresh_from_db()
++        self.assertEqual(child1.field_otherbase, 77)
++        self.assertEqual(child2.field_otherbase, 1)  # Unchanged

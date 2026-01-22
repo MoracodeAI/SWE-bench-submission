@@ -1,0 +1,277 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 90b0bf117e..50aa7e383a 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -1308,6 +1308,13 @@ class _AxesBase(martist.Artist):
+         self._get_patches_for_fill = _process_plot_var_args(self, 'fill')
+ 
+         self._gridOn = mpl.rcParams['axes.grid']
++        # Decouple artists from the Axes before clearing them
++        for child in self._children:
++            if hasattr(child, 'axes'):
++                child.axes = None
++            if hasattr(child, 'figure'):
++                child.figure = None
++            child.stale_callback = None
+         self._children = []
+         self._mouseover_set = _OrderedSet()
+         self.child_axes = []
+diff --git a/lib/matplotlib/figure.py b/lib/matplotlib/figure.py
+index 6c18ba1a64..d3eaae044c 100644
+--- a/lib/matplotlib/figure.py
++++ b/lib/matplotlib/figure.py
+@@ -949,6 +949,11 @@ default: %(va)s
+             ax.clear()
+             self.delaxes(ax)  # Remove ax from self._axstack.
+ 
++        # Decouple figure-level artists before clearing the lists
++        for artist in self.artists + self.lines + self.patches + self.texts + self.images + self.legends:
++            artist.figure = None
++            artist.stale_callback = None
++
+         self.artists = []
+         self.lines = []
+         self.patches = []
+diff --git a/lib/matplotlib/tests/test_artist_cla_clf.py b/lib/matplotlib/tests/test_artist_cla_clf.py
+new file mode 100644
+index 0000000000..56cfb3eb8b
+--- /dev/null
++++ b/lib/matplotlib/tests/test_artist_cla_clf.py
+@@ -0,0 +1,237 @@
++"""
++Tests for cla() and clf() properly unsetting .axes and .figure attributes
++of deparented artists.
++
++This addresses the issue where removing an artist from its axes via remove()
++correctly unsets its .axes attribute, but clearing the axes via cla() did not.
++"""
++
++import numpy as np
++import pytest
++
++import matplotlib.pyplot as plt
++import matplotlib.patches as mpatches
++import matplotlib.lines as mlines
++
++
++class TestClaUnsetArtistAttributes:
++    """Test class for verifying cla() unsets .axes and .figure attributes."""
++
++    def test_cla_clears_line_axes_and_figure(self):
++        """Test that cla() clears .axes and .figure for Line2D."""
++        fig, ax = plt.subplots()
++        ln, = ax.plot([1, 2, 3])
++
++        # Before cla(), line should have axes and figure set
++        assert ln.axes is ax
++        assert ln.figure is fig
++
++        ax.cla()
++
++        # After cla(), line should have axes and figure unset
++        assert ln.axes is None
++        assert ln.figure is None
++        plt.close(fig)
++
++    def test_cla_clears_image_axes_and_figure(self):
++        """Test that cla() clears .axes and .figure for AxesImage."""
++        fig, ax = plt.subplots()
++        im = ax.imshow(np.arange(36).reshape(6, 6))
++
++        # Before cla(), image should have axes and figure set
++        assert im.axes is ax
++        assert im.figure is fig
++
++        ax.cla()
++
++        # After cla(), image should have axes and figure unset
++        assert im.axes is None
++        assert im.figure is None
++        plt.close(fig)
++
++    def test_cla_clears_patch_axes_and_figure(self):
++        """Test that cla() clears .axes and .figure for Patch."""
++        fig, ax = plt.subplots()
++        rect = mpatches.Rectangle((0, 0), 1, 1)
++        ax.add_patch(rect)
++
++        # Before cla(), patch should have axes and figure set
++        assert rect.axes is ax
++        assert rect.figure is fig
++
++        ax.cla()
++
++        # After cla(), patch should have axes and figure unset
++        assert rect.axes is None
++        assert rect.figure is None
++        plt.close(fig)
++
++    def test_cla_clears_text_axes_and_figure(self):
++        """Test that cla() clears .axes and .figure for Text."""
++        fig, ax = plt.subplots()
++        txt = ax.text(0.5, 0.5, 'test')
++
++        # Before cla(), text should have axes and figure set
++        assert txt.axes is ax
++        assert txt.figure is fig
++
++        ax.cla()
++
++        # After cla(), text should have axes and figure unset
++        assert txt.axes is None
++        assert txt.figure is None
++        plt.close(fig)
++
++    def test_cla_clears_collection_axes_and_figure(self):
++        """Test that cla() clears .axes and .figure for Collection."""
++        fig, ax = plt.subplots()
++        sc = ax.scatter([1, 2, 3], [1, 2, 3])
++
++        # Before cla(), collection should have axes and figure set
++        assert sc.axes is ax
++        assert sc.figure is fig
++
++        ax.cla()
++
++        # After cla(), collection should have axes and figure unset
++        assert sc.axes is None
++        assert sc.figure is None
++        plt.close(fig)
++
++    def test_clear_clears_line_axes_and_figure(self):
++        """Test that clear() clears .axes and .figure for Line2D."""
++        fig, ax = plt.subplots()
++        ln, = ax.plot([1, 2, 3])
++
++        # Before clear(), line should have axes and figure set
++        assert ln.axes is ax
++        assert ln.figure is fig
++
++        ax.clear()
++
++        # After clear(), line should have axes and figure unset
++        assert ln.axes is None
++        assert ln.figure is None
++        plt.close(fig)
++
++    def test_cla_clears_stale_callback(self):
++        """Test that cla() also clears the stale_callback."""
++        fig, ax = plt.subplots()
++        ln, = ax.plot([1, 2, 3])
++
++        # Before cla(), line should have a stale_callback
++        assert ln.stale_callback is not None
++
++        ax.cla()
++
++        # After cla(), stale_callback should be cleared
++        assert ln.stale_callback is None
++        plt.close(fig)
++
++
++class TestClfUnsetArtistAttributes:
++    """Test class for verifying clf() unsets .figure attributes."""
++
++    def test_clf_clears_figure_artist_figure_attr(self):
++        """Test that clf() clears .figure for figure-level artists."""
++        fig = plt.figure()
++        ln = mlines.Line2D([0, 1], [0, 1])
++        fig.add_artist(ln)
++
++        # Before clf(), artist should have figure set
++        assert ln.figure is fig
++
++        fig.clf()
++
++        # After clf(), artist should have figure unset
++        assert ln.figure is None
++        plt.close(fig)
++
++    def test_clear_clears_figure_artist_figure_attr(self):
++        """Test that clear() clears .figure for figure-level artists."""
++        fig = plt.figure()
++        ln = mlines.Line2D([0, 1], [0, 1])
++        fig.add_artist(ln)
++
++        # Before clear(), artist should have figure set
++        assert ln.figure is fig
++
++        fig.clear()
++
++        # After clear(), artist should have figure unset
++        assert ln.figure is None
++        plt.close(fig)
++
++    def test_clf_clears_axes_children_attributes(self):
++        """Test that clf() clears .axes and .figure for axes children."""
++        fig, ax = plt.subplots()
++        ln, = ax.plot([1, 2, 3])
++
++        # Before clf(), line should have axes and figure set
++        assert ln.axes is ax
++        assert ln.figure is fig
++
++        fig.clf()
++
++        # After clf(), line should have axes and figure unset
++        assert ln.axes is None
++        assert ln.figure is None
++        plt.close(fig)
++
++    def test_clf_clears_stale_callback(self):
++        """Test that clf() also clears the stale_callback for axes children."""
++        fig, ax = plt.subplots()
++        ln, = ax.plot([1, 2, 3])
++
++        # Before clf(), line should have a stale_callback
++        assert ln.stale_callback is not None
++
++        fig.clf()
++
++        # After clf(), stale_callback should be cleared
++        assert ln.stale_callback is None
++        plt.close(fig)
++
++
++class TestConsistencyWithRemove:
++    """Test that cla()/clf() behave consistently with artist.remove()."""
++
++    def test_cla_matches_remove_behavior(self):
++        """Test that cla() produces the same result as remove() for .axes."""
++        # Test with remove()
++        fig1, ax1 = plt.subplots()
++        ln1, = ax1.plot([1, 2, 3])
++        ln1.remove()
++        remove_axes = ln1.axes
++        remove_figure = ln1.figure
++        plt.close(fig1)
++
++        # Test with cla()
++        fig2, ax2 = plt.subplots()
++        ln2, = ax2.plot([1, 2, 3])
++        ax2.cla()
++        cla_axes = ln2.axes
++        cla_figure = ln2.figure
++        plt.close(fig2)
++
++        # Both should result in None
++        assert remove_axes is None
++        assert cla_axes is None
++        assert remove_figure is None
++        assert cla_figure is None
++
++    def test_multiple_artists_cleared_correctly(self):
++        """Test that multiple artists are all cleared correctly."""
++        fig, ax = plt.subplots()
++        ln1, = ax.plot([1, 2, 3])
++        ln2, = ax.plot([4, 5, 6])
++        im = ax.imshow(np.arange(36).reshape(6, 6))
++        txt = ax.text(0.5, 0.5, 'test')
++
++        ax.cla()
++
++        # All artists should have their axes and figure cleared
++        for artist in [ln1, ln2, im, txt]:
++            assert artist.axes is None, f"{artist} still has axes set"
++            assert artist.figure is None, f"{artist} still has figure set"
++        plt.close(fig)

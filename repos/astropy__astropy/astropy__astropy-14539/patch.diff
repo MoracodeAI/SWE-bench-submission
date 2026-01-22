@@ -1,0 +1,113 @@
+diff --git a/astropy/io/fits/diff.py b/astropy/io/fits/diff.py
+index 100cdf1b8c..d3608ef01d 100644
+--- a/astropy/io/fits/diff.py
++++ b/astropy/io/fits/diff.py
+@@ -1449,7 +1449,7 @@ class TableDataDiff(_BaseDiff):
+                 arrb.dtype, np.floating
+             ):
+                 diffs = where_not_allclose(arra, arrb, rtol=self.rtol, atol=self.atol)
+-            elif "P" in col.format:
++            elif "P" in col.format or "Q" in col.format:
+                 diffs = (
+                     [
+                         idx
+diff --git a/astropy/io/fits/tests/test_diff.py b/astropy/io/fits/tests/test_diff.py
+index adfebe6a5b..4806a8dec6 100644
+--- a/astropy/io/fits/tests/test_diff.py
++++ b/astropy/io/fits/tests/test_diff.py
+@@ -923,3 +923,95 @@ def test_rawdatadiff_diff_with_rtol(tmp_path):
+ 
+     assert "...and at 1 more indices." in str1
+     assert "...and at 1 more indices." not in str2
++
++
++class TestVLADiff:
++    """
++    Regression tests for VLA (variable-length array) handling in FITSDiff.
++    """
++
++    def test_identical_vla_files_q_format(self, tmp_path):
++        """
++        Regression test for https://github.com/astropy/astropy/issues/14818
++
++        FITSDiff should not report differences when comparing a FITS file
++        with VLA columns (Q format) to itself.
++        """
++        filepath = tmp_path / "diffbug.fits"
++        col = Column("a", format="QD", array=[[0], [0, 0]])
++        hdu = BinTableHDU.from_columns([col])
++        hdu.writeto(filepath, overwrite=True)
++
++        diff = FITSDiff(filepath, filepath)
++        assert diff.identical, diff.report()
++
++    def test_identical_vla_files_p_format(self, tmp_path):
++        """
++        Ensure FITSDiff correctly identifies identical files with
++        VLA columns using P format (32-bit descriptor).
++        """
++        filepath = tmp_path / "test_p_format.fits"
++        col = Column("a", format="PD", array=[[0], [0, 0]])
++        hdu = BinTableHDU.from_columns([col])
++        hdu.writeto(filepath, overwrite=True)
++
++        diff = FITSDiff(filepath, filepath)
++        assert diff.identical, diff.report()
++
++    def test_different_vla_files_q_format(self, tmp_path):
++        """
++        Ensure FITSDiff correctly identifies different VLA data with Q format.
++        """
++        filepath1 = tmp_path / "test1.fits"
++        filepath2 = tmp_path / "test2.fits"
++
++        col1 = Column("a", format="QD", array=[[0], [0, 0]])
++        col2 = Column("a", format="QD", array=[[1], [0, 0]])
++
++        hdu1 = BinTableHDU.from_columns([col1])
++        hdu2 = BinTableHDU.from_columns([col2])
++
++        hdu1.writeto(filepath1, overwrite=True)
++        hdu2.writeto(filepath2, overwrite=True)
++
++        diff = FITSDiff(filepath1, filepath2)
++        assert not diff.identical
++
++    def test_different_vla_files_p_format(self, tmp_path):
++        """
++        Ensure FITSDiff correctly identifies different VLA data with P format.
++        """
++        filepath1 = tmp_path / "test1.fits"
++        filepath2 = tmp_path / "test2.fits"
++
++        col1 = Column("a", format="PD", array=[[0], [0, 0]])
++        col2 = Column("a", format="PD", array=[[1], [0, 0]])
++
++        hdu1 = BinTableHDU.from_columns([col1])
++        hdu2 = BinTableHDU.from_columns([col2])
++
++        hdu1.writeto(filepath1, overwrite=True)
++        hdu2.writeto(filepath2, overwrite=True)
++
++        diff = FITSDiff(filepath1, filepath2)
++        assert not diff.identical
++
++    def test_vla_different_length_same_values(self, tmp_path):
++        """
++        Ensure FITSDiff detects differences in VLA column when arrays have
++        different lengths but overlapping values.
++        """
++        filepath1 = tmp_path / "test1.fits"
++        filepath2 = tmp_path / "test2.fits"
++
++        col1 = Column("a", format="QD", array=[[1, 2], [3, 4, 5]])
++        col2 = Column("a", format="QD", array=[[1, 2, 3], [3, 4]])
++
++        hdu1 = BinTableHDU.from_columns([col1])
++        hdu2 = BinTableHDU.from_columns([col2])
++
++        hdu1.writeto(filepath1, overwrite=True)
++        hdu2.writeto(filepath2, overwrite=True)
++
++        diff = FITSDiff(filepath1, filepath2)
++        assert not diff.identical

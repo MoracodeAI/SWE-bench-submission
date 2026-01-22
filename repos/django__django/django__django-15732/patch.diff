@@ -1,0 +1,89 @@
+diff --git a/django/db/backends/base/schema.py b/django/db/backends/base/schema.py
+index f2ca8c8df9..594b155c93 100644
+--- a/django/db/backends/base/schema.py
++++ b/django/db/backends/base/schema.py
+@@ -528,7 +528,10 @@ class BaseDatabaseSchemaEditor:
+         # Deleted uniques
+         for fields in olds.difference(news):
+             self._delete_composed_index(
+-                model, fields, {"unique": True}, self.sql_delete_unique
++                model,
++                fields,
++                {"unique": True, "primary_key": False},
++                self.sql_delete_unique,
+             )
+         # Created uniques
+         for field_names in news.difference(olds):
+diff --git a/tests/schema/tests.py b/tests/schema/tests.py
+index fe717f8841..1e76145589 100644
+--- a/tests/schema/tests.py
++++ b/tests/schema/tests.py
+@@ -4736,3 +4736,68 @@ class SchemaTests(TransactionTestCase):
+             if connection.vendor == "postgresql":
+                 with connection.cursor() as cursor:
+                     cursor.execute("DROP COLLATION IF EXISTS case_insensitive")
++
++
++class AlterUniqueTogetherDropsPrimaryKeyTest(TransactionTestCase):
++    """
++    Tests for dropping unique_together constraint on a field that is also
++    a primary key (issue with multiple constraints on the same column).
++    """
++    available_apps = []
++
++    @isolate_apps("schema")
++    def test_alter_unique_together_on_pk_does_not_raise(self):
++        """
++        Dropping a unique_together constraint on a single field that is also
++        the primary key should not raise a ValueError.
++
++        This is a regression test for the bug where a model had an erroneous
++        unique_together = (('id',),) constraint that couldn't be dropped
++        because the migration tried to find all unique constraints on the
++        column and expected there to be only one, but there were two:
++        the primary key and the unique_together constraint.
++        """
++        class FooBar(Model):
++            class Meta:
++                app_label = "schema"
++                unique_together = (("id",),)
++
++        # Create the table with the unique_together constraint on the pk
++        with connection.schema_editor() as editor:
++            editor.create_model(FooBar)
++
++        # Get the constraints before the change
++        constraints_before = self.get_constraints(FooBar._meta.db_table)
++        # Should have at least the primary key constraint
++        pk_constraints = [
++            name for name, details in constraints_before.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints), 1)
++
++        # Now try to drop the unique_together constraint
++        # This previously raised a ValueError:
++        # "Found wrong number (2) of unique constraints for
++        # foo_bar(id)"
++        with connection.schema_editor() as editor:
++            editor.alter_unique_together(
++                FooBar,
++                (("id",),),  # old_unique_together
++                (),  # new_unique_together (empty, dropping the constraint)
++            )
++
++        # The primary key should still exist after dropping unique_together
++        constraints_after = self.get_constraints(FooBar._meta.db_table)
++        pk_constraints_after = [
++            name for name, details in constraints_after.items()
++            if details["primary_key"]
++        ]
++        self.assertGreaterEqual(len(pk_constraints_after), 1)
++
++        # Clean up
++        with connection.schema_editor() as editor:
++            editor.delete_model(FooBar)
++
++    def get_constraints(self, table):
++        with connection.cursor() as cursor:
++            return connection.introspection.get_constraints(cursor, table)

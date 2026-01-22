@@ -1,0 +1,113 @@
+diff --git a/lib/matplotlib/axis.py b/lib/matplotlib/axis.py
+index c0e706e2b3..ee17a1678c 100644
+--- a/lib/matplotlib/axis.py
++++ b/lib/matplotlib/axis.py
+@@ -2255,7 +2255,7 @@ class XAxis(Axis):
+             transform=mtransforms.blended_transform_factory(
+                 self.axes.transAxes, mtransforms.IdentityTransform()),
+             fontsize=mpl.rcParams['xtick.labelsize'],
+-            color=mpl.rcParams['xtick.color'],
++            color=mpl.rcParams['xtick.color'] if mpl.rcParams['xtick.labelcolor'] == 'inherit' else mpl.rcParams['xtick.labelcolor'],
+         )
+         self.offset_text_position = 'bottom'
+ 
+@@ -2515,7 +2515,7 @@ class YAxis(Axis):
+             transform=mtransforms.blended_transform_factory(
+                 self.axes.transAxes, mtransforms.IdentityTransform()),
+             fontsize=mpl.rcParams['ytick.labelsize'],
+-            color=mpl.rcParams['ytick.color'],
++            color=mpl.rcParams['ytick.color'] if mpl.rcParams['ytick.labelcolor'] == 'inherit' else mpl.rcParams['ytick.labelcolor'],
+         )
+         self.offset_text_position = 'left'
+ 
+diff --git a/lib/matplotlib/tests/test_offsettext_labelcolor.py b/lib/matplotlib/tests/test_offsettext_labelcolor.py
+new file mode 100644
+index 0000000000..ac7088c14c
+--- /dev/null
++++ b/lib/matplotlib/tests/test_offsettext_labelcolor.py
+@@ -0,0 +1,85 @@
++"""
++Tests for offsetText using labelcolor instead of tick color.
++
++This tests the fix for the bug where offsetText was colored based on
++tick.color instead of tick.labelcolor in rcParams.
++"""
++import matplotlib as mpl
++import matplotlib.pyplot as plt
++import pytest
++
++
++class TestOffsetTextLabelColor:
++    """Test that offsetText respects labelcolor rcParams."""
++
++    def test_ytick_labelcolor_rcparam(self):
++        """Test that ytick.labelcolor rcParam affects offsetText color."""
++        with mpl.rc_context({'ytick.labelcolor': 'red'}):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9])
++            fig.canvas.draw()
++            # The offset text should use labelcolor, not tick color
++            assert ax.yaxis.get_offset_text().get_color() == 'red'
++        plt.close(fig)
++
++    def test_xtick_labelcolor_rcparam(self):
++        """Test that xtick.labelcolor rcParam affects offsetText color."""
++        with mpl.rc_context({'xtick.labelcolor': 'blue'}):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9], [1, 2, 3])
++            fig.canvas.draw()
++            # The offset text should use labelcolor, not tick color
++            assert ax.xaxis.get_offset_text().get_color() == 'blue'
++        plt.close(fig)
++
++    def test_ytick_labelcolor_inherit(self):
++        """Test that ytick.labelcolor='inherit' uses tick color."""
++        with mpl.rc_context({'ytick.labelcolor': 'inherit', 'ytick.color': 'green'}):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9])
++            fig.canvas.draw()
++            # When labelcolor is 'inherit', should use tick color
++            assert ax.yaxis.get_offset_text().get_color() == 'green'
++        plt.close(fig)
++
++    def test_xtick_labelcolor_inherit(self):
++        """Test that xtick.labelcolor='inherit' uses tick color."""
++        with mpl.rc_context({'xtick.labelcolor': 'inherit', 'xtick.color': 'purple'}):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9], [1, 2, 3])
++            fig.canvas.draw()
++            # When labelcolor is 'inherit', should use tick color
++            assert ax.xaxis.get_offset_text().get_color() == 'purple'
++        plt.close(fig)
++
++    def test_labelcolor_different_from_tick_color(self):
++        """Test that labelcolor is used instead of tick color when different."""
++        with mpl.rc_context({
++            'ytick.labelcolor': 'cyan',
++            'ytick.color': 'magenta'
++        }):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9])
++            fig.canvas.draw()
++            # labelcolor should be used, not color
++            assert ax.yaxis.get_offset_text().get_color() == 'cyan'
++        plt.close(fig)
++
++    def test_xtick_labelcolor_different_from_tick_color(self):
++        """Test that labelcolor is used instead of tick color when different."""
++        with mpl.rc_context({
++            'xtick.labelcolor': 'orange',
++            'xtick.color': 'brown'
++        }):
++            fig = plt.figure()
++            ax = fig.add_subplot(1, 1, 1)
++            ax.plot([1.01e9, 1.02e9, 1.03e9], [1, 2, 3])
++            fig.canvas.draw()
++            # labelcolor should be used, not color  
++            assert ax.xaxis.get_offset_text().get_color() == 'orange'
++        plt.close(fig)

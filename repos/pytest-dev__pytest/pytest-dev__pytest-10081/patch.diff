@@ -1,0 +1,94 @@
+diff --git a/src/_pytest/unittest.py b/src/_pytest/unittest.py
+index 851e4943b..24c24d7fb 100644
+--- a/src/_pytest/unittest.py
++++ b/src/_pytest/unittest.py
+@@ -316,7 +316,8 @@ class TestCaseFunction(Function):
+             # Arguably we could always postpone tearDown(), but this changes the moment where the
+             # TestCase instance interacts with the results object, so better to only do it
+             # when absolutely needed.
+-            if self.config.getoption("usepdb") and not _is_skipped(self.obj):
++            # Check if the test itself or the test class is skipped.
++            if self.config.getoption("usepdb") and not _is_skipped(self.obj) and not _is_skipped(self._testcase):
+                 self._explicit_tearDown = self._testcase.tearDown
+                 setattr(self._testcase, "tearDown", lambda *args: None)
+ 
+diff --git a/testing/test_unittest.py b/testing/test_unittest.py
+index fb3128145..6e34d1f28 100644
+--- a/testing/test_unittest.py
++++ b/testing/test_unittest.py
+@@ -1525,3 +1525,75 @@ def test_raising_unittest_skiptest_during_collection(
+     assert skipped == 1
+     assert failed == 0
+     assert reprec.ret == ExitCode.NO_TESTS_COLLECTED
++
++
++class TestPdbTeardownSkipClassLevel:
++    """Test that setUp/tearDown are not called for class-level skipped tests with --pdb.
++
++    Regression test for issue where @unittest.skip on the class level would
++    still execute tearDown when running with --pdb.
++    """
++
++    def test_pdb_teardown_skipped_for_class_level_unittest_skip(
++        self, pytester: Pytester, monkeypatch: MonkeyPatch
++    ) -> None:
++        """With --pdb, setUp and tearDown should not be called for class-level skipped tests."""
++        tracked: List[str] = []
++        monkeypatch.setattr(
++            pytest, "test_pdb_teardown_class_skip", tracked, raising=False
++        )
++
++        pytester.makepyfile(
++            """
++            import unittest
++            import pytest
++
++            @unittest.skip("class level skip")
++            class MyTestCase(unittest.TestCase):
++
++                def setUp(self):
++                    pytest.test_pdb_teardown_class_skip.append("setUp:" + self.id())
++
++                def tearDown(self):
++                    pytest.test_pdb_teardown_class_skip.append("tearDown:" + self.id())
++
++                def test_1(self):
++                    pass
++
++        """
++        )
++        result = pytester.runpytest_inprocess("--pdb")
++        result.stdout.fnmatch_lines("* 1 skipped in *")
++        assert tracked == []
++
++    def test_pdb_teardown_skipped_for_class_level_unittest_skipIf(
++        self, pytester: Pytester, monkeypatch: MonkeyPatch
++    ) -> None:
++        """With --pdb, setUp and tearDown should not be called when using @unittest.skipIf."""
++        tracked: List[str] = []
++        monkeypatch.setattr(
++            pytest, "test_pdb_teardown_class_skipif", tracked, raising=False
++        )
++
++        pytester.makepyfile(
++            """
++            import unittest
++            import pytest
++
++            @unittest.skipIf(True, "class level skipIf")
++            class MyTestCase(unittest.TestCase):
++
++                def setUp(self):
++                    pytest.test_pdb_teardown_class_skipif.append("setUp:" + self.id())
++
++                def tearDown(self):
++                    pytest.test_pdb_teardown_class_skipif.append("tearDown:" + self.id())
++
++                def test_1(self):
++                    pass
++
++        """
++        )
++        result = pytester.runpytest_inprocess("--pdb")
++        result.stdout.fnmatch_lines("* 1 skipped in *")
++        assert tracked == []

@@ -1,0 +1,124 @@
+diff --git a/xarray/core/rolling.py b/xarray/core/rolling.py
+index aef290f6..dbc3a526 100644
+--- a/xarray/core/rolling.py
++++ b/xarray/core/rolling.py
+@@ -270,16 +270,28 @@ class DataArrayRolling(Rolling["DataArray"]):
+     def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:
+         if self.ndim > 1:
+             raise ValueError("__iter__ is only supported for 1d-rolling")
+-        stops = np.arange(1, len(self.window_labels) + 1)
+-        starts = stops - int(self.window[0])
+-        starts[: int(self.window[0])] = 0
+-        for (label, start, stop) in zip(self.window_labels, starts, stops):
+-            window = self.obj.isel({self.dim[0]: slice(start, stop)})
+ 
+-            counts = window.count(dim=self.dim[0])
+-            window = window.where(counts >= self.min_periods)
++        window = int(self.window[0])
++        n = len(self.window_labels)
+ 
+-            yield (label, window)
++        if self.center[0]:
++            offset = window // 2
++            start = np.arange(n) - offset
++            stop = start + window
++            start = np.clip(start, 0, n)
++            stop = np.clip(stop, 0, n)
++        else:
++            stop = np.arange(1, n + 1)
++            start = stop - window
++            start[: window] = 0
++
++        for (label, s, e) in zip(self.window_labels, start, stop):
++            w = self.obj.isel({self.dim[0]: slice(s, e)})
++
++            counts = w.count(dim=self.dim[0])
++            w = w.where(counts >= self.min_periods)
++
++            yield (label, w)
+ 
+     def construct(
+         self,
+diff --git a/xarray/tests/test_rolling.py b/xarray/tests/test_rolling.py
+index 2d6efff7..8f617d98 100644
+--- a/xarray/tests/test_rolling.py
++++ b/xarray/tests/test_rolling.py
+@@ -801,3 +801,78 @@ class TestDatasetRollingExp:
+             match="Passing ``keep_attrs`` to ``rolling_exp`` has no effect.",
+         ):
+             ds.rolling_exp(time=10, keep_attrs=True)
++
++
++class TestDataArrayRollingIterCenterTrue:
++    """Tests for center=True behavior when manually iterating over DataArrayRolling.
++
++    Regression test for https://github.com/pydata/xarray/discussions/6738
++    """
++
++    def test_rolling_iter_center_true(self) -> None:
++        """Test that manually iterating over rolling with center=True gives
++        the same result as calling .mean() directly."""
++        my_data = xr.DataArray(np.arange(1, 10), dims="x")
++
++        # Option 1: take a center-justified rolling average
++        result1 = my_data.rolling(x=3, center=True).mean().values
++
++        # Option 2: manually iterate with center=True
++        my_data_rolling = my_data.rolling(x=3, center=True)
++        result2 = [window.mean().values.item() for label, window in my_data_rolling]
++
++        # Both should give the same result
++        np.testing.assert_allclose(result1, result2)
++
++        # Expected values: [nan, 2., 3., 4., 5., 6., 7., 8., nan]
++        expected = np.array([np.nan, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, np.nan])
++        np.testing.assert_allclose(result1, expected)
++        np.testing.assert_allclose(result2, expected)
++
++    def test_rolling_iter_center_false(self) -> None:
++        """Test that manually iterating over rolling with center=False still works."""
++        my_data = xr.DataArray(np.arange(1, 10), dims="x")
++
++        # Option 1: take a non-centered rolling average
++        result1 = my_data.rolling(x=3, center=False).mean().values
++
++        # Option 2: manually iterate with center=False
++        my_data_rolling = my_data.rolling(x=3, center=False)
++        result2 = [window.mean().values.item() for label, window in my_data_rolling]
++
++        # Both should give the same result
++        np.testing.assert_allclose(result1, result2)
++
++        # Expected values: [nan, nan, 2., 3., 4., 5., 6., 7., 8.]
++        expected = np.array([np.nan, np.nan, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
++        np.testing.assert_allclose(result1, expected)
++        np.testing.assert_allclose(result2, expected)
++
++    @pytest.mark.parametrize("center", (True, False))
++    @pytest.mark.parametrize("window", (2, 3, 4, 5))
++    def test_rolling_iter_consistency(self, center, window) -> None:
++        """Test that iteration results are consistent with .mean() for various
++        window sizes and center settings."""
++        data = xr.DataArray(np.arange(10.0), dims="x")
++
++        rolling_obj = data.rolling(x=window, center=center)
++        result_direct = rolling_obj.mean().values
++
++        result_iter = [w.mean().values.item() for label, w in rolling_obj]
++
++        np.testing.assert_allclose(result_direct, result_iter)
++
++    def test_rolling_iter_center_true_min_periods(self) -> None:
++        """Test centered rolling iteration with min_periods."""
++        my_data = xr.DataArray(np.arange(1, 10), dims="x")
++
++        # With min_periods=1, we should get values at the edges
++        rolling_obj = my_data.rolling(x=3, center=True, min_periods=1)
++        result1 = rolling_obj.mean().values
++        result2 = [window.mean().values.item() for label, window in rolling_obj]
++
++        np.testing.assert_allclose(result1, result2)
++
++        # First value should be mean of [1, 2] = 1.5, last should be mean of [8, 9] = 8.5
++        assert result1[0] == 1.5
++        assert result1[-1] == 8.5

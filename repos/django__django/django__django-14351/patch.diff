@@ -1,0 +1,169 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 6629a1fd51..7fa8461977 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -1062,6 +1062,14 @@ class Query(BaseExpression):
+             if col.alias in self.external_aliases
+         ]
+ 
++    def get_group_by_cols(self, alias=None):
++        if alias:
++            return [Ref(alias, self)]
++        external_cols = self.get_external_cols()
++        if any(col.possibly_multivalued for col in external_cols):
++            return [self]
++        return external_cols
++
+     def as_sql(self, compiler, connection):
+         sql, params = self.get_compiler(connection=connection).as_sql()
+         if self.subquery:
+diff --git a/tests/queries/test_query_group_by_subquery.py b/tests/queries/test_query_group_by_subquery.py
+new file mode 100644
+index 0000000000..943393cc08
+--- /dev/null
++++ b/tests/queries/test_query_group_by_subquery.py
+@@ -0,0 +1,144 @@
++"""
++Tests for Q object OR operations with subqueries and GROUP BY.
++Regression test for the issue where Q object __or__ gets all dunder related's
++default columns causing "subquery must return only one column" error.
++"""
++from django.db.models import Count, Q
++from django.test import TestCase
++
++from .models import (
++    Author, ExtraInfo, Item, Note, ObjectA, ObjectB, SimpleCategory, Tag,
++)
++
++
++class QuerySubqueryGroupByTests(TestCase):
++    """
++    Test for regression where Q object OR operations with related field lookups
++    using __in with a queryset would cause all columns to be selected in GROUP BY
++    instead of just the primary key.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.note1 = Note.objects.create(note='note1', misc='misc1')
++        cls.note2 = Note.objects.create(note='note2', misc='misc2')
++        cls.extra1 = ExtraInfo.objects.create(info='info1', note=cls.note1)
++        cls.extra2 = ExtraInfo.objects.create(info='info2', note=cls.note2)
++        cls.author1 = Author.objects.create(name='author1', num=1, extra=cls.extra1)
++        cls.author2 = Author.objects.create(name='author2', num=2, extra=cls.extra2)
++
++    def test_or_with_related_in_subquery_and_aggregation(self):
++        """
++        Using Q object OR with related__in=queryset and aggregation should not
++        cause "subquery must return only one column" error.
++
++        This tests the fix for Query.get_group_by_cols() which should return
++        external cols instead of [self] when used as a subquery.
++        """
++        # Get a queryset of extras to use in the subquery
++        extra_qs = ExtraInfo.objects.filter(info='info1')
++
++        # This query pattern caused the bug:
++        # - Using annotate with Count on a related field
++        # - Then filter with Q object OR where one condition uses __in with a queryset
++        # - And another condition uses the annotated count
++        qs = Author.objects.annotate(
++            extra_count=Count('extra')
++        ).filter(
++            Q(extra__in=extra_qs) | Q(extra_count=0)
++        ).distinct()
++
++        # This should work without raising "subquery must return only one column"
++        # Before the fix, the subquery would select all columns of ExtraInfo
++        # instead of just the id
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0], self.author1)
++
++    def test_or_with_related_pk_in_subquery_and_aggregation(self):
++        """
++        Using Q object OR with related__id__in=queryset.values_list and aggregation
++        should work (this was the workaround for the bug).
++        """
++        extra_qs = ExtraInfo.objects.filter(info='info1')
++
++        qs = Author.objects.annotate(
++            extra_count=Count('extra')
++        ).filter(
++            Q(extra__id__in=extra_qs.values_list('id', flat=True)) | Q(extra_count=0)
++        ).distinct()
++
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0], self.author1)
++
++    def test_or_with_m2m_related_in_subquery_and_aggregation(self):
++        """
++        Test with ManyToMany relations which is closer to the original bug report.
++        """
++        tag1 = Tag.objects.create(name='tag1')
++        tag2 = Tag.objects.create(name='tag2')
++
++        item1 = Item.objects.create(
++            name='item1',
++            created='2021-01-01',
++            creator=self.author1,
++            note=self.note1
++        )
++        item1.tags.add(tag1, tag2)
++
++        item2 = Item.objects.create(
++            name='item2',
++            created='2021-01-02',
++            creator=self.author2,
++            note=self.note2
++        )
++        # item2 has no tags
++
++        # Get tags queryset
++        tags_qs = Tag.objects.filter(name='tag1')
++
++        # Annotate with count and filter with OR
++        qs = Item.objects.annotate(
++            tag_count=Count('tags')
++        ).filter(
++            Q(tags__in=tags_qs) | Q(tag_count=0)
++        ).distinct()
++
++        # Should return both items: item1 (has tag1) and item2 (has 0 tags)
++        result = list(qs.order_by('name'))
++        self.assertEqual(len(result), 2)
++        self.assertIn(item1, result)
++        self.assertIn(item2, result)
++
++    def test_simple_or_with_related_in_subquery(self):
++        """
++        Test simple OR with related__in without aggregation - should still work.
++        """
++        extra_qs = ExtraInfo.objects.filter(info='info1')
++
++        qs = Author.objects.filter(
++            Q(extra__in=extra_qs) | Q(name='nonexistent')
++        )
++
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0], self.author1)
++
++    def test_query_get_group_by_cols_returns_external_cols(self):
++        """
++        Test that Query.get_group_by_cols() returns external cols properly.
++        """
++        from django.db.models.sql.query import Query
++
++        # Create a simple subquery
++        inner_query = ExtraInfo.objects.filter(info='info1').query
++        inner_query.subquery = True
++
++        # get_group_by_cols should return external cols (empty for this case)
++        # instead of [self]
++        group_by_cols = inner_query.get_group_by_cols()
++
++        # For a simple query without external references, this should be empty
++        # (not [inner_query] which would cause all columns to be selected)
++        self.assertEqual(group_by_cols, [])

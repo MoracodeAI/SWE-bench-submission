@@ -1,0 +1,109 @@
+2026-01-09 06:29:42,870 - INFO - Creating container for sphinx-doc__sphinx-9367...
+2026-01-09 06:29:42,921 - INFO - Container for sphinx-doc__sphinx-9367 created: 6548f6bdaef1d5a255c01af451eb4137e87a3c678a0cf15744f19c82e03e981a
+2026-01-09 06:29:43,038 - INFO - Container for sphinx-doc__sphinx-9367 started: 6548f6bdaef1d5a255c01af451eb4137e87a3c678a0cf15744f19c82e03e981a
+2026-01-09 06:29:43,039 - INFO - Intermediate patch for sphinx-doc__sphinx-9367 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9367/patch.diff, now applying to container...
+2026-01-09 06:29:43,139 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/pycode/ast.py...
+Checking patch tests/test_pycode_ast.py...
+Applied patch sphinx/pycode/ast.py cleanly.
+Applied patch tests/test_pycode_ast.py cleanly.
+
+2026-01-09 06:29:44,347 - INFO - Git diff before:
+diff --git a/sphinx/pycode/ast.py b/sphinx/pycode/ast.py
+index f541ec0a9..2f6ef83fc 100644
+--- a/sphinx/pycode/ast.py
++++ b/sphinx/pycode/ast.py
+@@ -213,10 +213,12 @@ class _UnparseVisitor(ast.NodeVisitor):
+         return "%s %s" % (self.visit(node.op), self.visit(node.operand))
+ 
+     def visit_Tuple(self, node: ast.Tuple) -> str:
+-        if node.elts:
+-            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+-        else:
++        if len(node.elts) == 0:
+             return "()"
++        elif len(node.elts) == 1:
++            return "(" + self.visit(node.elts[0]) + ",)"
++        else:
++            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+ 
+     if sys.version_info < (3, 8):
+         # these ast nodes were deprecated in python 3.8
+diff --git a/tests/test_pycode_ast.py b/tests/test_pycode_ast.py
+index e80062351..0e9f86a80 100644
+--- a/tests/test_pycode_ast.py
++++ b/tests/test_pycode_ast.py
+@@ -75,3 +75,42 @@ def test_unparse_None():
+ def test_unparse_py38(source, expected):
+     module = ast.parse(source)
+     assert ast.unparse(module.body[0].value, source) == expected
++
++
++class TestSingleElementTuple:
++    """Test class for single-element tuple rendering (issue #7964 followup).
++
++    A 1-element tuple like (1,) should keep its trailing comma when unparsed.
++    Without the trailing comma, it would be rendered as (1) which is just a
++    parenthesized expression, not a tuple.
++    """
++
++    def test_single_element_tuple(self):
++        """Test that single-element tuples retain the trailing comma."""
++        source = "(1,)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(1,)"
++
++    def test_single_element_tuple_with_string(self):
++        """Test single-element tuple with string content."""
++        source = "('hello',)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "('hello',)"
++
++    def test_single_element_tuple_with_variable(self):
++        """Test single-element tuple with variable."""
++        source = "(x,)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(x,)"
++
++    def test_multi_element_tuple_no_trailing_comma(self):
++        """Test that multi-element tuples don't have trailing comma."""
++        source = "(1, 2, 3)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(1, 2, 3)"
++
++    def test_empty_tuple(self):
++        """Test that empty tuples are rendered correctly."""
++        source = "()"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "()"
+2026-01-09 06:29:44,347 - INFO - Eval script for sphinx-doc__sphinx-9367 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9367/eval.sh; copying to container...
+2026-01-09 06:29:47,267 - INFO - Test runtime: 2.88 seconds
+2026-01-09 06:29:47,267 - INFO - Test output for sphinx-doc__sphinx-9367 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-9367/test_output.txt
+2026-01-09 06:29:47,306 - INFO - Git diff after:
+diff --git a/sphinx/pycode/ast.py b/sphinx/pycode/ast.py
+index f541ec0a9..2f6ef83fc 100644
+--- a/sphinx/pycode/ast.py
++++ b/sphinx/pycode/ast.py
+@@ -213,10 +213,12 @@ class _UnparseVisitor(ast.NodeVisitor):
+         return "%s %s" % (self.visit(node.op), self.visit(node.operand))
+ 
+     def visit_Tuple(self, node: ast.Tuple) -> str:
+-        if node.elts:
+-            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+-        else:
++        if len(node.elts) == 0:
+             return "()"
++        elif len(node.elts) == 1:
++            return "(" + self.visit(node.elts[0]) + ",)"
++        else:
++            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+ 
+     if sys.version_info < (3, 8):
+         # these ast nodes were deprecated in python 3.8
+2026-01-09 06:29:47,306 - INFO - Git diff changed after running eval script
+2026-01-09 06:29:47,306 - INFO - Grading answer for sphinx-doc__sphinx-9367...
+2026-01-09 06:29:47,307 - INFO - report: {'sphinx-doc__sphinx-9367': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_pycode_ast.py::test_unparse[(1,)-(1,)]'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_pycode_ast.py::test_unparse[a', 'tests/test_pycode_ast.py::test_unparse[os.path-os.path]', 'tests/test_pycode_ast.py::test_unparse[1', "tests/test_pycode_ast.py::test_unparse[b'bytes'-b'bytes']", 'tests/test_pycode_ast.py::test_unparse[object()-object()]', 'tests/test_pycode_ast.py::test_unparse[1234-1234_0]', "tests/test_pycode_ast.py::test_unparse[{'key1':", 'tests/test_pycode_ast.py::test_unparse[...-...]', 'tests/test_pycode_ast.py::test_unparse[Tuple[int,', 'tests/test_pycode_ast.py::test_unparse[~', 'tests/test_pycode_ast.py::test_unparse[lambda', 'tests/test_pycode_ast.py::test_unparse[[1,', 'tests/test_pycode_ast.py::test_unparse[sys-sys]', 'tests/test_pycode_ast.py::test_unparse[1234-1234_1]', 'tests/test_pycode_ast.py::test_unparse[not', 'tests/test_pycode_ast.py::test_unparse[{1,', "tests/test_pycode_ast.py::test_unparse['str'-'str']", 'tests/test_pycode_ast.py::test_unparse[+', 'tests/test_pycode_ast.py::test_unparse[-', 'tests/test_pycode_ast.py::test_unparse[(1,', 'tests/test_pycode_ast.py::test_unparse[()-()]', 'tests/test_pycode_ast.py::test_unparse_None', 'tests/test_pycode_ast.py::test_unparse_py38[lambda', 'tests/test_pycode_ast.py::test_unparse_py38[0x1234-0x1234]', 'tests/test_pycode_ast.py::test_unparse_py38[1_000_000-1_000_000]'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-9367: resolved: True
+2026-01-09 06:29:47,307 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-9367.moracode-run-007...
+2026-01-09 06:30:02,435 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-9367.moracode-run-007...
+2026-01-09 06:30:02,455 - INFO - Container sweb.eval.sphinx-doc__sphinx-9367.moracode-run-007 removed.

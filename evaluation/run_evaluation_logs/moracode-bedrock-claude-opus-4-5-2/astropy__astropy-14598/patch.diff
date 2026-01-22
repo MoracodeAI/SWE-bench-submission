@@ -1,0 +1,170 @@
+diff --git a/astropy/io/fits/card.py b/astropy/io/fits/card.py
+index 1b3285ddce..38526ac44a 100644
+--- a/astropy/io/fits/card.py
++++ b/astropy/io/fits/card.py
+@@ -859,18 +859,19 @@ class Card(_Verify):
+                     return kw, vc
+ 
+                 value = m.group("strg") or ""
+-                value = value.rstrip().replace("''", "'")
++                value = value.rstrip()
+                 if value and value[-1] == "&":
+                     value = value[:-1]
+                 values.append(value)
+                 comment = m.group("comm")
+                 if comment:
+                     comments.append(comment.rstrip())
+-
+             if keyword in self._commentary_keywords:
+                 valuecomment = "".join(values)
+             else:
+                 # CONTINUE card
++                # Preserve the FITS escape sequences (doubled single-quotes)
++                # as-is when joining; _parse_value will handle unescaping.
+                 valuecomment = f"'{''.join(values)}' / {' '.join(comments)}"
+             return keyword, valuecomment
+ 
+diff --git a/astropy/io/fits/tests/test_double_quote_handling.py b/astropy/io/fits/tests/test_double_quote_handling.py
+new file mode 100644
+index 0000000000..d697deddcd
+--- /dev/null
++++ b/astropy/io/fits/tests/test_double_quote_handling.py
+@@ -0,0 +1,138 @@
++# Licensed under a 3-clause BSD style license - see PYFITS.rst
++"""
++Regression tests for double single-quote ('') handling in FITS Card values.
++
++These tests verify the fix for the issue where double single-quotes (used to
++represent a literal single quote in FITS string values) were incorrectly
++handled when the escape sequence was split across CONTINUE card boundaries.
++
++Issue: https://github.com/astropy/astropy/issues/...
++"""
++
++import pytest
++
++from astropy.io import fits
++
++
++class TestDoubleSingleQuoteHandling:
++    """
++    Tests for proper handling of double single-quote ('') escape sequences
++    in FITS Card values, especially when they span CONTINUE card boundaries.
++    """
++
++    def test_double_single_quote_at_end_of_long_string(self):
++        """
++        Test that double single-quotes at the end of a long string value
++        are correctly preserved when the value requires CONTINUE cards.
++
++        This is the primary regression test for the issue where values
++        ending in '' were incorrectly converted to ' when parsed back
++        from the card image.
++        """
++        for n in range(60, 75):
++            original_value = "x" * n + "''"
++            card1 = fits.Card("CONFIG", original_value)
++            card2 = fits.Card.fromstring(str(card1))
++            assert card1.value == card2.value, (
++                f"Round-trip failed for n={n}:\n"
++                f"  original: {original_value!r}\n"
++                f"  card1.value: {card1.value!r}\n"
++                f"  card2.value: {card2.value!r}"
++            )
++
++    def test_double_single_quote_in_middle_of_long_string(self):
++        """
++        Test that double single-quotes in the middle of a long string value
++        are correctly preserved when the value requires CONTINUE cards.
++        """
++        for n in range(50, 70):
++            original_value = "x" * n + "''" + "x" * 10
++            card1 = fits.Card("CONFIG", original_value)
++            card2 = fits.Card.fromstring(str(card1))
++            assert card1.value == card2.value, (
++                f"Round-trip failed for n={n}:\n"
++                f"  original: {original_value!r}\n"
++                f"  card1.value: {card1.value!r}\n"
++                f"  card2.value: {card2.value!r}"
++            )
++
++    def test_single_quote_in_short_string(self):
++        """
++        Test that single quotes in short string values (no CONTINUE cards)
++        are correctly preserved.
++        """
++        original_value = "it's working"
++        card1 = fits.Card("CONFIG", original_value)
++        card2 = fits.Card.fromstring(str(card1))
++        assert card1.value == card2.value == original_value
++
++    def test_double_single_quote_in_short_string(self):
++        """
++        Test that double single-quotes in short string values (no CONTINUE cards)
++        are correctly preserved.
++        """
++        original_value = "test''value"
++        card1 = fits.Card("CONFIG", original_value)
++        card2 = fits.Card.fromstring(str(card1))
++        assert card1.value == card2.value == original_value
++
++    def test_multiple_single_quotes_in_long_string(self):
++        """
++        Test that multiple consecutive single quotes are correctly preserved
++        in long string values.
++        """
++        # Three single quotes
++        original_value = "x" * 65 + "'''"
++        card1 = fits.Card("CONFIG", original_value)
++        card2 = fits.Card.fromstring(str(card1))
++        assert card1.value == card2.value, (
++            f"Round-trip failed:\n"
++            f"  original: {original_value!r}\n"
++            f"  card1.value: {card1.value!r}\n"
++            f"  card2.value: {card2.value!r}"
++        )
++
++    def test_single_quote_at_split_boundary(self):
++        """
++        Test that a single quote at the boundary where cards are split
++        is correctly preserved.
++        """
++        for n in range(60, 75):
++            original_value = "a" * n + "'test"
++            card1 = fits.Card("CONFIG", original_value)
++            card2 = fits.Card.fromstring(str(card1))
++            assert card1.value == card2.value, (
++                f"Round-trip failed for n={n}:\n"
++                f"  original: {original_value!r}\n"
++                f"  card1.value: {card1.value!r}\n"
++                f"  card2.value: {card2.value!r}"
++            )
++
++    def test_long_string_with_comment(self):
++        """
++        Test that double single-quotes are correctly preserved in long
++        string values that also have comments.
++        """
++        original_value = "x" * 65 + "''"
++        original_comment = "This is a comment"
++        card1 = fits.Card("CONFIG", original_value, original_comment)
++        card2 = fits.Card.fromstring(str(card1))
++        assert card1.value == card2.value, (
++            f"Round-trip failed:\n"
++            f"  original: {original_value!r}\n"
++            f"  card1.value: {card1.value!r}\n"
++            f"  card2.value: {card2.value!r}"
++        )
++        assert card1.comment == card2.comment
++
++    def test_empty_value_with_continue(self):
++        """
++        Test that the null string representation ('') works correctly
++        at the end of a value that requires CONTINUE cards.
++        """
++        # This tests a case where the entire double-quote could be at the end
++        for n in [65, 66, 67]:
++            original_value = "x" * n + "''"
++            card1 = fits.Card("TEST", original_value)
++            card2 = fits.Card.fromstring(str(card1))
++            assert card1.value == card2.value

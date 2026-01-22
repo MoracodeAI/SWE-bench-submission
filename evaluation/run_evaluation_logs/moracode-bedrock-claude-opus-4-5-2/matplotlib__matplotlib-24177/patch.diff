@@ -1,0 +1,153 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 4f805e0177..056ff7ea2c 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -2434,7 +2434,7 @@ class _AxesBase(martist.Artist):
+         # Get all vertices on the path
+         # Loop through each segment to get extrema for Bezier curve sections
+         vertices = []
+-        for curve, code in p.iter_bezier():
++        for curve, code in p.iter_bezier(simplify=False):
+             # Get distance along the curve of any extrema
+             _, dzeros = curve.axis_aligned_extrema()
+             # Calculate vertices of start, end and any extrema in between
+diff --git a/lib/matplotlib/tests/test_axes_hist_density.py b/lib/matplotlib/tests/test_axes_hist_density.py
+new file mode 100644
+index 0000000000..9ed6ef9032
+--- /dev/null
++++ b/lib/matplotlib/tests/test_axes_hist_density.py
+@@ -0,0 +1,134 @@
++"""
++Test for the fix of the histogram density auto-scaling bug with histtype='step'.
++
++This test validates the fix for the issue where ax.hist with density=True
++and histtype='step' did not properly auto-scale the y-axis to fit the
++full histogram when using many bins (>=128 bins causes path simplification).
++
++See GitHub issue: ax.hist density not auto-scaled when using histtype='step'
++"""
++import numpy as np
++import pytest
++import matplotlib.pyplot as plt
++
++
++class TestHistStepDensityAutoscale:
++    """Test class for histogram step density autoscaling fix."""
++
++    def test_hist_step_density_autoscale(self):
++        """
++        Test that histtype='step' with density=True properly auto-scales
++        the y-axis to show the full histogram, including the maximum density.
++        
++        This was a bug where path simplification during _update_patch_limits
++        would remove vertices from the step polygon path when it had many
++        points (>=128), causing the data limits to be computed incorrectly.
++        """
++        np.random.seed(42)
++        # Generate random data scaled to trigger the bug
++        # The bug manifests when the histogram has many bins
++        test_data = np.random.randn(100000) * 1.2
++
++        fig, ax = plt.subplots()
++        n, bins, patches = ax.hist(test_data, bins=100, density=True, 
++                                    histtype='step')
++        
++        # Get the computed y-limits
++        ylim = ax.get_ylim()
++        max_density = n.max()
++        
++        # The y-axis upper limit should be at least the max density value
++        # (with some margin for autoscaling)
++        assert ylim[1] >= max_density, (
++            f"Y-axis upper limit {ylim[1]} should be >= max density {max_density}"
++        )
++        
++        plt.close(fig)
++
++    def test_hist_step_vs_bar_density_ylim(self):
++        """
++        Test that histtype='step' and histtype='bar' produce similar y-limits
++        when both use density=True.
++        """
++        np.random.seed(42)
++        test_data = np.random.randn(100000) * 1.2
++
++        fig, (ax1, ax2) = plt.subplots(1, 2)
++        
++        # Plot bar histogram
++        ax1.hist(test_data, bins=100, density=True, histtype='bar')
++        bar_ylim = ax1.get_ylim()
++        
++        # Plot step histogram
++        ax2.hist(test_data, bins=100, density=True, histtype='step')
++        step_ylim = ax2.get_ylim()
++        
++        # The y-limits should be similar (within 1% tolerance for autoscaling)
++        np.testing.assert_allclose(step_ylim[1], bar_ylim[1], rtol=0.01,
++            err_msg="Step and bar histogram y-limits should be similar")
++        
++        plt.close(fig)
++
++    def test_hist_stepfilled_density_autoscale(self):
++        """
++        Test that histtype='stepfilled' with density=True also properly
++        auto-scales the y-axis.
++        """
++        np.random.seed(42)
++        test_data = np.random.randn(100000) * 1.2
++
++        fig, ax = plt.subplots()
++        n, bins, patches = ax.hist(test_data, bins=100, density=True, 
++                                    histtype='stepfilled')
++        
++        ylim = ax.get_ylim()
++        max_density = n.max()
++        
++        assert ylim[1] >= max_density, (
++            f"Y-axis upper limit {ylim[1]} should be >= max density {max_density}"
++        )
++        
++        plt.close(fig)
++
++    def test_hist_step_many_bins(self):
++        """
++        Test with a large number of bins (>=128) which would trigger path
++        simplification in the buggy version.
++        """
++        np.random.seed(42)
++        test_data = np.random.randn(100000)
++
++        fig, ax = plt.subplots()
++        # Use 200 bins to ensure path has many vertices
++        n, bins, patches = ax.hist(test_data, bins=200, density=True, 
++                                    histtype='step')
++        
++        ylim = ax.get_ylim()
++        max_density = n.max()
++        
++        assert ylim[1] >= max_density, (
++            f"Y-axis upper limit {ylim[1]} should be >= max density {max_density}"
++        )
++        
++        plt.close(fig)
++
++    def test_hist_step_horizontal_orientation(self):
++        """
++        Test that the fix also works for horizontal orientation.
++        """
++        np.random.seed(42)
++        test_data = np.random.randn(100000) * 1.2
++
++        fig, ax = plt.subplots()
++        n, bins, patches = ax.hist(test_data, bins=100, density=True, 
++                                    histtype='step', orientation='horizontal')
++        
++        xlim = ax.get_xlim()
++        max_density = n.max()
++        
++        # For horizontal orientation, x-axis shows density
++        assert xlim[1] >= max_density, (
++            f"X-axis upper limit {xlim[1]} should be >= max density {max_density}"
++        )
++        
++        plt.close(fig)

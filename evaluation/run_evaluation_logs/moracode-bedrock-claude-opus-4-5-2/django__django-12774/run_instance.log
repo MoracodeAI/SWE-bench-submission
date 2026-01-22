@@ -1,0 +1,265 @@
+2026-01-09 05:56:53,880 - INFO - Creating container for django__django-12774...
+2026-01-09 05:56:53,927 - INFO - Container for django__django-12774 created: f61b3d93392da5173c67f33a311c4af499c6fff75f89d3fa2e37a5089c128dba
+2026-01-09 05:56:54,042 - INFO - Container for django__django-12774 started: f61b3d93392da5173c67f33a311c4af499c6fff75f89d3fa2e37a5089c128dba
+2026-01-09 05:56:54,042 - INFO - Intermediate patch for django__django-12774 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12774/patch.diff, now applying to container...
+2026-01-09 05:56:54,149 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/query.py...
+Checking patch tests/constraints/models.py...
+Checking patch tests/constraints/tests.py...
+Applied patch django/db/models/query.py cleanly.
+Applied patch tests/constraints/models.py cleanly.
+Applied patch tests/constraints/tests.py cleanly.
+
+2026-01-09 05:57:05,743 - INFO - Git diff before:
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index d9c9b0db04..af9ae395f2 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -689,7 +689,17 @@ class QuerySet:
+         """
+         assert not self.query.is_sliced, \
+             "Cannot use 'limit' or 'offset' with in_bulk"
+-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
++        opts = self.model._meta
++        unique_fields = (
++            constraint.fields[0]
++            for constraint in opts.total_unique_constraints
++            if len(constraint.fields) == 1
++        )
++        if (
++            field_name != 'pk' and
++            not opts.get_field(field_name).unique and
++            field_name not in unique_fields
++        ):
+             raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
+         if id_list is not None:
+             if not id_list:
+diff --git a/tests/constraints/models.py b/tests/constraints/models.py
+index 98955498d4..5303387757 100644
+--- a/tests/constraints/models.py
++++ b/tests/constraints/models.py
+@@ -77,3 +77,14 @@ class AbstractModel(models.Model):
+ 
+ class ChildModel(AbstractModel):
+     pass
++
++
++class UniqueConstraintSingleFieldProduct(models.Model):
++    """Model with a single-field UniqueConstraint (no unique=True on field)."""
++    name = models.CharField(max_length=255)
++    color = models.CharField(max_length=32, null=True)
++
++    class Meta:
++        constraints = [
++            models.UniqueConstraint(fields=['name'], name='single_field_name_uniq'),
++        ]
+diff --git a/tests/constraints/tests.py b/tests/constraints/tests.py
+index 85edb51aa7..8d4bac5495 100644
+--- a/tests/constraints/tests.py
++++ b/tests/constraints/tests.py
+@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
+ 
+ from .models import (
+     ChildModel, Product, UniqueConstraintConditionProduct,
+-    UniqueConstraintProduct,
++    UniqueConstraintProduct, UniqueConstraintSingleFieldProduct,
+ )
+ 
+ 
+@@ -238,3 +238,65 @@ class UniqueConstraintTests(TestCase):
+     def test_condition_must_be_q(self):
+         with self.assertRaisesMessage(ValueError, 'UniqueConstraint.condition must be a Q instance.'):
+             models.UniqueConstraint(name='uniq', fields=['name'], condition='invalid')
++
++
++class InBulkUniqueConstraintTests(TestCase):
++    """
++    Tests for QuerySet.in_bulk() with fields that have a UniqueConstraint
++    instead of unique=True.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.p1 = UniqueConstraintSingleFieldProduct.objects.create(name='p1', color='red')
++        cls.p2 = UniqueConstraintSingleFieldProduct.objects.create(name='p2', color='blue')
++        cls.p3 = UniqueConstraintSingleFieldProduct.objects.create(name='p3')
++
++    def test_in_bulk_with_unique_constraint_field(self):
++        """
++        in_bulk() should work with a field that has a UniqueConstraint
++        without a condition.
++        """
++        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(
++            [self.p1.name, self.p2.name],
++            field_name='name'
++        )
++        self.assertEqual(
++            result,
++            {self.p1.name: self.p1, self.p2.name: self.p2}
++        )
++
++    def test_in_bulk_unique_constraint_without_id_list(self):
++        """
++        in_bulk() with field_name pointing to a UniqueConstraint field
++        should work without an id_list.
++        """
++        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(field_name='name')
++        self.assertEqual(
++            result,
++            {
++                self.p1.name: self.p1,
++                self.p2.name: self.p2,
++                self.p3.name: self.p3,
++            }
++        )
++
++    def test_in_bulk_fails_for_multi_field_unique_constraint(self):
++        """
++        in_bulk() should still fail for fields that are only unique as part
++        of a multi-field UniqueConstraint.
++        """
++        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
++        # UniqueConstraintProduct has a UniqueConstraint on (name, color)
++        with self.assertRaisesMessage(ValueError, msg):
++            UniqueConstraintProduct.objects.in_bulk(field_name='name')
++
++    @skipUnlessDBFeature('supports_partial_indexes')
++    def test_in_bulk_fails_for_conditional_unique_constraint(self):
++        """
++        in_bulk() should fail for fields with conditional UniqueConstraint
++        since those are not guaranteed to be unique for all rows.
++        """
++        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
++        with self.assertRaisesMessage(ValueError, msg):
++            UniqueConstraintConditionProduct.objects.in_bulk(field_name='name')
+2026-01-09 05:57:05,743 - INFO - Eval script for django__django-12774 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12774/eval.sh; copying to container...
+2026-01-09 05:57:20,947 - INFO - Test runtime: 15.16 seconds
+2026-01-09 05:57:20,949 - INFO - Test output for django__django-12774 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12774/test_output.txt
+2026-01-09 05:57:21,009 - INFO - Git diff after:
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index d9c9b0db04..af9ae395f2 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -689,7 +689,17 @@ class QuerySet:
+         """
+         assert not self.query.is_sliced, \
+             "Cannot use 'limit' or 'offset' with in_bulk"
+-        if field_name != 'pk' and not self.model._meta.get_field(field_name).unique:
++        opts = self.model._meta
++        unique_fields = (
++            constraint.fields[0]
++            for constraint in opts.total_unique_constraints
++            if len(constraint.fields) == 1
++        )
++        if (
++            field_name != 'pk' and
++            not opts.get_field(field_name).unique and
++            field_name not in unique_fields
++        ):
+             raise ValueError("in_bulk()'s field_name must be a unique field but %r isn't." % field_name)
+         if id_list is not None:
+             if not id_list:
+diff --git a/tests/constraints/models.py b/tests/constraints/models.py
+index 98955498d4..5303387757 100644
+--- a/tests/constraints/models.py
++++ b/tests/constraints/models.py
+@@ -77,3 +77,14 @@ class AbstractModel(models.Model):
+ 
+ class ChildModel(AbstractModel):
+     pass
++
++
++class UniqueConstraintSingleFieldProduct(models.Model):
++    """Model with a single-field UniqueConstraint (no unique=True on field)."""
++    name = models.CharField(max_length=255)
++    color = models.CharField(max_length=32, null=True)
++
++    class Meta:
++        constraints = [
++            models.UniqueConstraint(fields=['name'], name='single_field_name_uniq'),
++        ]
+diff --git a/tests/constraints/tests.py b/tests/constraints/tests.py
+index 85edb51aa7..8d4bac5495 100644
+--- a/tests/constraints/tests.py
++++ b/tests/constraints/tests.py
+@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
+ 
+ from .models import (
+     ChildModel, Product, UniqueConstraintConditionProduct,
+-    UniqueConstraintProduct,
++    UniqueConstraintProduct, UniqueConstraintSingleFieldProduct,
+ )
+ 
+ 
+@@ -238,3 +238,65 @@ class UniqueConstraintTests(TestCase):
+     def test_condition_must_be_q(self):
+         with self.assertRaisesMessage(ValueError, 'UniqueConstraint.condition must be a Q instance.'):
+             models.UniqueConstraint(name='uniq', fields=['name'], condition='invalid')
++
++
++class InBulkUniqueConstraintTests(TestCase):
++    """
++    Tests for QuerySet.in_bulk() with fields that have a UniqueConstraint
++    instead of unique=True.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.p1 = UniqueConstraintSingleFieldProduct.objects.create(name='p1', color='red')
++        cls.p2 = UniqueConstraintSingleFieldProduct.objects.create(name='p2', color='blue')
++        cls.p3 = UniqueConstraintSingleFieldProduct.objects.create(name='p3')
++
++    def test_in_bulk_with_unique_constraint_field(self):
++        """
++        in_bulk() should work with a field that has a UniqueConstraint
++        without a condition.
++        """
++        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(
++            [self.p1.name, self.p2.name],
++            field_name='name'
++        )
++        self.assertEqual(
++            result,
++            {self.p1.name: self.p1, self.p2.name: self.p2}
++        )
++
++    def test_in_bulk_unique_constraint_without_id_list(self):
++        """
++        in_bulk() with field_name pointing to a UniqueConstraint field
++        should work without an id_list.
++        """
++        result = UniqueConstraintSingleFieldProduct.objects.in_bulk(field_name='name')
++        self.assertEqual(
++            result,
++            {
++                self.p1.name: self.p1,
++                self.p2.name: self.p2,
++                self.p3.name: self.p3,
++            }
++        )
++
++    def test_in_bulk_fails_for_multi_field_unique_constraint(self):
++        """
++        in_bulk() should still fail for fields that are only unique as part
++        of a multi-field UniqueConstraint.
++        """
++        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
++        # UniqueConstraintProduct has a UniqueConstraint on (name, color)
++        with self.assertRaisesMessage(ValueError, msg):
++            UniqueConstraintProduct.objects.in_bulk(field_name='name')
++
++    @skipUnlessDBFeature('supports_partial_indexes')
++    def test_in_bulk_fails_for_conditional_unique_constraint(self):
++        """
++        in_bulk() should fail for fields with conditional UniqueConstraint
++        since those are not guaranteed to be unique for all rows.
++        """
++        msg = "in_bulk()'s field_name must be a unique field but 'name' isn't."
++        with self.assertRaisesMessage(ValueError, msg):
++            UniqueConstraintConditionProduct.objects.in_bulk(field_name='name')
+2026-01-09 05:57:21,009 - INFO - Grading answer for django__django-12774...
+2026-01-09 05:57:21,010 - INFO - report: {'django__django-12774': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_in_bulk_meta_constraint (lookup.tests.LookupTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_chain_date_time_lookups (lookup.tests.LookupTests)', 'test_count (lookup.tests.LookupTests)', 'test_custom_field_none_rhs (lookup.tests.LookupTests)', 'Lookup.can_use_none_as_rhs=True allows None as a lookup value.', 'test_error_messages (lookup.tests.LookupTests)', 'test_escaping (lookup.tests.LookupTests)', 'test_exact_exists (lookup.tests.LookupTests)', 'Transforms are used for __exact=None.', 'test_exact_query_rhs_with_selected_columns (lookup.tests.LookupTests)', 'test_exact_sliced_queryset_limit_one (lookup.tests.LookupTests)', 'test_exact_sliced_queryset_limit_one_offset (lookup.tests.LookupTests)', 'test_exact_sliced_queryset_not_limited_to_one (lookup.tests.LookupTests)', 'test_exclude (lookup.tests.LookupTests)', 'test_exists (lookup.tests.LookupTests)', 'test_get_next_previous_by (lookup.tests.LookupTests)', 'test_in (lookup.tests.LookupTests)', 'test_in_bulk (lookup.tests.LookupTests)', 'test_in_bulk_lots_of_ids (lookup.tests.LookupTests)', 'test_in_bulk_non_unique_field (lookup.tests.LookupTests)', 'test_in_bulk_non_unique_meta_constaint (lookup.tests.LookupTests)', 'test_in_bulk_with_field (lookup.tests.LookupTests)', 'test_in_different_database (lookup.tests.LookupTests)', 'test_in_keeps_value_ordering (lookup.tests.LookupTests)', 'test_isnull_non_boolean_value (lookup.tests.LookupTests)', 'test_iterator (lookup.tests.LookupTests)', 'test_lookup_collision (lookup.tests.LookupTests)', 'test_lookup_date_as_str (lookup.tests.LookupTests)', 'test_lookup_int_as_str (lookup.tests.LookupTests)', 'test_nested_outerref_lhs (lookup.tests.LookupTests)', 'test_none (lookup.tests.LookupTests)', 'test_nonfield_lookups (lookup.tests.LookupTests)', 'test_pattern_lookups_with_substr (lookup.tests.LookupTests)', 'test_regex (lookup.tests.LookupTests)', 'test_regex_backreferencing (lookup.tests.LookupTests)', 'test_regex_non_ascii (lookup.tests.LookupTests)', 'test_regex_non_string (lookup.tests.LookupTests)', 'test_regex_null (lookup.tests.LookupTests)', 'test_relation_nested_lookup_error (lookup.tests.LookupTests)', 'test_unsupported_lookups (lookup.tests.LookupTests)', 'test_values (lookup.tests.LookupTests)', 'test_values_list (lookup.tests.LookupTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12774: resolved: True
+2026-01-09 05:57:21,010 - INFO - Attempting to stop container sweb.eval.django__django-12774.moracode-run-007...
+2026-01-09 05:57:36,165 - INFO - Attempting to remove container sweb.eval.django__django-12774.moracode-run-007...
+2026-01-09 05:57:36,195 - INFO - Container sweb.eval.django__django-12774.moracode-run-007 removed.

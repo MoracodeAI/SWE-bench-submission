@@ -1,0 +1,210 @@
+diff --git a/xarray/core/nanops.py b/xarray/core/nanops.py
+index 41c8d258..3220fcb0 100644
+--- a/xarray/core/nanops.py
++++ b/xarray/core/nanops.py
+@@ -26,21 +26,26 @@ def _maybe_null_out(result, axis, mask, min_count=1):
+     """
+     xarray version of pandas.core.nanops._maybe_null_out
+     """
+-    if hasattr(axis, "__len__"):  # if tuple or list
+-        raise ValueError(
+-            "min_count is not available for reduction with more than one dimensions."
+-        )
+-
+     if axis is not None and getattr(result, "ndim", False):
+-        null_mask = (mask.shape[axis] - mask.sum(axis) - min_count) < 0
++        if hasattr(axis, "__len__"):  # if tuple or list
++            # Calculate the total number of elements along the reduced axes
++            null_count = np.prod([mask.shape[ax] for ax in axis]) - mask.sum(axis)
++        else:
++            null_count = mask.shape[axis] - mask.sum(axis)
++        null_mask = (null_count - min_count) < 0
+         if null_mask.any():
+             dtype, fill_value = dtypes.maybe_promote(result.dtype)
+             result = result.astype(dtype)
+             result[null_mask] = fill_value
+ 
+-    elif getattr(result, "dtype", None) not in dtypes.NAT_TYPES:
+-        null_mask = mask.size - mask.sum()
+-        if null_mask < min_count:
++    elif hasattr(result, "dtype") and not dtypes.is_datetime_like(result.dtype):
++        # scalar case (result is 0-dimensional or no ndim attribute)
++        if hasattr(axis, "__len__"):
++            # multiple axes reduction to scalar
++            null_count = np.prod([mask.shape[ax] for ax in axis]) - mask.sum()
++        else:
++            null_count = mask.size - mask.sum()
++        if null_count < min_count:
+             result = np.nan
+ 
+     return result
+diff --git a/xarray/tests/test_nanops_min_count_multidim.py b/xarray/tests/test_nanops_min_count_multidim.py
+new file mode 100644
+index 00000000..cadbe427
+--- /dev/null
++++ b/xarray/tests/test_nanops_min_count_multidim.py
+@@ -0,0 +1,164 @@
++"""Tests for min_count with multiple dimensions in sum/prod operations.
++
++This test module validates the fix for the issue where sum/prod with min_count
++would fail when reducing over more than one dimension.
++
++See: https://github.com/pydata/xarray/issues/4351
++"""
++import numpy as np
++import pytest
++
++from xarray import DataArray, Dataset
++from xarray.tests import assert_equal
++
++
++class TestMinCountMultipleDimensions:
++    """Test min_count parameter works with multiple dimensions in sum/prod."""
++
++    def test_sum_multiple_dims_basic(self):
++        """Test that sum with min_count works over multiple dimensions."""
++        da = DataArray([[1.0, 2, 3], [4, 5, 6]])
++        result = da.sum(["dim_0", "dim_1"], min_count=1)
++        assert result.values == 21.0
++
++    def test_sum_multiple_dims_with_nan(self):
++        """Test sum with min_count over multiple dimensions with NaN values."""
++        da = DataArray([[1.0, np.nan, 3], [4, 5, np.nan]])
++        result = da.sum(["dim_0", "dim_1"], min_count=1)
++        assert result.values == 13.0
++
++    def test_sum_multiple_dims_all_nan(self):
++        """Test sum returns NaN when all values are NaN and min_count is set."""
++        da = DataArray([[np.nan, np.nan], [np.nan, np.nan]])
++        result = da.sum(["dim_0", "dim_1"], min_count=1)
++        assert np.isnan(result.values)
++
++    def test_sum_multiple_dims_min_count_exceeds_valid(self):
++        """Test sum returns NaN when min_count exceeds number of valid values."""
++        da = DataArray([[1.0, 2], [3, 4]])
++        # 4 valid values, min_count=10
++        result = da.sum(["dim_0", "dim_1"], min_count=10)
++        assert np.isnan(result.values)
++
++    def test_sum_multiple_dims_min_count_exact(self):
++        """Test sum works when valid count exactly equals min_count."""
++        da = DataArray([[1.0, 2], [3, 4]])
++        # 4 valid values, min_count=4
++        result = da.sum(["dim_0", "dim_1"], min_count=4)
++        assert result.values == 10.0
++
++    def test_sum_multiple_dims_partial_nan(self):
++        """Test sum with partial NaN when min_count is satisfied."""
++        da = DataArray([[1.0, np.nan], [3, 4]])
++        # 3 valid values, min_count=3
++        result = da.sum(["dim_0", "dim_1"], min_count=3)
++        assert result.values == 8.0
++
++    def test_sum_multiple_dims_partial_nan_min_count_not_met(self):
++        """Test sum returns NaN when partial NaN and min_count not satisfied."""
++        da = DataArray([[1.0, np.nan], [3, 4]])
++        # 3 valid values, min_count=4
++        result = da.sum(["dim_0", "dim_1"], min_count=4)
++        assert np.isnan(result.values)
++
++    def test_prod_multiple_dims_basic(self):
++        """Test that prod with min_count works over multiple dimensions."""
++        da = DataArray([[1.0, 2], [3, 4]])
++        result = da.prod(["dim_0", "dim_1"], min_count=1)
++        assert result.values == 24.0
++
++    def test_prod_multiple_dims_with_nan(self):
++        """Test prod with min_count over multiple dimensions with NaN values."""
++        da = DataArray([[1.0, 2], [3, np.nan]])
++        result = da.prod(["dim_0", "dim_1"], min_count=1)
++        assert result.values == 6.0
++
++    def test_prod_multiple_dims_all_nan(self):
++        """Test prod returns NaN when all values are NaN and min_count is set."""
++        da = DataArray([[np.nan, np.nan], [np.nan, np.nan]])
++        result = da.prod(["dim_0", "dim_1"], min_count=1)
++        assert np.isnan(result.values)
++
++    def test_prod_multiple_dims_min_count_exceeds_valid(self):
++        """Test prod returns NaN when min_count exceeds number of valid values."""
++        da = DataArray([[1.0, 2], [3, 4]])
++        result = da.prod(["dim_0", "dim_1"], min_count=10)
++        assert np.isnan(result.values)
++
++    def test_sum_3d_reduce_2dims(self):
++        """Test sum with min_count reducing 2 out of 3 dimensions."""
++        da = DataArray(np.arange(24.0).reshape(2, 3, 4))
++        da[0, 0, 0] = np.nan
++        da[1, 2, 3] = np.nan
++        
++        result = da.sum(["dim_0", "dim_1"], min_count=1)
++        # Result should have shape (4,)
++        assert result.shape == (4,)
++        # All values should be non-NaN since there are valid values for each dim_2 position
++        assert not np.isnan(result.values).any()
++
++    def test_sum_3d_reduce_all_dims(self):
++        """Test sum with min_count reducing all 3 dimensions."""
++        da = DataArray(np.ones((2, 3, 4)))
++        da[0, 0, 0] = np.nan
++        
++        result = da.sum(["dim_0", "dim_1", "dim_2"], min_count=1)
++        assert result.values == 23.0  # 24 - 1 = 23
++
++    def test_sum_3d_min_count_not_met(self):
++        """Test sum with min_count over 3D array where min_count not met."""
++        da = DataArray(np.ones((2, 3, 4)))
++        # min_count exceeds total elements (24)
++        result = da.sum(["dim_0", "dim_1", "dim_2"], min_count=30)
++        assert np.isnan(result.values)
++
++    def test_sum_single_dim_regression(self):
++        """Regression test: sum with min_count over single dimension still works."""
++        da = DataArray([[1.0, 2, 3], [4, 5, 6]])
++        result = da.sum("dim_0", min_count=1)
++        np.testing.assert_array_equal(result.values, [5.0, 7.0, 9.0])
++
++    def test_sum_single_dim_scalar_result_all_nan(self):
++        """Test sum returning scalar when single dim reduction results in all NaN."""
++        da = DataArray([np.nan, np.nan, np.nan])
++        result = da.sum("dim_0", min_count=1)
++        assert np.isnan(result.values)
++
++    def test_sum_single_dim_scalar_result_min_count_not_met(self):
++        """Test sum returning NaN scalar when min_count exceeds valid count."""
++        da = DataArray([1.0, 2.0, 3.0])
++        result = da.sum("dim_0", min_count=10)
++        assert np.isnan(result.values)
++
++    def test_dataset_sum_multiple_dims(self):
++        """Test that Dataset sum with min_count works over multiple dimensions."""
++        da = DataArray([[1.0, 2], [3, 4]], dims=["x", "y"])
++        ds = Dataset({"var1": da})
++        result = ds.sum(dim=["x", "y"], min_count=1)
++        assert result["var1"].values == 10.0
++
++    def test_dataset_sum_multiple_dims_nan(self):
++        """Test Dataset sum with min_count and NaN values."""
++        da = DataArray([[1.0, np.nan], [3, 4]], dims=["x", "y"])
++        ds = Dataset({"var1": da})
++        result = ds.sum(dim=["x", "y"], min_count=4)
++        assert np.isnan(result["var1"].values)
++
++    @pytest.mark.parametrize("min_count", [1, 2, 3, 4])
++    def test_sum_min_count_boundary(self, min_count):
++        """Test sum with various min_count values at boundary conditions."""
++        # 3 valid values
++        da = DataArray([[1.0, np.nan], [3, 4]])
++        result = da.sum(["dim_0", "dim_1"], min_count=min_count)
++        if min_count <= 3:
++            assert result.values == 8.0
++        else:
++            assert np.isnan(result.values)
++
++    @pytest.mark.parametrize("func", ["sum", "prod"])
++    def test_multiple_dims_tuple_vs_list(self, func):
++        """Test that both tuple and list work for specifying dimensions."""
++        da = DataArray([[1.0, 2], [3, 4]])
++        result_list = getattr(da, func)(["dim_0", "dim_1"], min_count=1)
++        result_tuple = getattr(da, func)(("dim_0", "dim_1"), min_count=1)
++        assert result_list.values == result_tuple.values

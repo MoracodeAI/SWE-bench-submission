@@ -1,0 +1,84 @@
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7a99b12691..652a1147a4 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -295,8 +295,10 @@ class FileField(Field):
+         if kwargs.get("max_length") == 100:
+             del kwargs["max_length"]
+         kwargs["upload_to"] = self.upload_to
+-        if self.storage is not default_storage:
+-            kwargs["storage"] = getattr(self, "_storage_callable", self.storage)
++        if hasattr(self, "_storage_callable"):
++            kwargs["storage"] = self._storage_callable
++        elif self.storage is not default_storage:
++            kwargs["storage"] = self.storage
+         return name, path, args, kwargs
+ 
+     def get_internal_type(self):
+diff --git a/tests/file_storage/tests.py b/tests/file_storage/tests.py
+index 4616aad10a..9e0d4a3465 100644
+--- a/tests/file_storage/tests.py
++++ b/tests/file_storage/tests.py
+@@ -1226,3 +1226,62 @@ class StorageHandlerTests(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(InvalidStorageError, msg):
+             test_storages["invalid_backend"]
++
++
++class FileFieldStorageDeconstructTests(SimpleTestCase):
++    """
++    Tests for FileField.deconstruct() with callable storage.
++    """
++
++    def test_deconstruct_callable_storage_returns_default_storage(self):
++        """
++        A callable that returns default_storage should be preserved in
++        deconstruct(), not omitted.
++        """
++
++        def get_default_storage():
++            return default_storage
++
++        field = FileField(storage=get_default_storage)
++        # Verify the callable was evaluated
++        self.assertIs(field.storage, default_storage)
++        # Verify deconstruct() returns the original callable
++        *_, kwargs = field.deconstruct()
++        self.assertIn("storage", kwargs)
++        self.assertIs(kwargs["storage"], get_default_storage)
++
++    def test_deconstruct_callable_storage_returns_non_default(self):
++        """
++        A callable that returns a non-default storage should be preserved.
++        """
++        storage = FileSystemStorage(location="/tmp/test")
++
++        def get_storage():
++            return storage
++
++        field = FileField(storage=get_storage)
++        # Verify the callable was evaluated
++        self.assertIs(field.storage, storage)
++        # Verify deconstruct() returns the original callable
++        *_, kwargs = field.deconstruct()
++        self.assertIn("storage", kwargs)
++        self.assertIs(kwargs["storage"], get_storage)
++
++    def test_deconstruct_non_callable_storage(self):
++        """
++        A non-callable storage instance should be preserved in deconstruct().
++        """
++        storage = FileSystemStorage(location="/tmp/test")
++        field = FileField(storage=storage)
++        *_, kwargs = field.deconstruct()
++        self.assertIn("storage", kwargs)
++        self.assertIs(kwargs["storage"], storage)
++
++    def test_deconstruct_default_storage(self):
++        """
++        When no storage is provided (default_storage is used), storage should
++        not be in the deconstructed kwargs.
++        """
++        field = FileField()
++        *_, kwargs = field.deconstruct()
++        self.assertNotIn("storage", kwargs)

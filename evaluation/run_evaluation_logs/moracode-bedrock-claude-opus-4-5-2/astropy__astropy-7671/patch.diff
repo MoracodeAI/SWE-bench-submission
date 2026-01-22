@@ -1,0 +1,98 @@
+diff --git a/astropy/utils/introspection.py b/astropy/utils/introspection.py
+index 3e784f9fc3..eb95a086a1 100644
+--- a/astropy/utils/introspection.py
++++ b/astropy/utils/introspection.py
+@@ -6,7 +6,7 @@
+ import inspect
+ import types
+ import importlib
+-from distutils.version import LooseVersion
++from pkg_resources import parse_version
+ 
+ 
+ __all__ = ['resolve_name', 'minversion', 'find_current_module',
+@@ -140,9 +140,9 @@ def minversion(module, version, inclusive=True, version_path='__version__'):
+         have_version = resolve_name(module.__name__, version_path)
+ 
+     if inclusive:
+-        return LooseVersion(have_version) >= LooseVersion(version)
++        return parse_version(have_version) >= parse_version(version)
+     else:
+-        return LooseVersion(have_version) > LooseVersion(version)
++        return parse_version(have_version) > parse_version(version)
+ 
+ 
+ def find_current_module(depth=1, finddiff=False):
+diff --git a/astropy/utils/tests/test_introspection.py b/astropy/utils/tests/test_introspection.py
+index d8262d4581..bb9f7c8277 100644
+--- a/astropy/utils/tests/test_introspection.py
++++ b/astropy/utils/tests/test_introspection.py
+@@ -73,3 +73,68 @@ def test_minversion():
+         assert minversion(test_module, version)
+     for version in bad_versions:
+         assert not minversion(test_module, version)
++
++
++class TestMinversionDevVersions:
++    """
++    Regression tests for https://github.com/astropy/astropy/issues/7647
++    
++    The minversion function was failing when comparing versions with 'dev'
++    suffixes due to a bug in LooseVersion. This tests that we properly
++    handle such comparisons using pkg_resources.parse_version.
++    """
++
++    def test_minversion_with_dev_version(self):
++        """
++        Test minversion when comparing against a 'dev' version requirement.
++        This was failing with LooseVersion due to mixed int/str comparisons.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        # Test case from the issue: module has '1.14.3', compare against '1.14dev'
++        test_module.__version__ = '1.14.3'
++        assert minversion(test_module, '1.14dev')
++        
++        # Additional test cases with dev versions
++        test_module.__version__ = '1.14.3'
++        assert minversion(test_module, '1.13dev')
++        assert minversion(test_module, '1.14dev')
++        assert not minversion(test_module, '1.15dev')
++
++    def test_minversion_dev_version_without_patch(self):
++        """
++        Test minversion with dev versions when have_version has no patch component.
++        This case was working before but should still work.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14'
++        assert minversion(test_module, '1.14dev')
++        assert not minversion(test_module, '1.15dev')
++
++    def test_minversion_with_dev_have_version(self):
++        """
++        Test when the module itself has a dev version.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14dev'
++        assert minversion(test_module, '1.13')
++        assert not minversion(test_module, '1.14')
++        assert not minversion(test_module, '1.15')
++
++    def test_minversion_inclusive_vs_exclusive(self):
++        """
++        Test both inclusive and exclusive comparison with dev versions.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14.3'
++        # Inclusive (>=) - default
++        assert minversion(test_module, '1.14dev', inclusive=True)
++        # Exclusive (>)
++        assert minversion(test_module, '1.14dev', inclusive=False)

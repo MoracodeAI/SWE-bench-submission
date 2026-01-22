@@ -1,0 +1,83 @@
+diff --git a/xarray/core/rolling.py b/xarray/core/rolling.py
+index c194ec08..42d81388 100644
+--- a/xarray/core/rolling.py
++++ b/xarray/core/rolling.py
+@@ -973,7 +973,7 @@ class Coarsen(CoarsenArithmetic, Generic[T_Xarray]):
+             else:
+                 reshaped[key] = var
+ 
+-        should_be_coords = set(window_dim) & set(self.obj.coords)
++        should_be_coords = set(self.obj.coords)
+         result = reshaped.set_coords(should_be_coords)
+         if isinstance(self.obj, DataArray):
+             return self.obj._from_temp_dataset(result)
+diff --git a/xarray/tests/test_coarsen.py b/xarray/tests/test_coarsen.py
+index d4449985..2fa66067 100644
+--- a/xarray/tests/test_coarsen.py
++++ b/xarray/tests/test_coarsen.py
+@@ -318,3 +318,65 @@ def test_coarsen_construct(dask: bool) -> None:
+ 
+     with pytest.raises(ValueError):
+         ds.coarsen(time=12).construct(time=("bar",))
++
++
++class TestCoarsenConstructPreservesNonDimCoords:
++    """Test that Coarsen.construct preserves non-dimensional coordinates.
++
++    Regression test for GitHub issue where ds.Coarsen.construct demotes
++    non-dimensional coordinates to variables.
++    """
++
++    def test_coarsen_construct_preserves_non_dim_coords_dataset(self) -> None:
++        """Test that non-dim coords are preserved in Dataset.coarsen.construct."""
++        da = xr.DataArray(np.arange(24), dims=["time"])
++        da = da.assign_coords(day=365 * da)
++        ds = da.to_dataset(name="T")
++
++        # Verify day is a coordinate before coarsen.construct
++        assert "day" in ds.coords
++
++        result = ds.coarsen(time=12).construct(time=("year", "month"))
++
++        # Verify day is still a coordinate after coarsen.construct
++        assert "day" in result.coords
++        assert "day" not in result.data_vars
++
++        # Verify the data is reshaped correctly
++        expected_day_data = (365 * np.arange(24)).reshape(2, 12)
++        np.testing.assert_array_equal(result["day"].values, expected_day_data)
++
++    def test_coarsen_construct_preserves_non_dim_coords_dataarray(self) -> None:
++        """Test that non-dim coords are preserved in DataArray.coarsen.construct."""
++        da = xr.DataArray(np.arange(24), dims=["time"])
++        da = da.assign_coords(day=365 * da)
++
++        # Verify day is a coordinate before coarsen.construct
++        assert "day" in da.coords
++
++        result = da.coarsen(time=12).construct(time=("year", "month"))
++
++        # Verify day is still a coordinate after coarsen.construct
++        assert "day" in result.coords
++
++        # Verify the data is reshaped correctly
++        expected_day_data = (365 * np.arange(24)).reshape(2, 12)
++        np.testing.assert_array_equal(result.coords["day"].values, expected_day_data)
++
++    def test_coarsen_construct_preserves_multiple_non_dim_coords(self) -> None:
++        """Test with multiple non-dim coordinates."""
++        da = xr.DataArray(np.arange(24), dims=["time"])
++        da = da.assign_coords(day=365 * da, hour=24 * da)
++        ds = da.to_dataset(name="T")
++
++        # Verify coords before
++        assert "day" in ds.coords
++        assert "hour" in ds.coords
++
++        result = ds.coarsen(time=12).construct(time=("year", "month"))
++
++        # Verify both coords are preserved
++        assert "day" in result.coords
++        assert "hour" in result.coords
++        assert "day" not in result.data_vars
++        assert "hour" not in result.data_vars

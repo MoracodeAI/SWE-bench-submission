@@ -1,0 +1,106 @@
+diff --git a/django/core/validators.py b/django/core/validators.py
+index 92394a7eae..c1c9cd1c87 100644
+--- a/django/core/validators.py
++++ b/django/core/validators.py
+@@ -94,7 +94,7 @@ class URLValidator(RegexValidator):
+ 
+     regex = _lazy_re_compile(
+         r'^(?:[a-z0-9\.\-\+]*)://'  # scheme is validated separately
+-        r'(?:\S+(?::\S*)?@)?'  # user:pass authentication
++        r'(?:[^\s:@/]+(?::[^\s:@/]*)?@)?'  # user:pass authentication
+         r'(?:' + ipv4_re + '|' + ipv6_re + '|' + host_re + ')'
+         r'(?::\d{2,5})?'  # port
+         r'(?:[/?#][^\s]*)?'  # resource path
+diff --git a/tests/validators/tests.py b/tests/validators/tests.py
+index da3db594d9..fd76131c08 100644
+--- a/tests/validators/tests.py
++++ b/tests/validators/tests.py
+@@ -531,3 +531,88 @@ class TestValidatorEquality(TestCase):
+             ProhibitNullCharactersValidator(message='message', code='code1'),
+             ProhibitNullCharactersValidator(message='message', code='code2')
+         )
++
++
++class TestURLValidatorUserInfoCharacters(SimpleTestCase):
++    """
++    Test URLValidator rejects invalid characters in username and password.
++
++    Per RFC 1738 section 3.1, within the user and password field, any ":",
++    "@", or "/" must be percent-encoded. These characters should not be
++    accepted without being %-encoded.
++    """
++
++    def test_invalid_urls_with_unencoded_special_chars_in_userinfo(self):
++        """
++        URLs with unencoded ':', '@', or '/' in the username/password
++        should be rejected.
++        """
++        validator = URLValidator()
++        invalid_urls = [
++            # Forward slash in username (issue example)
++            'http://foo/bar@example.com',
++            # At sign in username (not followed by host)
++            'http://foo@bar@example.com',
++            # Multiple at signs
++            'http://foo:bar@baz@example.com',
++            # Colon in username without proper password delimiter
++            'http://foo:bar:baz@example.com',
++            # Forward slash in password
++            'http://user:pass/word@example.com',
++            # At sign in password
++            'http://user:pass@word@example.com',
++        ]
++        for url in invalid_urls:
++            with self.subTest(url=url):
++                with self.assertRaises(ValidationError):
++                    validator(url)
++
++    def test_valid_urls_with_basic_auth(self):
++        """
++        URLs with properly formed basic auth credentials should still work.
++        """
++        validator = URLValidator()
++        valid_urls = [
++            # Simple username only
++            'http://user@example.com/',
++            # Username and password
++            'http://user:password@example.com/',
++            # Username with port
++            'http://user@example.com:8080/',
++            # Username and password with port
++            'http://user:password@example.com:8080/',
++            # Percent-encoded special characters in username
++            'http://user%40name@example.com/',
++            # Percent-encoded special characters in password
++            'http://user:pass%2Fword@example.com/',
++            # Complex valid URL from valid_urls.txt
++            'http://userid:password@example.com:8080/',
++            # Percent-encoded chars (@ and / encoded)
++            'http://-.~_!$&\'()*+,;=:%40:80%2f::::::@example.com',
++        ]
++        for url in valid_urls:
++            with self.subTest(url=url):
++                # Should not raise ValidationError
++                try:
++                    validator(url)
++                except ValidationError:
++                    self.fail(f"URLValidator unexpectedly rejected valid URL: {url}")
++
++    def test_query_string_with_at_sign_is_valid(self):
++        """
++        Query strings containing '@' should not cause the URL to be
++        incorrectly parsed as having invalid userinfo.
++        """
++        validator = URLValidator()
++        # These URLs should be valid - the @ is in the query string, not userinfo
++        valid_urls = [
++            'http://example.com?email=foo@bar.com',
++            'http://example.com?m=foo@example.com',
++            'http://example.com/path?user=test@test.com',
++        ]
++        for url in valid_urls:
++            with self.subTest(url=url):
++                try:
++                    validator(url)
++                except ValidationError:
++                    self.fail(f"URLValidator unexpectedly rejected valid URL: {url}")

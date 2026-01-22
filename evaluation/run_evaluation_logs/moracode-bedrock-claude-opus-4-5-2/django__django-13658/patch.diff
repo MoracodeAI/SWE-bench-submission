@@ -1,0 +1,91 @@
+diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py
+index 1ba093e51f..4e30a28f33 100644
+--- a/django/core/management/__init__.py
++++ b/django/core/management/__init__.py
+@@ -344,7 +344,12 @@ class ManagementUtility:
+         # Preprocess options to extract --settings and --pythonpath.
+         # These options could affect the commands that are available, so they
+         # must be processed early.
+-        parser = CommandParser(usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)
++        parser = CommandParser(
++            prog=self.prog_name,
++            usage='%(prog)s subcommand [options] [args]',
++            add_help=False,
++            allow_abbrev=False,
++        )
+         parser.add_argument('--settings')
+         parser.add_argument('--pythonpath')
+         parser.add_argument('args', nargs='*')  # catch-all
+diff --git a/tests/admin_scripts/tests.py b/tests/admin_scripts/tests.py
+index 62c6f485aa..3a911e249d 100644
+--- a/tests/admin_scripts/tests.py
++++ b/tests/admin_scripts/tests.py
+@@ -2287,3 +2287,68 @@ class DjangoAdminSuggestions(AdminScriptTestCase):
+         out, err = self.run_django_admin(args)
+         self.assertNoOutput(out)
+         self.assertNotInOutput(err, 'Did you mean')
++
++
++class ManagementUtilityProgNameTests(SimpleTestCase):
++    """
++    Tests for ManagementUtility using the prog_name from its argv argument
++    instead of sys.argv when instantiating CommandParser.
++    """
++
++    def test_prog_name_from_argv(self):
++        """
++        ManagementUtility should use the prog name from the argv passed to it,
++        not from sys.argv.
++        """
++        from django.core.management import ManagementUtility
++        from django.core.management.base import CommandParser
++        
++        # Create a ManagementUtility with a custom argv
++        utility = ManagementUtility(['custom_prog', 'help'])
++        self.assertEqual(utility.prog_name, 'custom_prog')
++
++    def test_prog_name_used_in_parser(self):
++        """
++        The prog_name computed from argv should be passed to CommandParser.
++        This ensures that when sys.argv[0] is None or different from argv[0],
++        the correct program name is used.
++        """
++        from django.core.management import ManagementUtility
++        import io
++        import sys
++        
++        # Save original sys.argv
++        original_argv = sys.argv
++        
++        try:
++            # Temporarily set sys.argv[0] to something different
++            sys.argv = ['different_prog', 'help']
++            
++            # Create utility with custom prog name
++            utility = ManagementUtility(['my_custom_prog', 'help'])
++            
++            # Capture output
++            stdout = io.StringIO()
++            with mock.patch('sys.stdout', stdout):
++                try:
++                    utility.execute()
++                except SystemExit:
++                    pass
++            
++            output = stdout.getvalue()
++            # The help text should mention our custom prog name, not sys.argv[0]
++            self.assertIn('my_custom_prog', output)
++            self.assertNotIn('different_prog', output)
++        finally:
++            sys.argv = original_argv
++
++    def test_prog_name_none_in_argv(self):
++        """
++        Test that ManagementUtility handles custom argv even when sys.argv[0]
++        might be problematic (like None in embedded environments).
++        """
++        from django.core.management import ManagementUtility
++        import io
++        
++        utility = ManagementUtility(['custom_script', 'version'])
++        self.assertEqual(utility.prog_name, 'custom_script')

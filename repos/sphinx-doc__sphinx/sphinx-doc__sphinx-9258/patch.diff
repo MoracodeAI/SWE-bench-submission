@@ -1,0 +1,205 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 7d39d80ed..ba021b36b 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -304,7 +304,7 @@ class PyXrefMixin:
+     def make_xrefs(self, rolename: str, domain: str, target: str,
+                    innernode: Type[TextlikeNode] = nodes.emphasis,
+                    contnode: Node = None, env: BuildEnvironment = None) -> List[Node]:
+-        delims = r'(\s*[\[\]\(\),](?:\s*or\s)?\s*|\s+or\s+|\.\.\.)'
++        delims = r'(\s*[\[\]\(\),](?:\s*or\s)?\s*|\s+or\s+|\s*\|\s*|\.\.\.)'
+         delims_re = re.compile(delims)
+         sub_targets = re.split(delims, target)
+ 
+diff --git a/tests/test_domain_py_union_type.py b/tests/test_domain_py_union_type.py
+new file mode 100644
+index 000000000..e8873c2c1
+--- /dev/null
++++ b/tests/test_domain_py_union_type.py
+@@ -0,0 +1,186 @@
++"""
++    test_domain_py_union_type
++    ~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Tests for union type support using | (pipe) in Python Domain
++
++    :copyright: Copyright 2007-2021 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++from docutils import nodes
++
++from sphinx import addnodes
++from sphinx.addnodes import (desc, desc_addname, desc_annotation, desc_content, desc_name,
++                             desc_signature, pending_xref)
++from sphinx.testing import restructuredtext
++from sphinx.testing.util import assert_node
++
++
++class TestUnionTypePipeOperator:
++    """Tests for union type specification using | (vertical bar/pipe) in docstrings."""
++
++    @pytest.fixture(autouse=True)
++    def setup_app(self, app):
++        self.app = app
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_info_field_list_with_union_type_using_pipe(self, app):
++        """Test that :type: field with pipe-separated union types creates proper xrefs."""
++        text = (".. py:function:: foo(text)\n"
++                "\n"
++                "   :param text: a text\n"
++                "   :type text: bytes | str\n")
++        doctree = restructuredtext.parse(app, text)
++
++        # The field list should have proper structure
++        assert_node(doctree, (addnodes.index,
++                              [desc, ([desc_signature, ()],
++                                      [desc_content, nodes.field_list])]))
++
++        # Get the field
++        field_list = doctree[1][1][0]
++        assert len(field_list) == 1
++        field = field_list[0]
++
++        # Check field structure: should have Parameters with bytes | str type
++        assert_node(field[0], nodes.field_name)
++        assert_node(field[1], nodes.field_body)
++
++        # The type should be split into separate xrefs for 'bytes' and 'str'
++        # with the pipe separator preserved
++        paragraph = field[1][0]
++        text_content = paragraph.astext()
++        assert 'bytes' in text_content
++        assert 'str' in text_content
++
++        # Check that we have pending_xref nodes for both types
++        xrefs = list(paragraph.traverse(pending_xref))
++        assert len(xrefs) == 2
++        assert xrefs[0]['reftarget'] == 'bytes'
++        assert xrefs[1]['reftarget'] == 'str'
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_info_field_list_with_union_type_inline(self, app):
++        """Test that :param type name: with pipe union types works."""
++        text = (".. py:function:: bar(value)\n"
++                "\n"
++                "   :param int | str value: a value that can be int or str\n")
++        doctree = restructuredtext.parse(app, text)
++
++        # Get the field list
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++        paragraph = field[1][0]
++
++        # Check that the type was parsed - should have xrefs for int and str
++        xrefs = list(paragraph.traverse(pending_xref))
++        assert len(xrefs) >= 2
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'int' in targets
++        assert 'str' in targets
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_info_field_list_with_union_type_none(self, app):
++        """Test union type with None (Optional-like pattern)."""
++        text = (".. py:function:: baz(data)\n"
++                "\n"
++                "   :param data: some data\n"
++                "   :type data: str | None\n")
++        doctree = restructuredtext.parse(app, text)
++
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++        paragraph = field[1][0]
++
++        # Check that we have xrefs for both str and None
++        xrefs = list(paragraph.traverse(pending_xref))
++        assert len(xrefs) == 2
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'str' in targets
++        assert 'None' in targets
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_info_field_list_with_multiple_union_types(self, app):
++        """Test union type with more than two types."""
++        text = (".. py:function:: multi(x)\n"
++                "\n"
++                "   :param x: a flexible parameter\n"
++                "   :type x: int | float | str | None\n")
++        doctree = restructuredtext.parse(app, text)
++
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++        paragraph = field[1][0]
++
++        # Check that we have xrefs for all types
++        xrefs = list(paragraph.traverse(pending_xref))
++        assert len(xrefs) == 4
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'int' in targets
++        assert 'float' in targets
++        assert 'str' in targets
++        assert 'None' in targets
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_info_field_list_with_generic_union_type(self, app):
++        """Test union type combined with generic types."""
++        text = (".. py:function:: generic(items)\n"
++                "\n"
++                "   :param items: items to process\n"
++                "   :type items: List[int] | Set[str]\n")
++        doctree = restructuredtext.parse(app, text)
++
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++        paragraph = field[1][0]
++
++        # Check that we have xrefs for List, int, Set, str
++        xrefs = list(paragraph.traverse(pending_xref))
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'List' in targets
++        assert 'int' in targets
++        assert 'Set' in targets
++        assert 'str' in targets
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_rtype_with_union_type(self, app):
++        """Test :rtype: field with pipe-separated union types."""
++        text = (".. py:function:: returns_union()\n"
++                "\n"
++                "   :rtype: int | str\n")
++        doctree = restructuredtext.parse(app, text)
++
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++
++        # Check field name is 'Return type' or 'Returns'
++        field_name = field[0].astext()
++        assert 'type' in field_name.lower() or 'return' in field_name.lower()
++
++        # Check that we have xrefs in the field body
++        paragraph = field[1][0]
++        xrefs = list(paragraph.traverse(pending_xref))
++        assert len(xrefs) == 2
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'int' in targets
++        assert 'str' in targets
++
++    @pytest.mark.sphinx('dummy', testroot='root')
++    def test_var_with_union_type(self, app):
++        """Test :var: field with pipe-separated union types."""
++        text = (".. py:class:: MyClass\n"
++                "\n"
++                "   :var int | str value: a value\n")
++        doctree = restructuredtext.parse(app, text)
++
++        field_list = doctree[1][1][0]
++        field = field_list[0]
++        paragraph = field[1][0]
++
++        # Check that we have xrefs for both int and str
++        xrefs = list(paragraph.traverse(pending_xref))
++        targets = [x['reftarget'] for x in xrefs]
++        assert 'int' in targets
++        assert 'str' in targets

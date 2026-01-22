@@ -1,0 +1,148 @@
+diff --git a/django/db/models/fields/reverse_related.py b/django/db/models/fields/reverse_related.py
+index ccc2223a5f..65950590e2 100644
+--- a/django/db/models/fields/reverse_related.py
++++ b/django/db/models/fields/reverse_related.py
+@@ -310,7 +310,7 @@ class ManyToManyRel(ForeignObjectRel):
+     def identity(self):
+         return super().identity + (
+             self.through,
+-            self.through_fields,
++            make_hashable(self.through_fields),
+             self.db_constraint,
+         )
+ 
+diff --git a/tests/model_fields/test_manytomanyrel_hashable.py b/tests/model_fields/test_manytomanyrel_hashable.py
+new file mode 100644
+index 0000000000..1867afca52
+--- /dev/null
++++ b/tests/model_fields/test_manytomanyrel_hashable.py
+@@ -0,0 +1,129 @@
++"""
++Tests for the ManyToManyRel.identity hashability fix.
++
++Regression test for the issue where through_fields as a list caused
++TypeError: unhashable type: 'list' when hashing ManyToManyRel.identity.
++"""
++from django.db import models
++from django.test import SimpleTestCase
++from django.test.utils import isolate_apps
++
++
++@isolate_apps('model_fields')
++class ManyToManyRelIdentityHashableTests(SimpleTestCase):
++    """Tests for ManyToManyRel.identity being hashable with list through_fields."""
++
++    def test_through_fields_list_hashable(self):
++        """
++        ManyToManyRel.identity should be hashable when through_fields is a list.
++        
++        Regression test for the bug where ManyToManyField with through_fields
++        as a list (e.g., ['child', 'parent']) would raise:
++        TypeError: unhashable type: 'list'
++        when Django tried to hash the ManyToManyRel's identity tuple.
++        """
++        class Parent(models.Model):
++            name = models.CharField(max_length=256)
++
++        class ProxyParent(Parent):
++            class Meta:
++                proxy = True
++
++        class Child(models.Model):
++            parent = models.ForeignKey(Parent, on_delete=models.CASCADE)
++            many_to_many_field = models.ManyToManyField(
++                to=Parent,
++                through="ManyToManyModel",
++                through_fields=['child', 'parent'],  # list instead of tuple
++                related_name="something"
++            )
++
++        class ManyToManyModel(models.Model):
++            parent = models.ForeignKey(
++                Parent, on_delete=models.CASCADE, related_name='+'
++            )
++            child = models.ForeignKey(
++                Child, on_delete=models.CASCADE, related_name='+'
++            )
++            second_child = models.ForeignKey(
++                Child, on_delete=models.CASCADE, null=True, default=None
++            )
++
++        m2m_field = Child._meta.get_field('many_to_many_field')
++        rel = m2m_field.remote_field
++
++        # This should not raise TypeError: unhashable type: 'list'
++        try:
++            hash(rel.identity)
++        except TypeError as e:
++            self.fail(f"ManyToManyRel.identity should be hashable: {e}")
++
++        # Also verify that the identity can be used in a set/dict
++        identity_set = {rel.identity}
++        self.assertIn(rel.identity, identity_set)
++
++    def test_through_fields_tuple_hashable(self):
++        """
++        ManyToManyRel.identity should also work when through_fields is a tuple.
++        """
++        class Parent(models.Model):
++            name = models.CharField(max_length=256)
++
++        class Child(models.Model):
++            parent = models.ForeignKey(Parent, on_delete=models.CASCADE)
++            many_to_many_field = models.ManyToManyField(
++                to=Parent,
++                through="ManyToManyModel",
++                through_fields=('child', 'parent'),  # tuple
++                related_name="something"
++            )
++
++        class ManyToManyModel(models.Model):
++            parent = models.ForeignKey(
++                Parent, on_delete=models.CASCADE, related_name='+'
++            )
++            child = models.ForeignKey(
++                Child, on_delete=models.CASCADE, related_name='+'
++            )
++
++        m2m_field = Child._meta.get_field('many_to_many_field')
++        rel = m2m_field.remote_field
++
++        # This should work fine as tuples are already hashable
++        try:
++            hash(rel.identity)
++        except TypeError as e:
++            self.fail(f"ManyToManyRel.identity should be hashable: {e}")
++
++    def test_through_fields_none_hashable(self):
++        """
++        ManyToManyRel.identity should work when through_fields is None.
++        """
++        class Parent(models.Model):
++            name = models.CharField(max_length=256)
++
++        class Child(models.Model):
++            parent = models.ForeignKey(Parent, on_delete=models.CASCADE)
++            many_to_many_field = models.ManyToManyField(
++                to=Parent,
++                through="ManyToManyModel",
++                # through_fields not specified (will be None)
++                related_name="something"
++            )
++
++        class ManyToManyModel(models.Model):
++            parent = models.ForeignKey(
++                Parent, on_delete=models.CASCADE, related_name='+'
++            )
++            child = models.ForeignKey(
++                Child, on_delete=models.CASCADE, related_name='+'
++            )
++
++        m2m_field = Child._meta.get_field('many_to_many_field')
++        rel = m2m_field.remote_field
++
++        # This should work fine as None is hashable
++        try:
++            hash(rel.identity)
++        except TypeError as e:
++            self.fail(f"ManyToManyRel.identity should be hashable: {e}")

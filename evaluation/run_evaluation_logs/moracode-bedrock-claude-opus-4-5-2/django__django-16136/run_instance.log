@@ -1,0 +1,132 @@
+2026-01-09 06:08:36,471 - INFO - Creating container for django__django-16136...
+2026-01-09 06:08:36,520 - INFO - Container for django__django-16136 created: 24bc0a7032e21204a9c28285162f582fdeaa94b6b963f28ec356cd52c99e9c89
+2026-01-09 06:08:36,640 - INFO - Container for django__django-16136 started: 24bc0a7032e21204a9c28285162f582fdeaa94b6b963f28ec356cd52c99e9c89
+2026-01-09 06:08:36,640 - INFO - Intermediate patch for django__django-16136 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16136/patch.diff, now applying to container...
+2026-01-09 06:08:36,744 - INFO - >>>>> Applied Patch:
+Checking patch django/views/generic/base.py...
+Checking patch tests/async/tests.py...
+Applied patch django/views/generic/base.py cleanly.
+Applied patch tests/async/tests.py cleanly.
+
+2026-01-09 06:08:43,446 - INFO - Git diff before:
+diff --git a/django/views/generic/base.py b/django/views/generic/base.py
+index db1842e3e5..3a3afb0c73 100644
+--- a/django/views/generic/base.py
++++ b/django/views/generic/base.py
+@@ -148,7 +148,16 @@ class View:
+             request.path,
+             extra={"status_code": 405, "request": request},
+         )
+-        return HttpResponseNotAllowed(self._allowed_methods())
++        response = HttpResponseNotAllowed(self._allowed_methods())
++
++        if self.view_is_async:
++
++            async def func():
++                return response
++
++            return func()
++        else:
++            return response
+ 
+     def options(self, request, *args, **kwargs):
+         """Handle responding to requests for the OPTIONS HTTP verb."""
+diff --git a/tests/async/tests.py b/tests/async/tests.py
+index 66eece4b97..eb48ae2e1b 100644
+--- a/tests/async/tests.py
++++ b/tests/async/tests.py
+@@ -125,3 +125,61 @@ class ViewTests(SimpleTestCase):
+         sync.
+         """
+         self.assertIs(View.view_is_async, False)
++
++
++class AsyncViewHttpMethodNotAllowedTests(SimpleTestCase):
++    """
++    Tests for http_method_not_allowed behavior with async views.
++    Regression tests for #34062.
++    """
++
++    def test_http_method_not_allowed_returns_coroutine_for_async_view(self):
++        """
++        http_method_not_allowed() should return a coroutine for async views.
++        """
++
++        class AsyncPostOnlyView(View):
++            async def post(self, request):
++                return HttpResponse("ok")
++
++        instance = AsyncPostOnlyView()
++        instance.setup(request=None)
++        response = instance.http_method_not_allowed(request=mock.Mock(method="GET", path="/test/"))
++        self.assertTrue(asyncio.iscoroutine(response))
++        # Clean up the coroutine
++        response.close()
++
++    def test_http_method_not_allowed_returns_response_for_sync_view(self):
++        """
++        http_method_not_allowed() should return HttpResponseNotAllowed directly
++        for sync views.
++        """
++        from django.http import HttpResponseNotAllowed
++
++        class SyncPostOnlyView(View):
++            def post(self, request):
++                return HttpResponse("ok")
++
++        instance = SyncPostOnlyView()
++        instance.setup(request=None)
++        response = instance.http_method_not_allowed(request=mock.Mock(method="GET", path="/test/"))
++        self.assertFalse(asyncio.iscoroutine(response))
++        self.assertIsInstance(response, HttpResponseNotAllowed)
++
++    def test_async_view_http_method_not_allowed_response(self):
++        """
++        Async view returns proper HttpResponseNotAllowed when method not allowed.
++        """
++        from django.http import HttpResponseNotAllowed
++
++        class AsyncPostOnlyView(View):
++            async def post(self, request):
++                return HttpResponse("ok")
++
++        instance = AsyncPostOnlyView()
++        instance.setup(request=None)
++        response = instance.http_method_not_allowed(request=mock.Mock(method="GET", path="/test/"))
++        self.assertTrue(asyncio.iscoroutine(response))
++        response = asyncio.run(response)
++        self.assertIsInstance(response, HttpResponseNotAllowed)
++        self.assertEqual(response.status_code, 405)
+2026-01-09 06:08:43,446 - INFO - Eval script for django__django-16136 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16136/eval.sh; copying to container...
+2026-01-09 06:08:48,246 - INFO - Test runtime: 4.76 seconds
+2026-01-09 06:08:48,246 - INFO - Test output for django__django-16136 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16136/test_output.txt
+2026-01-09 06:08:48,299 - INFO - Git diff after:
+diff --git a/django/views/generic/base.py b/django/views/generic/base.py
+index db1842e3e5..3a3afb0c73 100644
+--- a/django/views/generic/base.py
++++ b/django/views/generic/base.py
+@@ -148,7 +148,16 @@ class View:
+             request.path,
+             extra={"status_code": 405, "request": request},
+         )
+-        return HttpResponseNotAllowed(self._allowed_methods())
++        response = HttpResponseNotAllowed(self._allowed_methods())
++
++        if self.view_is_async:
++
++            async def func():
++                return response
++
++            return func()
++        else:
++            return response
+ 
+     def options(self, request, *args, **kwargs):
+         """Handle responding to requests for the OPTIONS HTTP verb."""
+2026-01-09 06:08:48,299 - INFO - Git diff changed after running eval script
+2026-01-09 06:08:48,299 - INFO - Grading answer for django__django-16136...
+2026-01-09 06:08:48,299 - INFO - report: {'django__django-16136': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_http_method_not_allowed_responds_correctly (async.tests.ViewTests)', 'test_mixed_views_raise_error (async.tests.ViewTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ["View and by extension any subclasses that don't define handlers are", 'test_options_handler_responds_correctly (async.tests.ViewTests)', 'test_views_are_correctly_marked (async.tests.ViewTests)', 'test_caches_local (async.tests.CacheTest)', 'test_async_unsafe (async.tests.AsyncUnsafeTest)', 'Utility class which turns an awaitable that only works on the thread with', 'test_get_async_connection (async.tests.DatabaseConnectionTest)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16136: resolved: True
+2026-01-09 06:08:48,299 - INFO - Attempting to stop container sweb.eval.django__django-16136.moracode-run-007...
+2026-01-09 06:09:03,460 - INFO - Attempting to remove container sweb.eval.django__django-16136.moracode-run-007...
+2026-01-09 06:09:03,484 - INFO - Container sweb.eval.django__django-16136.moracode-run-007 removed.

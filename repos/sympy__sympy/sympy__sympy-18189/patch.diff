@@ -1,0 +1,70 @@
+diff --git a/sympy/solvers/diophantine.py b/sympy/solvers/diophantine.py
+index 6092e35dab..b43f5c1dcf 100644
+--- a/sympy/solvers/diophantine.py
++++ b/sympy/solvers/diophantine.py
+@@ -182,7 +182,7 @@ def diophantine(eq, param=symbols("t", integer=True), syms=None,
+             if syms != var:
+                 dict_sym_index = dict(zip(syms, range(len(syms))))
+                 return {tuple([t[dict_sym_index[i]] for i in var])
+-                            for t in diophantine(eq, param)}
++                            for t in diophantine(eq, param, permute=permute)}
+         n, d = eq.as_numer_denom()
+         if n.is_number:
+             return set()
+diff --git a/sympy/solvers/tests/test_diophantine.py b/sympy/solvers/tests/test_diophantine.py
+index e4e8972ae0..7decebd1f4 100644
+--- a/sympy/solvers/tests/test_diophantine.py
++++ b/sympy/solvers/tests/test_diophantine.py
+@@ -948,3 +948,52 @@ def test_ternary_quadratic():
+         124*x**2 - 30*y**2 - 7729*z**2) == (
+         -1410*p**2 - 363263*q**2, 2700*p**2 + 30916*p*q -
+         695610*q**2, -60*p**2 + 5400*p*q + 15458*q**2)
++
++
++class TestDiophantineSymsOrderWithPermute:
++    """Test that diophantine returns complete results regardless of syms order with permute=True.
++    
++    This is a regression test for the issue where:
++    diophantine(n**4 + m**4 - 2**4 - 3**4, syms=(m,n), permute=True) returned 8 solutions
++    but diophantine(n**4 + m**4 - 2**4 - 3**4, syms=(n,m), permute=True) returned only 1
++    """
++    
++    def test_diophantine_syms_order_permute_even_powers(self):
++        """Test that permute=True works correctly with different syms orderings for sum of even powers."""
++        from sympy import symbols
++        from sympy.solvers.diophantine import diophantine
++        
++        m, n = symbols('m n', integer=True)
++        eq = n**4 + m**4 - 2**4 - 3**4
++        
++        result_mn = diophantine(eq, syms=(m, n), permute=True)
++        result_nm = diophantine(eq, syms=(n, m), permute=True)
++        
++        # Both should return 8 solutions (all sign/permutation combinations of (2,3))
++        assert len(result_mn) == 8
++        assert len(result_nm) == 8
++        
++        # The solutions should be equivalent (just with swapped positions)
++        expected_solutions = {
++            (-3, -2), (-3, 2), (-2, -3), (-2, 3),
++            (2, -3), (2, 3), (3, -2), (3, 2)
++        }
++        assert result_mn == expected_solutions
++        assert result_nm == expected_solutions
++    
++    def test_diophantine_syms_order_permute_sum_of_squares(self):
++        """Test that permute=True works correctly with different syms orderings for sum of squares."""
++        from sympy import symbols
++        from sympy.solvers.diophantine import diophantine
++        
++        x, y, z = symbols('x y z', integer=True)
++        eq = x**2 + y**2 + z**2 - 14
++        
++        result_xyz = diophantine(eq, syms=(x, y, z), permute=True)
++        result_zyx = diophantine(eq, syms=(z, y, x), permute=True)
++        result_yxz = diophantine(eq, syms=(y, x, z), permute=True)
++        
++        # All orderings should produce the same number of solutions
++        assert len(result_xyz) == len(result_zyx) == len(result_yxz)
++        # And all should be equal to the complete solution set
++        assert result_xyz == result_zyx == result_yxz

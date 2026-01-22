@@ -1,0 +1,257 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f682..39495ffff0 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,8 +1477,29 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
++        from sympy import MatMul
++
+         terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
++        tex = ""
++        for i, term in enumerate(terms):
++            # Check if term has a negative coefficient
++            if isinstance(term, MatMul) and term.args[0].is_Number and term.args[0] < 0:
++                # Negative coefficient case
++                if term.args[0] == -1:
++                    # MatMul(-1, X) -> just print X with minus sign
++                    term_tex = self._print(MatMul(*term.args[1:]))
++                else:
++                    # MatMul(-n, X) -> print n*X with minus sign  
++                    term_tex = self._print(MatMul(-term.args[0], *term.args[1:]))
++                if i == 0:
++                    tex = "-" + term_tex
++                else:
++                    tex += " - " + term_tex
++            else:
++                if i == 0:
++                    tex = self._print(term)
++                else:
++                    tex += " + " + self._print(term)
+         return tex
+ 
+     def _print_MatMul(self, expr):
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c612..2c1145db74 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,29 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        from sympy import MatMul
++
++        s = None
++        for i, t in enumerate(expr.args):
++            pform = self._print(t)
++            if i == 0:
++                s = pform  # first element
++            else:
++                # Check if term has a negative coefficient
++                if isinstance(t, MatMul) and t.args[0].is_Number and t.args[0] < 0:
++                    # Negative coefficient case: print as ' - <positive form>'
++                    if t.args[0] == -1:
++                        # MatMul(-1, X) -> just print X with minus sign
++                        pform = self._print(MatMul(*t.args[1:]))
++                    else:
++                        # MatMul(-n, X) -> print n*X with minus sign
++                        pform = self._print(MatMul(-t.args[0], *t.args[1:]))
++                    s = prettyForm(*stringPict.next(s, ' - '))
++                    s = prettyForm(*stringPict.next(s, pform))
++                else:
++                    s = prettyForm(*stringPict.next(s, ' + '))
++                    s = prettyForm(*stringPict.next(s, pform))
++        return s
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7f..42c420e1cc 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -312,8 +312,31 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        from sympy.matrices.expressions.matmul import MatMul
++        terms = list(expr.args)
++        PREC = precedence(expr)
++        l = []
++        for i, term in enumerate(terms):
++            if isinstance(term, MatMul) and term.args[0].is_Number and term.args[0] < 0:
++                # Negative coefficient case
++                if term.args[0] == -1:
++                    # -1 coefficient, just show the rest of the MatMul
++                    t = self.parenthesize(MatMul(*term.args[1:]), PREC)
++                else:
++                    # Other negative number coefficient
++                    t = self.parenthesize(MatMul(-term.args[0], *term.args[1:]), PREC)
++                sign = "-"
++            else:
++                t = self.parenthesize(term, PREC)
++                sign = "+"
++            if i == 0:
++                if sign == "+":
++                    l.append(t)
++                else:
++                    l.append(sign + t)
++            else:
++                l.extend([sign, t])
++        return ' '.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'
+diff --git a/sympy/printing/tests/test_matadd_printing.py b/sympy/printing/tests/test_matadd_printing.py
+new file mode 100644
+index 0000000000..a14df8136d
+--- /dev/null
++++ b/sympy/printing/tests/test_matadd_printing.py
+@@ -0,0 +1,143 @@
++"""
++Tests for MatAdd printing - ensuring differences of MatrixSymbols print correctly.
++Tests for issue where A - A*B - B was printing as (-1)*B + (-1)*A*B + A
++"""
++from sympy import MatrixSymbol, latex
++from sympy.printing import sstr, pretty
++from sympy.printing.pretty.pretty import pretty_use_unicode
++
++
++def upretty(expr):
++    """Unicode pretty printer."""
++    return pretty(expr, use_unicode=True)
++
++
++class TestMatAddPrinting:
++    """Test that MatAdd prints differences correctly without (-1) coefficient."""
++
++    def test_matAdd_str_basic(self):
++        """Test str printer for basic matrix subtraction."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test simple subtraction A - B
++        expr = A - B
++        result = sstr(expr)
++        # Should not contain "(-1)*" or "+ -"
++        assert '(-1)*' not in result
++        assert '+ -' not in result
++        
++    def test_matAdd_str_complex(self):
++        """Test str printer for complex matrix expressions."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test A - A*B - B (from the original issue)
++        expr = A - A*B - B
++        result = sstr(expr)
++        # Should not contain "(-1)*"
++        assert '(-1)*' not in result
++        
++    def test_matAdd_str_with_coefficients(self):
++        """Test str printer with numeric coefficients."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test -2*A + B
++        expr = -2*A + B
++        result = sstr(expr)
++        assert '-2*A' in result or '-2*A' in result.replace(' ', '')
++        assert '(-2)*' not in result
++        
++    def test_matAdd_pretty_basic(self):
++        """Test pretty printer for basic matrix subtraction."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test simple subtraction A - B  
++        expr = A - B
++        result = pretty(expr)
++        # Should not contain "(-1)*" or "-1*" or "+ -"
++        assert '(-1)*' not in result
++        assert '-1*' not in result
++        assert '+ -' not in result
++        
++    def test_matAdd_pretty_complex(self):
++        """Test pretty printer for complex matrix expressions."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test A - A*B - B (from the original issue)
++        expr = A - A*B - B
++        result = pretty(expr)
++        # Should not contain "-1*" or "(-1)*" 
++        assert '-1*' not in result
++        assert '(-1)*' not in result
++        
++        # Test unicode version too
++        result_unicode = upretty(expr)
++        assert '+ -' not in result_unicode
++        
++    def test_matAdd_latex_basic(self):
++        """Test latex printer for basic matrix subtraction."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test simple subtraction A - B
++        expr = A - B
++        result = latex(expr)
++        # Should not contain "-1 " as a coefficient
++        assert '-1 B' not in result
++        assert '-1 A' not in result
++        
++    def test_matAdd_latex_complex(self):
++        """Test latex printer for complex matrix expressions."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test A - A*B - B (from the original issue)
++        expr = A - A*B - B
++        result = latex(expr)
++        # Should not contain "-1 " as coefficient
++        assert '-1 B' not in result
++        assert '-1 A B' not in result
++        
++    def test_matAdd_latex_with_coefficients(self):
++        """Test latex printer with numeric coefficients."""
++        A = MatrixSymbol('A', 2, 2)
++        B = MatrixSymbol('B', 2, 2)
++        
++        # Test -2*A + B
++        expr = -2*A + B
++        result = latex(expr)
++        assert '-2 A' in result or '-2A' in result
++        # Coefficient should not be wrapped in parens
++        assert '(-2)' not in result
++
++
++def test_matAdd_str():
++    """Functional test for str printer of MatAdd."""
++    A = MatrixSymbol('A', 2, 2)
++    B = MatrixSymbol('B', 2, 2)
++    
++    result = sstr(A - A*B - B)
++    assert '(-1)*' not in result
++
++
++def test_matAdd_pretty():
++    """Functional test for pretty printer of MatAdd."""
++    A = MatrixSymbol('A', 2, 2) 
++    B = MatrixSymbol('B', 2, 2)
++    
++    result = pretty(A - A*B - B)
++    assert '+ -' not in result
++    
++
++def test_matAdd_latex():
++    """Functional test for latex printer of MatAdd."""
++    A = MatrixSymbol('A', 2, 2)
++    B = MatrixSymbol('B', 2, 2)
++    
++    result = latex(A - A*B - B)
++    assert '-1 B' not in result
++    assert '-1 A' not in result

@@ -1,0 +1,48 @@
+diff --git a/pylint/checkers/variables.py b/pylint/checkers/variables.py
+index 3ddafd599..957253af9 100644
+--- a/pylint/checkers/variables.py
++++ b/pylint/checkers/variables.py
+@@ -1826,6 +1826,14 @@ class VariablesChecker(BaseChecker):
+             self._type_annotation_names.append(type_annotation.name)
+             return
+ 
++        if isinstance(type_annotation, astroid.Attribute):
++            # Handle module.Class style annotations (e.g., abc.ABC in # type: abc.ABC)
++            self._type_annotation_names.extend(
++                annotation.name
++                for annotation in type_annotation.nodes_of_class(astroid.Name)
++            )
++            return
++
+         if not isinstance(type_annotation, astroid.Subscript):
+             return
+ 
+diff --git a/tests/functional/u/unused/unused_import_module_type_comment.py b/tests/functional/u/unused/unused_import_module_type_comment.py
+new file mode 100644
+index 000000000..4ba737eff
+--- /dev/null
++++ b/tests/functional/u/unused/unused_import_module_type_comment.py
+@@ -0,0 +1,15 @@
++# pylint: disable=missing-docstring
++"""Test that module-qualified type comments don't cause false positive unused-import.
++
++Regression test for https://github.com/PyCQA/pylint/issues/4326
++The problem was that when a module was used in a type comment with
++module.Class style (e.g., # type: abc.ABC), the module wasn't being
++recognized as used.
++"""
++
++import abc
++from abc import ABC
++
++
++X = ...  # type: abc.ABC
++Y = ...  # type: ABC
+diff --git a/tests/functional/u/unused/unused_import_module_type_comment.rc b/tests/functional/u/unused/unused_import_module_type_comment.rc
+new file mode 100644
+index 000000000..0ba2b6333
+--- /dev/null
++++ b/tests/functional/u/unused/unused_import_module_type_comment.rc
+@@ -0,0 +1,2 @@
++[testoptions]
++min_pyver=3.6

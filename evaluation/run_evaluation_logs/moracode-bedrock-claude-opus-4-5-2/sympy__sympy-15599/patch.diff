@@ -1,0 +1,82 @@
+diff --git a/sympy/core/mod.py b/sympy/core/mod.py
+index eae25630cc..2045d11e62 100644
+--- a/sympy/core/mod.py
++++ b/sympy/core/mod.py
+@@ -123,9 +123,11 @@ def doit(p, q):
+             for arg in p.args:
+                 both_l[isinstance(arg, cls)].append(arg)
+ 
+-            if mod_l and all(inner.args[1] == q for inner in mod_l):
++            was = non_mod_l[:]
++            non_mod_l = [cls(x, q) for x in non_mod_l]
++            changed = was != non_mod_l
++            if changed and p.is_integer or mod_l and all(inner.args[1] == q for inner in mod_l):
+                 # finding distributive term
+-                non_mod_l = [cls(x, q) for x in non_mod_l]
+                 mod = []
+                 non_mod = []
+                 for j in non_mod_l:
+diff --git a/sympy/core/tests/test_mod_issue_15493.py b/sympy/core/tests/test_mod_issue_15493.py
+new file mode 100644
+index 0000000000..0ff4881800
+--- /dev/null
++++ b/sympy/core/tests/test_mod_issue_15493.py
+@@ -0,0 +1,58 @@
++"""
++Test for issue #15493: Mod(3*i, 2) unchanged
++
++Mod(3*i, 2) should reduce to Mod(i, 2) when i is an integer symbol.
++This tests the fix that enables coefficient reduction in modular arithmetic
++for integer products.
++"""
++from sympy import Symbol, Mod, Float
++
++
++class TestModIssue15493:
++    """Test class for issue #15493 - Mod coefficient simplification."""
++
++    def test_mod_integer_coefficient_simplification(self):
++        """Test that Mod(3*i, 2) simplifies to Mod(i, 2) for integer i."""
++        i = Symbol('i', integer=True)
++        # Main fix: 3*i mod 2 should simplify because 3 ≡ 1 (mod 2)
++        assert Mod(3*i, 2) == Mod(i, 2)
++        
++    def test_mod_integer_coefficient_simplification_various(self):
++        """Test various coefficient simplifications for integer symbols."""
++        i = Symbol('i', integer=True)
++        # 5 ≡ 1 (mod 2)
++        assert Mod(5*i, 2) == Mod(i, 2)
++        # 7 ≡ 1 (mod 3)
++        assert Mod(7*i, 3) == Mod(i, 3)
++        # 10 ≡ 1 (mod 3)
++        assert Mod(10*i, 3) == Mod(i, 3)
++        # 4 ≡ 0 (mod 4) - should be 0
++        assert Mod(4*i, 4) == 0
++        # 8 ≡ 0 (mod 2) - should be 0
++        assert Mod(8*i, 2) == 0
++        
++    def test_mod_non_integer_no_simplification(self):
++        """Test that Mod(1.0*x, 1) does NOT simplify to 0 for non-integer x."""
++        x = Symbol('x')  # Not declared as integer
++        # This should NOT simplify to 0 because x might be non-integer
++        # e.g., if x = 0.5, then 1.0*0.5 = 0.5, and 0.5 mod 1 = 0.5 (not 0)
++        result = Mod(1.0*x, 1)
++        assert result != 0
++        assert result.func is Mod
++        
++    def test_mod_float_handling_preserved(self):
++        """Test that float handling for Mod is not broken by the fix."""
++        x = Symbol('x')
++        point3 = Float(3.3) % 1
++        # This test from test_arit.py should still pass
++        assert (x - 3.3) % 1 == Mod(1.*x + 1 - point3, 1)
++        
++    def test_mod_existing_behavior_preserved(self):
++        """Test that existing Mod behaviors are preserved."""
++        i = Symbol('i', integer=True)
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        # Existing test from test_arit.py
++        assert (3*i*x) % (2*i*y) == i*Mod(3*x, 2*y)
++        assert Mod(4*i, 4) == 0

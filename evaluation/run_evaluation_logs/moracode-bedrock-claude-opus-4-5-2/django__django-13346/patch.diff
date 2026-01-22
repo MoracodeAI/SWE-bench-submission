@@ -1,0 +1,122 @@
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index fafc1beee8..9e5d463cb2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -423,6 +423,31 @@ class KeyTransformExact(JSONExact):
+         return super().as_sql(compiler, connection)
+ 
+ 
++class KeyTransformIn(lookups.In):
++    def process_rhs(self, compiler, connection):
++        rhs, rhs_params = super().process_rhs(compiler, connection)
++        if not rhs_params:
++            return rhs, rhs_params
++        if connection.vendor == 'mysql':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        elif connection.vendor == 'oracle':
++            func = []
++            for value in rhs_params:
++                value = json.loads(value)
++                function = 'JSON_QUERY' if isinstance(value, (list, dict)) else 'JSON_VALUE'
++                func.append("%s('%s', '$.value')" % (
++                    function,
++                    json.dumps({'value': value}),
++                ))
++            rhs = '(%s)' % ', '.join(func)
++            rhs_params = []
++        elif connection.vendor == 'sqlite':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        return rhs, rhs_params
++
++
+ class KeyTransformIExact(CaseInsensitiveMixin, KeyTransformTextLookupMixin, lookups.IExact):
+     pass
+ 
+@@ -480,6 +505,7 @@ class KeyTransformGte(KeyTransformNumericLookupMixin, lookups.GreaterThanOrEqual
+ 
+ 
+ KeyTransform.register_lookup(KeyTransformExact)
++KeyTransform.register_lookup(KeyTransformIn)
+ KeyTransform.register_lookup(KeyTransformIExact)
+ KeyTransform.register_lookup(KeyTransformIsNull)
+ KeyTransform.register_lookup(KeyTransformIContains)
+diff --git a/tests/model_fields/test_jsonfield.py b/tests/model_fields/test_jsonfield.py
+index a7648711ac..124118eaa6 100644
+--- a/tests/model_fields/test_jsonfield.py
++++ b/tests/model_fields/test_jsonfield.py
+@@ -723,3 +723,73 @@ class TestQuerying(TestCase):
+                 self.assertIs(NullableJSONModel.objects.filter(
+                     **{lookup: value},
+                 ).exists(), True)
++
++
++@skipUnlessDBFeature('supports_json_field')
++class TestKeyTransformInLookup(TestCase):
++    """
++    Tests for __in lookup on key transforms.
++    Regression test for the issue where __in lookup doesn't work on key
++    transforms on MySQL, Oracle, and SQLite.
++    """
++    @classmethod
++    def setUpTestData(cls):
++        cls.objs = [
++            NullableJSONModel.objects.create(value={'key': 0}),
++            NullableJSONModel.objects.create(value={'key': 1}),
++            NullableJSONModel.objects.create(value={'key': 'hello'}),
++            NullableJSONModel.objects.create(value={'key': 'world'}),
++            NullableJSONModel.objects.create(value={}),
++        ]
++
++    def test_key_in_lookup_integer(self):
++        """Test __in lookup with integer values on key transforms."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0]),
++            [self.objs[0]],
++        )
++
++    def test_key_in_lookup_multiple_integers(self):
++        """Test __in lookup with multiple integer values on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0, 1]),
++            [self.objs[0], self.objs[1]],
++        )
++
++    def test_key_in_lookup_string(self):
++        """Test __in lookup with string values on key transforms."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=['hello']),
++            [self.objs[2]],
++        )
++
++    def test_key_in_lookup_multiple_strings(self):
++        """Test __in lookup with multiple string values on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=['hello', 'world']),
++            [self.objs[2], self.objs[3]],
++        )
++
++    def test_key_in_lookup_mixed_types(self):
++        """Test __in lookup with mixed types on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0, 'hello']),
++            [self.objs[0], self.objs[2]],
++        )
++
++    def test_key_in_lookup_no_match(self):
++        """Test __in lookup that matches no records."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=[999, 'nonexistent']),
++            [],
++        )
++
++    def test_key_in_lookup_equivalence_with_exact(self):
++        """
++        Test that __in lookup returns the same results as exact lookup
++        when there's only one value in the list.
++        """
++        # This is the core issue: __in with single value should match exact
++        in_results = list(NullableJSONModel.objects.filter(value__key__in=[0]))
++        exact_results = list(NullableJSONModel.objects.filter(value__key=0))
++        self.assertEqual(in_results, exact_results)

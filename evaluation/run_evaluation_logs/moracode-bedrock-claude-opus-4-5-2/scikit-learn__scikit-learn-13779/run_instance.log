@@ -1,0 +1,109 @@
+2026-01-09 06:25:17,021 - INFO - Creating container for scikit-learn__scikit-learn-13779...
+2026-01-09 06:25:17,073 - INFO - Container for scikit-learn__scikit-learn-13779 created: 056a8631ad493cbbb69be91433f87864413c3481d19e8b8072df6a735e42b45b
+2026-01-09 06:25:17,188 - INFO - Container for scikit-learn__scikit-learn-13779 started: 056a8631ad493cbbb69be91433f87864413c3481d19e8b8072df6a735e42b45b
+2026-01-09 06:25:17,188 - INFO - Intermediate patch for scikit-learn__scikit-learn-13779 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13779/patch.diff, now applying to container...
+2026-01-09 06:25:17,288 - INFO - >>>>> Applied Patch:
+Checking patch sklearn/ensemble/tests/test_voting.py...
+Checking patch sklearn/ensemble/voting.py...
+Applied patch sklearn/ensemble/tests/test_voting.py cleanly.
+Applied patch sklearn/ensemble/voting.py cleanly.
+
+2026-01-09 06:25:18,283 - INFO - Git diff before:
+diff --git a/sklearn/ensemble/tests/test_voting.py b/sklearn/ensemble/tests/test_voting.py
+index 2a19bc9a6..9499376f6 100644
+--- a/sklearn/ensemble/tests/test_voting.py
++++ b/sklearn/ensemble/tests/test_voting.py
+@@ -507,3 +507,56 @@ def test_transform():
+             eclf3.transform(X).swapaxes(0, 1).reshape((4, 6)),
+             eclf2.transform(X)
+     )
++
++
++class TestVotingClassifierSampleWeightWithNoneEstimator:
++    """Test VotingClassifier/VotingRegressor with sample_weight when estimator is None.
++
++    Non-regression test for:
++    https://github.com/scikit-learn/scikit-learn/issues/XXXXX
++    """
++
++    @pytest.mark.filterwarnings('ignore:The default value of n_estimators')
++    def test_none_estimator_with_sample_weight(self):
++        """Test that VotingClassifier works with sample_weight when an estimator is None."""
++        X, y = iris.data, iris.target
++        clf1 = LogisticRegression(random_state=123, solver='lbfgs',
++                                  multi_class='multinomial')
++        clf2 = RandomForestClassifier(random_state=123)
++
++        # First fit with all estimators and sample_weight
++        voter = VotingClassifier(
++            estimators=[('lr', clf1), ('rf', clf2)],
++            voting='soft'
++        )
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Now set one estimator to None and fit again with sample_weight
++        # This should not raise an error
++        voter.set_params(lr=None)
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Check that prediction still works
++        predictions = voter.predict(X)
++        assert predictions.shape == (len(y),)
++
++    def test_none_estimator_with_sample_weight_regressor(self):
++        """Test that VotingRegressor works with sample_weight when an estimator is None."""
++        X, y = boston.data, boston.target
++        reg1 = DummyRegressor(strategy='mean')
++        reg2 = DummyRegressor(strategy='median')
++
++        # First fit with all estimators and sample_weight
++        voter = VotingRegressor(
++            estimators=[('mean', reg1), ('median', reg2)]
++        )
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Now set one estimator to None and fit again with sample_weight
++        # This should not raise an error
++        voter.set_params(mean=None)
++        voter.fit(X, y, sample_weight=np.ones(y.shape))
++
++        # Check that prediction still works
++        predictions = voter.predict(X)
++        assert predictions.shape == (len(y),)
+diff --git a/sklearn/ensemble/voting.py b/sklearn/ensemble/voting.py
+index 7afa7180c..d8e14b152 100644
+--- a/sklearn/ensemble/voting.py
++++ b/sklearn/ensemble/voting.py
+@@ -78,6 +78,8 @@ class _BaseVoting(_BaseComposition, TransformerMixin):
+ 
+         if sample_weight is not None:
+             for name, step in self.estimators:
++                if step is None:
++                    continue
+                 if not has_fit_parameter(step, 'sample_weight'):
+                     raise ValueError('Underlying estimator \'%s\' does not'
+                                      ' support sample weights.' % name)
+2026-01-09 06:25:18,284 - INFO - Eval script for scikit-learn__scikit-learn-13779 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13779/eval.sh; copying to container...
+2026-01-09 06:25:22,563 - INFO - Test runtime: 4.24 seconds
+2026-01-09 06:25:22,563 - INFO - Test output for scikit-learn__scikit-learn-13779 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13779/test_output.txt
+2026-01-09 06:25:22,601 - INFO - Git diff after:
+diff --git a/sklearn/ensemble/voting.py b/sklearn/ensemble/voting.py
+index 7afa7180c..d8e14b152 100644
+--- a/sklearn/ensemble/voting.py
++++ b/sklearn/ensemble/voting.py
+@@ -78,6 +78,8 @@ class _BaseVoting(_BaseComposition, TransformerMixin):
+ 
+         if sample_weight is not None:
+             for name, step in self.estimators:
++                if step is None:
++                    continue
+                 if not has_fit_parameter(step, 'sample_weight'):
+                     raise ValueError('Underlying estimator \'%s\' does not'
+                                      ' support sample weights.' % name)
+2026-01-09 06:25:22,601 - INFO - Git diff changed after running eval script
+2026-01-09 06:25:22,601 - INFO - Grading answer for scikit-learn__scikit-learn-13779...
+2026-01-09 06:25:22,602 - INFO - report: {'scikit-learn__scikit-learn-13779': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['sklearn/ensemble/tests/test_voting.py::test_none_estimator_with_weights[X0-y0-voter0]', 'sklearn/ensemble/tests/test_voting.py::test_none_estimator_with_weights[X1-y1-voter1]'], 'failure': []}, 'PASS_TO_PASS': {'success': ['sklearn/ensemble/tests/test_voting.py::test_estimator_init', 'sklearn/ensemble/tests/test_voting.py::test_predictproba_hardvoting', 'sklearn/ensemble/tests/test_voting.py::test_notfitted', 'sklearn/ensemble/tests/test_voting.py::test_majority_label_iris', 'sklearn/ensemble/tests/test_voting.py::test_tie_situation', 'sklearn/ensemble/tests/test_voting.py::test_weights_iris', 'sklearn/ensemble/tests/test_voting.py::test_weights_regressor', 'sklearn/ensemble/tests/test_voting.py::test_predict_on_toy_problem', 'sklearn/ensemble/tests/test_voting.py::test_predict_proba_on_toy_problem', 'sklearn/ensemble/tests/test_voting.py::test_multilabel', 'sklearn/ensemble/tests/test_voting.py::test_gridsearch', 'sklearn/ensemble/tests/test_voting.py::test_parallel_fit', 'sklearn/ensemble/tests/test_voting.py::test_sample_weight', 'sklearn/ensemble/tests/test_voting.py::test_sample_weight_kwargs', 'sklearn/ensemble/tests/test_voting.py::test_set_params', 'sklearn/ensemble/tests/test_voting.py::test_set_estimator_none', 'sklearn/ensemble/tests/test_voting.py::test_estimator_weights_format', 'sklearn/ensemble/tests/test_voting.py::test_transform'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for scikit-learn__scikit-learn-13779: resolved: True
+2026-01-09 06:25:22,602 - INFO - Attempting to stop container sweb.eval.scikit-learn__scikit-learn-13779.moracode-run-007...
+2026-01-09 06:25:37,744 - INFO - Attempting to remove container sweb.eval.scikit-learn__scikit-learn-13779.moracode-run-007...
+2026-01-09 06:25:37,763 - INFO - Container sweb.eval.scikit-learn__scikit-learn-13779.moracode-run-007 removed.

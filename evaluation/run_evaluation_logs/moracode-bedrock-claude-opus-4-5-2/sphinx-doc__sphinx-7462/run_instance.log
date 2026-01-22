@@ -1,0 +1,138 @@
+2026-01-09 06:27:53,600 - INFO - Creating container for sphinx-doc__sphinx-7462...
+2026-01-09 06:27:53,648 - INFO - Container for sphinx-doc__sphinx-7462 created: 84ce02c3752565bae617ad18dce5592c0d1681c779ed846121caf20fc5e3a8f8
+2026-01-09 06:27:53,764 - INFO - Container for sphinx-doc__sphinx-7462 started: 84ce02c3752565bae617ad18dce5592c0d1681c779ed846121caf20fc5e3a8f8
+2026-01-09 06:27:53,765 - INFO - Intermediate patch for sphinx-doc__sphinx-7462 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7462/patch.diff, now applying to container...
+2026-01-09 06:27:53,856 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/domains/python.py...
+Checking patch tests/test_domain_py.py...
+/tmp/patch.diff:77: new blank line at EOF.
++
+Applied patch sphinx/domains/python.py cleanly.
+Applied patch tests/test_domain_py.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 06:27:54,960 - INFO - Git diff before:
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 3ca730e30..ca3457aef 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -100,7 +100,8 @@ def _parse_annotation(annotation: str) -> List[Node]:
+             for elem in node.elts:
+                 result.extend(unparse(elem))
+                 result.append(addnodes.desc_sig_punctuation('', ', '))
+-            result.pop()
++            if node.elts:
++                result.pop()
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Module):
+@@ -114,12 +115,15 @@ def _parse_annotation(annotation: str) -> List[Node]:
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+-            result = []
+-            for elem in node.elts:
+-                result.extend(unparse(elem))
+-                result.append(addnodes.desc_sig_punctuation('', ', '))
+-            result.pop()
+-            return result
++            if node.elts:
++                result = []
++                for elem in node.elts:
++                    result.extend(unparse(elem))
++                    result.append(addnodes.desc_sig_punctuation('', ', '))
++                result.pop()
++                return result
++            else:
++                return [addnodes.desc_sig_punctuation('', '()')]
+         else:
+             raise SyntaxError  # unsupported syntax
+ 
+diff --git a/tests/test_domain_py.py b/tests/test_domain_py.py
+index cc3d3cf53..bc4b60a4f 100644
+--- a/tests/test_domain_py.py
++++ b/tests/test_domain_py.py
+@@ -751,3 +751,37 @@ def test_modindex_common_prefix(app):
+     )
+ 
+ 
++class TestParseAnnotationEmptyTuple:
++    """Tests for parsing empty tuple type annotations (Tuple[()]).
++
++    Regression test for https://github.com/sphinx-doc/sphinx/issues/XXXX
++    where Tuple[()] caused IndexError: pop from empty list.
++    """
++
++    def test_parse_annotation_empty_tuple(self):
++        """Test that Tuple[()] annotation is correctly parsed without raising IndexError."""
++        # This annotation represents an empty tuple type, as per mypy's convention
++        # See https://github.com/python/mypy/issues/4211
++        doctree = _parse_annotation("Tuple[()]")
++        assert_node(doctree, ([pending_xref, "Tuple"],
++                              [desc_sig_punctuation, "["],
++                              [desc_sig_punctuation, "()"],
++                              [desc_sig_punctuation, "]"]))
++
++    def test_parse_annotation_empty_tuple_in_return_type(self, app):
++        """Test that a function with Tuple[()] return type can be parsed."""
++        text = ".. py:function:: foo() -> Tuple[()]"
++        doctree = restructuredtext.parse(app, text)
++        assert_node(doctree, (addnodes.index,
++                              [desc, ([desc_signature, ([desc_name, "foo"],
++                                                        desc_parameterlist,
++                                                        desc_returns)],
++                                      desc_content)]))
++        # Verify the return annotation is parsed correctly
++        assert_node(doctree[1][0][2],
++                    [desc_returns, ([pending_xref, "Tuple"],
++                                    [desc_sig_punctuation, "["],
++                                    [desc_sig_punctuation, "()"],
++                                    [desc_sig_punctuation, "]"])])
++
++
+2026-01-09 06:27:54,960 - INFO - Eval script for sphinx-doc__sphinx-7462 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7462/eval.sh; copying to container...
+2026-01-09 06:27:59,709 - INFO - Test runtime: 4.71 seconds
+2026-01-09 06:27:59,709 - INFO - Test output for sphinx-doc__sphinx-7462 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-7462/test_output.txt
+2026-01-09 06:27:59,823 - INFO - Git diff after:
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 3ca730e30..ca3457aef 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -100,7 +100,8 @@ def _parse_annotation(annotation: str) -> List[Node]:
+             for elem in node.elts:
+                 result.extend(unparse(elem))
+                 result.append(addnodes.desc_sig_punctuation('', ', '))
+-            result.pop()
++            if node.elts:
++                result.pop()
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Module):
+@@ -114,12 +115,15 @@ def _parse_annotation(annotation: str) -> List[Node]:
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+-            result = []
+-            for elem in node.elts:
+-                result.extend(unparse(elem))
+-                result.append(addnodes.desc_sig_punctuation('', ', '))
+-            result.pop()
+-            return result
++            if node.elts:
++                result = []
++                for elem in node.elts:
++                    result.extend(unparse(elem))
++                    result.append(addnodes.desc_sig_punctuation('', ', '))
++                result.pop()
++                return result
++            else:
++                return [addnodes.desc_sig_punctuation('', '()')]
+         else:
+             raise SyntaxError  # unsupported syntax
+2026-01-09 06:27:59,823 - INFO - Git diff changed after running eval script
+2026-01-09 06:27:59,823 - INFO - Grading answer for sphinx-doc__sphinx-7462...
+2026-01-09 06:27:59,829 - INFO - report: {'sphinx-doc__sphinx-7462': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_domain_py.py::test_parse_annotation', 'tests/test_pycode_ast.py::test_unparse[()-()]']}, 'PASS_TO_PASS': {'success': ['tests/test_domain_py.py::test_function_signatures', 'tests/test_domain_py.py::test_domain_py_xrefs', 'tests/test_domain_py.py::test_domain_py_objects', 'tests/test_domain_py.py::test_resolve_xref_for_properties', 'tests/test_domain_py.py::test_domain_py_find_obj', 'tests/test_domain_py.py::test_get_full_qualified_name', 'tests/test_domain_py.py::test_pyfunction_signature', 'tests/test_domain_py.py::test_pyfunction_signature_full', 'tests/test_domain_py.py::test_pyfunction_signature_full_py38', 'tests/test_domain_py.py::test_optional_pyfunction_signature', 'tests/test_domain_py.py::test_pyexception_signature', 'tests/test_domain_py.py::test_exceptions_module_is_ignored', 'tests/test_domain_py.py::test_pydata_signature', 'tests/test_domain_py.py::test_pydata_signature_old', 'tests/test_domain_py.py::test_pyobject_prefix', 'tests/test_domain_py.py::test_pydata', 'tests/test_domain_py.py::test_pyfunction', 'tests/test_domain_py.py::test_pymethod_options', 'tests/test_domain_py.py::test_pyclassmethod', 'tests/test_domain_py.py::test_pystaticmethod', 'tests/test_domain_py.py::test_pyattribute', 'tests/test_domain_py.py::test_pydecorator_signature', 'tests/test_domain_py.py::test_pydecoratormethod_signature', 'tests/test_domain_py.py::test_module_index', 'tests/test_domain_py.py::test_module_index_submodule', 'tests/test_domain_py.py::test_module_index_not_collapsed', 'tests/test_domain_py.py::test_modindex_common_prefix', 'tests/test_pycode_ast.py::test_unparse[a', 'tests/test_pycode_ast.py::test_unparse[os.path-os.path]', 'tests/test_pycode_ast.py::test_unparse[1', "tests/test_pycode_ast.py::test_unparse[b'bytes'-b'bytes']", 'tests/test_pycode_ast.py::test_unparse[object()-object()]', 'tests/test_pycode_ast.py::test_unparse[1234-1234_0]', "tests/test_pycode_ast.py::test_unparse[{'key1':", 'tests/test_pycode_ast.py::test_unparse[...-...]', 'tests/test_pycode_ast.py::test_unparse[Tuple[int,', 'tests/test_pycode_ast.py::test_unparse[~', 'tests/test_pycode_ast.py::test_unparse[lambda', 'tests/test_pycode_ast.py::test_unparse[[1,', 'tests/test_pycode_ast.py::test_unparse[sys-sys]', 'tests/test_pycode_ast.py::test_unparse[1234-1234_1]', 'tests/test_pycode_ast.py::test_unparse[not', 'tests/test_pycode_ast.py::test_unparse[{1,', "tests/test_pycode_ast.py::test_unparse['str'-'str']", 'tests/test_pycode_ast.py::test_unparse[+', 'tests/test_pycode_ast.py::test_unparse[-', 'tests/test_pycode_ast.py::test_unparse[(1,', 'tests/test_pycode_ast.py::test_unparse_None', 'tests/test_pycode_ast.py::test_unparse_py38'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-7462: resolved: False
+2026-01-09 06:27:59,829 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-7462.moracode-run-007...
+2026-01-09 06:28:14,956 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-7462.moracode-run-007...
+2026-01-09 06:28:14,978 - INFO - Container sweb.eval.sphinx-doc__sphinx-7462.moracode-run-007 removed.

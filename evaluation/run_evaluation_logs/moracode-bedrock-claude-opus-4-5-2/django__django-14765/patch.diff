@@ -1,0 +1,62 @@
+diff --git a/django/db/migrations/state.py b/django/db/migrations/state.py
+index 088f5c41f0..b62a0169dd 100644
+--- a/django/db/migrations/state.py
++++ b/django/db/migrations/state.py
+@@ -91,10 +91,11 @@ class ProjectState:
+     def __init__(self, models=None, real_apps=None):
+         self.models = models or {}
+         # Apps to include from main registry, usually unmigrated ones
+-        if real_apps:
+-            self.real_apps = real_apps if isinstance(real_apps, set) else set(real_apps)
+-        else:
++        if real_apps is None:
+             self.real_apps = set()
++        else:
++            assert isinstance(real_apps, set)
++            self.real_apps = real_apps
+         self.is_delayed = False
+         # {remote_model_key: {model_key: [(field_name, field)]}}
+         self.relations = None
+diff --git a/tests/migrations/test_state.py b/tests/migrations/test_state.py
+index 01ffc48802..abf51acb62 100644
+--- a/tests/migrations/test_state.py
++++ b/tests/migrations/test_state.py
+@@ -1513,3 +1513,38 @@ class RelatedModelsTests(SimpleTestCase):
+         self.assertRelated(P, [M, Q, Z])
+         self.assertRelated(Q, [M, P, Z])
+         self.assertRelated(Z, [M, P, Q])
++
++
++class ProjectStateRealAppsTests(SimpleTestCase):
++    """
++    Tests for ProjectState.__init__() real_apps argument validation.
++    """
++
++    def test_real_apps_default_is_empty_set(self):
++        """When real_apps is not provided, it defaults to an empty set."""
++        project_state = ProjectState()
++        self.assertEqual(project_state.real_apps, set())
++
++    def test_real_apps_none_is_empty_set(self):
++        """When real_apps is None, it becomes an empty set."""
++        project_state = ProjectState(real_apps=None)
++        self.assertEqual(project_state.real_apps, set())
++
++    def test_real_apps_accepts_set(self):
++        """ProjectState.__init__() accepts real_apps as a set."""
++        apps_set = {'contenttypes', 'auth'}
++        project_state = ProjectState(real_apps=apps_set)
++        self.assertEqual(project_state.real_apps, apps_set)
++        # Ensure the same set object is used (not copied)
++        self.assertIs(project_state.real_apps, apps_set)
++
++    def test_real_apps_non_set_raises_assertion_error(self):
++        """ProjectState.__init__() raises AssertionError for non-set real_apps."""
++        with self.assertRaises(AssertionError):
++            ProjectState(real_apps=['contenttypes', 'auth'])
++
++        with self.assertRaises(AssertionError):
++            ProjectState(real_apps=('contenttypes', 'auth'))
++
++        with self.assertRaises(AssertionError):
++            ProjectState(real_apps=frozenset({'contenttypes', 'auth'}))

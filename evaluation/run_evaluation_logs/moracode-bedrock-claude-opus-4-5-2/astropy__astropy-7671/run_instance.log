@@ -1,0 +1,157 @@
+2026-01-09 05:49:28,090 - INFO - Creating container for astropy__astropy-7671...
+2026-01-09 05:49:28,139 - INFO - Container for astropy__astropy-7671 created: 3d8c723c6d10aebc389cba07ef9503d49141167f140fd24599a2d1b5d02ad163
+2026-01-09 05:49:28,251 - INFO - Container for astropy__astropy-7671 started: 3d8c723c6d10aebc389cba07ef9503d49141167f140fd24599a2d1b5d02ad163
+2026-01-09 05:49:28,251 - INFO - Intermediate patch for astropy__astropy-7671 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7671/patch.diff, now applying to container...
+2026-01-09 05:49:28,353 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:39: trailing whitespace.
+    
+/tmp/patch.diff:52: trailing whitespace.
+        
+/tmp/patch.diff:56: trailing whitespace.
+        
+/tmp/patch.diff:70: trailing whitespace.
+        
+/tmp/patch.diff:81: trailing whitespace.
+        
+Checking patch astropy/utils/introspection.py...
+Checking patch astropy/utils/tests/test_introspection.py...
+Applied patch astropy/utils/introspection.py cleanly.
+Applied patch astropy/utils/tests/test_introspection.py cleanly.
+warning: squelched 1 whitespace error
+warning: 6 lines add whitespace errors.
+
+2026-01-09 05:49:30,121 - INFO - Git diff before:
+diff --git a/astropy/utils/introspection.py b/astropy/utils/introspection.py
+index 3e784f9fc..eb95a086a 100644
+--- a/astropy/utils/introspection.py
++++ b/astropy/utils/introspection.py
+@@ -6,7 +6,7 @@
+ import inspect
+ import types
+ import importlib
+-from distutils.version import LooseVersion
++from pkg_resources import parse_version
+ 
+ 
+ __all__ = ['resolve_name', 'minversion', 'find_current_module',
+@@ -140,9 +140,9 @@ def minversion(module, version, inclusive=True, version_path='__version__'):
+         have_version = resolve_name(module.__name__, version_path)
+ 
+     if inclusive:
+-        return LooseVersion(have_version) >= LooseVersion(version)
++        return parse_version(have_version) >= parse_version(version)
+     else:
+-        return LooseVersion(have_version) > LooseVersion(version)
++        return parse_version(have_version) > parse_version(version)
+ 
+ 
+ def find_current_module(depth=1, finddiff=False):
+diff --git a/astropy/utils/tests/test_introspection.py b/astropy/utils/tests/test_introspection.py
+index d8262d458..bb9f7c827 100644
+--- a/astropy/utils/tests/test_introspection.py
++++ b/astropy/utils/tests/test_introspection.py
+@@ -73,3 +73,68 @@ def test_minversion():
+         assert minversion(test_module, version)
+     for version in bad_versions:
+         assert not minversion(test_module, version)
++
++
++class TestMinversionDevVersions:
++    """
++    Regression tests for https://github.com/astropy/astropy/issues/7647
++    
++    The minversion function was failing when comparing versions with 'dev'
++    suffixes due to a bug in LooseVersion. This tests that we properly
++    handle such comparisons using pkg_resources.parse_version.
++    """
++
++    def test_minversion_with_dev_version(self):
++        """
++        Test minversion when comparing against a 'dev' version requirement.
++        This was failing with LooseVersion due to mixed int/str comparisons.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        # Test case from the issue: module has '1.14.3', compare against '1.14dev'
++        test_module.__version__ = '1.14.3'
++        assert minversion(test_module, '1.14dev')
++        
++        # Additional test cases with dev versions
++        test_module.__version__ = '1.14.3'
++        assert minversion(test_module, '1.13dev')
++        assert minversion(test_module, '1.14dev')
++        assert not minversion(test_module, '1.15dev')
++
++    def test_minversion_dev_version_without_patch(self):
++        """
++        Test minversion with dev versions when have_version has no patch component.
++        This case was working before but should still work.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14'
++        assert minversion(test_module, '1.14dev')
++        assert not minversion(test_module, '1.15dev')
++
++    def test_minversion_with_dev_have_version(self):
++        """
++        Test when the module itself has a dev version.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14dev'
++        assert minversion(test_module, '1.13')
++        assert not minversion(test_module, '1.14')
++        assert not minversion(test_module, '1.15')
++
++    def test_minversion_inclusive_vs_exclusive(self):
++        """
++        Test both inclusive and exclusive comparison with dev versions.
++        """
++        from types import ModuleType
++        test_module = ModuleType(str("test_module"))
++        
++        test_module.__version__ = '1.14.3'
++        # Inclusive (>=) - default
++        assert minversion(test_module, '1.14dev', inclusive=True)
++        # Exclusive (>)
++        assert minversion(test_module, '1.14dev', inclusive=False)
+2026-01-09 05:49:30,122 - INFO - Eval script for astropy__astropy-7671 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7671/eval.sh; copying to container...
+2026-01-09 05:49:33,904 - INFO - Test runtime: 3.74 seconds
+2026-01-09 05:49:33,904 - INFO - Test output for astropy__astropy-7671 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/astropy__astropy-7671/test_output.txt
+2026-01-09 05:49:33,950 - INFO - Git diff after:
+diff --git a/astropy/utils/introspection.py b/astropy/utils/introspection.py
+index 3e784f9fc..eb95a086a 100644
+--- a/astropy/utils/introspection.py
++++ b/astropy/utils/introspection.py
+@@ -6,7 +6,7 @@
+ import inspect
+ import types
+ import importlib
+-from distutils.version import LooseVersion
++from pkg_resources import parse_version
+ 
+ 
+ __all__ = ['resolve_name', 'minversion', 'find_current_module',
+@@ -140,9 +140,9 @@ def minversion(module, version, inclusive=True, version_path='__version__'):
+         have_version = resolve_name(module.__name__, version_path)
+ 
+     if inclusive:
+-        return LooseVersion(have_version) >= LooseVersion(version)
++        return parse_version(have_version) >= parse_version(version)
+     else:
+-        return LooseVersion(have_version) > LooseVersion(version)
++        return parse_version(have_version) > parse_version(version)
+ 
+ 
+ def find_current_module(depth=1, finddiff=False):
+2026-01-09 05:49:33,950 - INFO - Git diff changed after running eval script
+2026-01-09 05:49:33,950 - INFO - Grading answer for astropy__astropy-7671...
+2026-01-09 05:49:33,950 - INFO - report: {'astropy__astropy-7671': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['astropy/utils/tests/test_introspection.py::test_minversion'], 'failure': []}, 'PASS_TO_PASS': {'success': ['astropy/utils/tests/test_introspection.py::test_pkg_finder', 'astropy/utils/tests/test_introspection.py::test_find_current_mod', 'astropy/utils/tests/test_introspection.py::test_find_mod_objs'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for astropy__astropy-7671: resolved: True
+2026-01-09 05:49:33,950 - INFO - Attempting to stop container sweb.eval.astropy__astropy-7671.moracode-run-007...
+2026-01-09 05:49:49,099 - INFO - Attempting to remove container sweb.eval.astropy__astropy-7671.moracode-run-007...
+2026-01-09 05:49:49,141 - INFO - Container sweb.eval.astropy__astropy-7671.moracode-run-007 removed.

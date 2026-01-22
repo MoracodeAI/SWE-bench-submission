@@ -1,0 +1,248 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 802fd3c997..980c53f43d 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -1309,6 +1309,19 @@ class _AxesBase(martist.Artist):
+             self.yaxis.set_visible(yaxis_visible)
+             self.patch.set_visible(patch_visible)
+ 
++        # If the axes is a subplot that is part of a shared axes group, 
++        # re-apply label_outer to hide tick labels on inner subplots.
++        # We check for `_subplotspec` which is set after __init__.
++        if hasattr(self, '_subplotspec'):
++            # Check if we have siblings (i.e., we're part of a shared group)
++            # len > 1 means we have at least one other axes sharing with us
++            if (len(self._shared_axes["x"].get_siblings(self)) > 1
++                    and hasattr(self, '_label_outer_xaxis')):
++                self._label_outer_xaxis()
++            if (len(self._shared_axes["y"].get_siblings(self)) > 1
++                    and hasattr(self, '_label_outer_yaxis')):
++                self._label_outer_yaxis()
++
+         self.stale = True
+ 
+     class ArtistList(MutableSequence):
+diff --git a/lib/matplotlib/axis.py b/lib/matplotlib/axis.py
+index 887cf97ef1..8899e339df 100644
+--- a/lib/matplotlib/axis.py
++++ b/lib/matplotlib/axis.py
+@@ -872,7 +872,7 @@ class Axis(martist.Artist):
+             # labelOn and labelcolor also apply to the offset text.
+             if 'label1On' in kwtrans or 'label2On' in kwtrans:
+                 self.offsetText.set_visible(
+-                    self._major_tick_kw.get('label1On', False)
++                    self._major_tick_kw.get('label1On', True)
+                     or self._major_tick_kw.get('label2On', False))
+             if 'labelcolor' in kwtrans:
+                 self.offsetText.set_color(kwtrans['labelcolor'])
+diff --git a/lib/matplotlib/tests/test_axes_clear_shared.py b/lib/matplotlib/tests/test_axes_clear_shared.py
+new file mode 100644
+index 0000000000..e64e939e17
+--- /dev/null
++++ b/lib/matplotlib/tests/test_axes_clear_shared.py
+@@ -0,0 +1,139 @@
++"""
++Test for ax.clear() with shared axes - issue where calling clear() on
++shared subplots caused tick labels to become visible when they should be hidden.
++"""
++import numpy as np
++import pytest
++import matplotlib.pyplot as plt
++
++
++class TestAxesClearShared:
++    """Test that ax.clear() preserves shared-axis tick label visibility."""
++
++    def test_shared_axes_clear_preserves_tick_visibility(self):
++        """
++        Test that calling ax.clear() on subplots with sharex=True, sharey=True
++        preserves the correct tick label visibility.
++        
++        For a 2x2 subplot grid with sharex=True, sharey=True:
++        - Top row subplots should have x tick labels hidden
++        - Bottom row subplots should have x tick labels visible
++        - Left column subplots should have y tick labels visible
++        - Right column subplots should have y tick labels hidden
++        """
++        fig, axes = plt.subplots(2, 2, sharex=True, sharey=True)
++        
++        x = np.arange(0.0, 2*np.pi, 0.01)
++        y = np.sin(x)
++        
++        for ax in axes.flatten():
++            ax.clear()
++            ax.plot(x, y)
++        
++        # axes positions: [[0,0], [0,1]], [[1,0], [1,1]]
++        # Expected x tick label visibility (bottom row visible)
++        expected_x_visible = [[False, False], [True, True]]
++        # Expected y tick label visibility (left column visible)
++        expected_y_visible = [[True, False], [True, False]]
++        
++        for i in range(2):
++            for j in range(2):
++                ax = axes[i, j]
++                
++                # Check x tick labels visibility through the tick params
++                x_label1_on = ax.xaxis._major_tick_kw.get('label1On', True)
++                x_expected = expected_x_visible[i][j]
++                assert x_label1_on == x_expected, \
++                    f"axes[{i},{j}] x tick labels: got {x_label1_on}, expected {x_expected}"
++                
++                # Check y tick labels visibility through the tick params
++                y_label1_on = ax.yaxis._major_tick_kw.get('label1On', True)
++                y_expected = expected_y_visible[i][j]
++                assert y_label1_on == y_expected, \
++                    f"axes[{i},{j}] y tick labels: got {y_label1_on}, expected {y_expected}"
++        
++        plt.close(fig)
++
++    def test_shared_axes_clear_single_row(self):
++        """Test ax.clear() with sharex=True on a single row of subplots."""
++        fig, (ax1, ax2) = plt.subplots(1, 2, sharey=True)
++        
++        ax1.plot([1, 2, 3], [1, 2, 3])
++        ax2.plot([1, 2, 3], [3, 2, 1])
++        
++        # After clear, ax2 should still have y tick labels hidden
++        ax2.clear()
++        ax2.plot([1, 2, 3], [3, 2, 1])
++        
++        # ax1 (left) should have y labels visible
++        assert ax1.yaxis._major_tick_kw.get('label1On', True) == True
++        # ax2 (right) should have y labels hidden
++        assert ax2.yaxis._major_tick_kw.get('label1On', True) == False
++        
++        plt.close(fig)
++
++    def test_shared_axes_clear_single_column(self):
++        """Test ax.clear() with sharey=True on a single column of subplots."""
++        fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
++        
++        ax1.plot([1, 2, 3], [1, 2, 3])
++        ax2.plot([1, 2, 3], [3, 2, 1])
++        
++        # After clear, ax1 should still have x tick labels hidden
++        ax1.clear()
++        ax1.plot([1, 2, 3], [1, 2, 3])
++        
++        # ax1 (top) should have x labels hidden
++        assert ax1.xaxis._major_tick_kw.get('label1On', True) == False
++        # ax2 (bottom) should have x labels visible
++        assert ax2.xaxis._major_tick_kw.get('label1On', True) == True
++        
++        plt.close(fig)
++
++    def test_unshared_axes_clear(self):
++        """Test that ax.clear() works correctly for non-shared axes."""
++        fig, axes = plt.subplots(2, 2)
++        
++        for ax in axes.flatten():
++            ax.plot([1, 2, 3], [1, 2, 3])
++            ax.clear()
++            ax.plot([1, 2, 3], [3, 2, 1])
++        
++        # All axes should have both x and y tick labels visible
++        for ax in axes.flatten():
++            # Default is label1On=True when not in _major_tick_kw
++            assert ax.xaxis._major_tick_kw.get('label1On', True) == True
++            assert ax.yaxis._major_tick_kw.get('label1On', True) == True
++        
++        plt.close(fig)
++
++    def test_offset_text_visibility_after_clear(self):
++        """
++        Test that offset text visibility is correct after ax.clear().
++        
++        This tests the fix for the bug where the default value for label1On
++        was incorrectly set to False instead of True when computing offset
++        text visibility.
++        """
++        fig, axes = plt.subplots(2, 2, sharex=True, sharey=True)
++        
++        # Plot data that will generate offset text
++        x = np.arange(1e6, 1e6 + 10, 1)
++        y = np.arange(1e6, 1e6 + 10, 1)
++        
++        for ax in axes.flatten():
++            ax.clear()
++            ax.plot(x, y)
++        
++        # Force a draw to ensure offset text is created
++        fig.canvas.draw()
++        
++        # Bottom row should have x offset text visible
++        assert axes[1, 0].xaxis.offsetText.get_visible()
++        assert axes[1, 1].xaxis.offsetText.get_visible()
++        
++        # Left column should have y offset text visible
++        assert axes[0, 0].yaxis.offsetText.get_visible()
++        assert axes[1, 0].yaxis.offsetText.get_visible()
++        
++        plt.close(fig)
+diff --git a/lib/matplotlib/tests/test_subplots.py b/lib/matplotlib/tests/test_subplots.py
+index 47265d2c70..2452107c99 100644
+--- a/lib/matplotlib/tests/test_subplots.py
++++ b/lib/matplotlib/tests/test_subplots.py
+@@ -212,3 +212,61 @@ def test_dont_mutate_kwargs():
+ def test_subplot_factory_reapplication():
+     assert maxes.subplot_class_factory(maxes.Axes) is maxes.Subplot
+     assert maxes.subplot_class_factory(maxes.Subplot) is maxes.Subplot
++
++
++class TestClearSharedAxes:
++    """Test that ax.clear() properly preserves shared axes tick label visibility."""
++
++    def test_shared_axes_clear(self):
++        # Test that ax.clear() maintains proper tick label visibility
++        # for shared axes subplots (issue #20046)
++        fig, axes = plt.subplots(2, 2, sharex=True, sharey=True)
++
++        # Before clearing, check that inner axes have hidden tick labels
++        # axes[0,0]: top-left - y visible, x hidden
++        # axes[0,1]: top-right - y hidden, x hidden
++        # axes[1,0]: bottom-left - y visible, x visible
++        # axes[1,1]: bottom-right - y hidden, x visible
++        check_visible(axes.flat,
++                      [False, False, True, True],  # x visibility
++                      [True, False, True, False])  # y visibility
++
++        # Now clear all axes and plot something
++        for ax in axes.flat:
++            ax.clear()
++            ax.plot([0, 1], [0, 1])
++
++        # After clearing, tick label visibility should be preserved
++        check_visible(axes.flat,
++                      [False, False, True, True],  # x visibility
++                      [True, False, True, False])  # y visibility
++
++    def test_shared_axes_clear_sharex_only(self):
++        # Test ax.clear() with sharex only
++        fig, axes = plt.subplots(2, 1, sharex=True)
++
++        # axes[0]: top - x labels hidden
++        # axes[1]: bottom - x labels visible
++        check_visible(axes, [False, True], [True, True])
++
++        for ax in axes:
++            ax.clear()
++            ax.plot([0, 1], [0, 1])
++
++        # After clearing, visibility should be preserved
++        check_visible(axes, [False, True], [True, True])
++
++    def test_shared_axes_clear_sharey_only(self):
++        # Test ax.clear() with sharey only
++        fig, axes = plt.subplots(1, 2, sharey=True)
++
++        # axes[0]: left - y labels visible
++        # axes[1]: right - y labels hidden
++        check_visible(axes, [True, True], [True, False])
++
++        for ax in axes:
++            ax.clear()
++            ax.plot([0, 1], [0, 1])
++
++        # After clearing, visibility should be preserved
++        check_visible(axes, [True, True], [True, False])

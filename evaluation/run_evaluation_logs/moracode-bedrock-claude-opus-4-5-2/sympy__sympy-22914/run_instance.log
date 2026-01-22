@@ -1,0 +1,108 @@
+2026-01-09 06:35:33,720 - INFO - Creating container for sympy__sympy-22914...
+2026-01-09 06:35:33,767 - INFO - Container for sympy__sympy-22914 created: f7afbb84ef25c127744123976219623401f3e82d4d105607f8eb6134d2987183
+2026-01-09 06:35:33,920 - INFO - Container for sympy__sympy-22914 started: f7afbb84ef25c127744123976219623401f3e82d4d105607f8eb6134d2987183
+2026-01-09 06:35:33,921 - INFO - Intermediate patch for sympy__sympy-22914 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22914/patch.diff, now applying to container...
+2026-01-09 06:35:34,023 - INFO - >>>>> Applied Patch:
+Checking patch sympy/printing/pycode.py...
+Checking patch sympy/printing/tests/test_pycode.py...
+Applied patch sympy/printing/pycode.py cleanly.
+Applied patch sympy/printing/tests/test_pycode.py cleanly.
+
+2026-01-09 06:35:35,912 - INFO - Git diff before:
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index 3a72ab606c..b4364113c6 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -465,6 +465,12 @@ def _print_Symbol(self, expr):
+         else:
+             return name
+ 
++    def _print_Min(self, expr):
++        return "min({})".format(", ".join(self._print(arg) for arg in expr.args))
++
++    def _print_Max(self, expr):
++        return "max({})".format(", ".join(self._print(arg) for arg in expr.args))
++
+     _print_lowergamma = CodePrinter._print_not_supported
+     _print_uppergamma = CodePrinter._print_not_supported
+     _print_fresnelc = CodePrinter._print_not_supported
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index 9c1285d7dd..e4278fb675 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -392,3 +392,47 @@ def test_numerical_accuracy_functions():
+     assert prntr.doprint(expm1(x)) == 'numpy.expm1(x)'
+     assert prntr.doprint(log1p(x)) == 'numpy.log1p(x)'
+     assert prntr.doprint(cosm1(x)) == 'scipy.special.cosm1(x)'
++
++
++class TestPythonCodePrinterMinMax:
++    """Test class for Min and Max support in PythonCodePrinter."""
++
++    def test_pycode_min_basic(self):
++        from sympy.functions.elementary.miscellaneous import Min
++        a, b = symbols('a b')
++        assert pycode(Min(a, b)) == 'min(a, b)'
++
++    def test_pycode_max_basic(self):
++        from sympy.functions.elementary.miscellaneous import Max
++        a, b = symbols('a b')
++        assert pycode(Max(a, b)) == 'max(a, b)'
++
++    def test_pycode_min_multiple_args(self):
++        from sympy.functions.elementary.miscellaneous import Min
++        a, b, c = symbols('a b c')
++        assert pycode(Min(a, b, c)) == 'min(a, b, c)'
++
++    def test_pycode_max_multiple_args(self):
++        from sympy.functions.elementary.miscellaneous import Max
++        a, b, c = symbols('a b c')
++        assert pycode(Max(a, b, c)) == 'max(a, b, c)'
++
++    def test_pycode_min_max_combined(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        a, b = symbols('a b')
++        assert pycode(Min(a, b) + Max(a, b)) == 'max(a, b) + min(a, b)'
++
++    def test_pycode_nested_min_max(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        a, b, c = symbols('a b c')
++        assert pycode(Min(a, Max(b, c))) == 'min(a, max(b, c))'
++        assert pycode(Max(a, Min(b, c))) == 'max(a, min(b, c))'
++
++    def test_PythonCodePrinter_min_max(self):
++        from sympy.functions.elementary.miscellaneous import Min, Max
++        prntr = PythonCodePrinter()
++        a, b, c = symbols('a b c')
++        assert prntr.doprint(Min(a, b)) == 'min(a, b)'
++        assert prntr.doprint(Max(a, b)) == 'max(a, b)'
++        assert prntr.doprint(Min(a, b, c)) == 'min(a, b, c)'
++        assert prntr.doprint(Max(a, b, c)) == 'max(a, b, c)'
+2026-01-09 06:35:35,912 - INFO - Eval script for sympy__sympy-22914 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22914/eval.sh; copying to container...
+2026-01-09 06:35:38,867 - INFO - Test runtime: 2.92 seconds
+2026-01-09 06:35:38,867 - INFO - Test output for sympy__sympy-22914 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-22914/test_output.txt
+2026-01-09 06:35:38,908 - INFO - Git diff after:
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index 3a72ab606c..b4364113c6 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -465,6 +465,12 @@ def _print_Symbol(self, expr):
+         else:
+             return name
+ 
++    def _print_Min(self, expr):
++        return "min({})".format(", ".join(self._print(arg) for arg in expr.args))
++
++    def _print_Max(self, expr):
++        return "max({})".format(", ".join(self._print(arg) for arg in expr.args))
++
+     _print_lowergamma = CodePrinter._print_not_supported
+     _print_uppergamma = CodePrinter._print_not_supported
+     _print_fresnelc = CodePrinter._print_not_supported
+2026-01-09 06:35:38,908 - INFO - Git diff changed after running eval script
+2026-01-09 06:35:38,908 - INFO - Grading answer for sympy__sympy-22914...
+2026-01-09 06:35:38,909 - INFO - report: {'sympy__sympy-22914': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_PythonCodePrinter'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_PythonCodePrinter_standard', 'test_MpmathPrinter', 'test_NumPyPrinter', 'test_SciPyPrinter', 'test_pycode_reserved_words', 'test_sqrt', 'test_frac', 'test_printmethod', 'test_codegen_ast_nodes', 'test_issue_14283', 'test_NumPyPrinter_print_seq', 'test_issue_16535_16536', 'test_Integral', 'test_fresnel_integrals', 'test_beta', 'test_airy', 'test_airy_prime'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-22914: resolved: True
+2026-01-09 06:35:38,909 - INFO - Attempting to stop container sweb.eval.sympy__sympy-22914.moracode-run-007...
+2026-01-09 06:35:54,052 - INFO - Attempting to remove container sweb.eval.sympy__sympy-22914.moracode-run-007...
+2026-01-09 06:35:54,079 - INFO - Container sweb.eval.sympy__sympy-22914.moracode-run-007 removed.

@@ -1,0 +1,100 @@
+diff --git a/requests/adapters.py b/requests/adapters.py
+index fe22ff45..4223cb3f 100644
+--- a/requests/adapters.py
++++ b/requests/adapters.py
+@@ -192,7 +192,7 @@ class HTTPAdapter(BaseAdapter):
+         else:
+             proxy_headers = self.proxy_headers(proxy)
+             manager = self.proxy_manager[proxy] = proxy_from_url(
+-                proxy,
++                urldefragauth(proxy),
+                 proxy_headers=proxy_headers,
+                 num_pools=self._pool_connections,
+                 maxsize=self._pool_maxsize,
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index 29b3aca8..634e9478 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -2587,3 +2587,82 @@ class TestPreparingURLs(object):
+         r = requests.get(httpbin('bytes/20'))
+         with pytest.raises(requests.exceptions.JSONDecodeError):
+             r.json()
++
++
++class TestProxyAuthenticationBugFix:
++    """Test for proxy authentication bug fix for Python 3.8.12+.
++    
++    Python 3.8.12 introduced a security change that blocks URLs with
++    embedded credentials (user:password@host) from being used directly
++    with urllib. The fix ensures credentials are stripped from the proxy
++    URL before passing it to urllib3, while still using them for the
++    Proxy-Authorization header.
++    
++    See: https://docs.python.org/3/whatsnew/3.8.html#notable-changes-in-python-3-8-12
++    """
++
++    def test_proxy_manager_strips_credentials_from_url(self):
++        """Test that proxy_manager_for strips credentials from proxy URL.
++        
++        This is the key fix for the 407 error on Python 3.8.12+.
++        The urldefragauth function is used to strip credentials from the
++        proxy URL before passing to urllib3's proxy_from_url.
++        """
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        # Mock proxy_from_url to capture what URL is passed to it
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_from_url was called with URL without credentials
++            call_args = mock_proxy_from_url.call_args
++            url_passed = call_args[0][0]  # First positional argument
++            
++            # The URL should not contain the credentials
++            assert 'user:pass@' not in url_passed
++            assert url_passed == 'http://proxy.example.com:8080'
++
++    def test_proxy_headers_still_contain_auth(self):
++        """Test that proxy_headers still generates correct auth header.
++        
++        Even though credentials are stripped from the URL passed to urllib3,
++        the Proxy-Authorization header should still be generated correctly.
++        """
++        from requests.adapters import HTTPAdapter
++        
++        adapter = HTTPAdapter()
++        proxy_url = "http://user:pass@proxy.example.com:8080"
++        
++        headers = adapter.proxy_headers(proxy_url)
++        
++        # Should contain Proxy-Authorization header
++        assert 'Proxy-Authorization' in headers
++        # Basic auth for user:pass is dXNlcjpwYXNz
++        assert headers['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'
++
++    def test_proxy_manager_called_with_correct_headers(self):
++        """Test that proxy_manager_for passes correct proxy headers."""
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_headers kwarg contains auth
++            call_kwargs = mock_proxy_from_url.call_args[1]
++            assert 'proxy_headers' in call_kwargs
++            assert 'Proxy-Authorization' in call_kwargs['proxy_headers']
++            assert call_kwargs['proxy_headers']['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'

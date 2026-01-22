@@ -1,0 +1,115 @@
+2026-01-09 06:34:46,308 - INFO - Creating container for sympy__sympy-20590...
+2026-01-09 06:34:46,364 - INFO - Container for sympy__sympy-20590 created: fb151d82b7700eec8d39320373370f07c259c990b6038c7be020eb5e6325b91a
+2026-01-09 06:34:46,490 - INFO - Container for sympy__sympy-20590 started: fb151d82b7700eec8d39320373370f07c259c990b6038c7be020eb5e6325b91a
+2026-01-09 06:34:46,490 - INFO - Intermediate patch for sympy__sympy-20590 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20590/patch.diff, now applying to container...
+2026-01-09 06:34:46,599 - INFO - >>>>> Applied Patch:
+Checking patch sympy/core/_print_helpers.py...
+Checking patch sympy/core/tests/test_symbol.py...
+Applied patch sympy/core/_print_helpers.py cleanly.
+Applied patch sympy/core/tests/test_symbol.py cleanly.
+
+2026-01-09 06:34:48,306 - INFO - Git diff before:
+diff --git a/sympy/core/_print_helpers.py b/sympy/core/_print_helpers.py
+index 96d7e72676..f7875b9eec 100644
+--- a/sympy/core/_print_helpers.py
++++ b/sympy/core/_print_helpers.py
+@@ -17,6 +17,8 @@ class Printable:
+     This also adds support for LaTeX printing in jupyter notebooks.
+     """
+ 
++    __slots__ = ()
++
+     # Note, we always use the default ordering (lex) in __str__ and __repr__,
+     # regardless of the global setting. See issue 5487.
+     def __str__(self):
+diff --git a/sympy/core/tests/test_symbol.py b/sympy/core/tests/test_symbol.py
+index a07a1d2f36..0692caa27d 100644
+--- a/sympy/core/tests/test_symbol.py
++++ b/sympy/core/tests/test_symbol.py
+@@ -387,3 +387,29 @@ def test_disambiguate():
+     assert disambiguate(*t7) == (y*y_1, y_1)
+     assert disambiguate(Dummy('x_1'), Dummy('x_1')
+         ) == (x_1, Symbol('x_1_1'))
++
++
++class TestSymbolSlots:
++    """Test that Symbol and related classes use __slots__ properly.
++
++    This is a regression test for the issue where Symbol instances had
++    __dict__ due to a parent class (Printable) missing __slots__.
++    """
++
++    def test_symbol_no_dict(self):
++        """Test that Symbol instances do not have __dict__."""
++        s = Symbol('s')
++        assert not hasattr(s, '__dict__'), "Symbol instances should not have __dict__"
++        assert s.__slots__ == ('name',)
++
++    def test_dummy_no_dict(self):
++        """Test that Dummy instances do not have __dict__."""
++        d = Dummy('d')
++        assert not hasattr(d, '__dict__'), "Dummy instances should not have __dict__"
++        assert d.__slots__ == ('dummy_index',)
++
++    def test_wild_no_dict(self):
++        """Test that Wild instances do not have __dict__."""
++        w = Wild('w')
++        assert not hasattr(w, '__dict__'), "Wild instances should not have __dict__"
++        assert w.__slots__ == ('exclude', 'properties')
+2026-01-09 06:34:48,306 - INFO - Eval script for sympy__sympy-20590 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20590/eval.sh; copying to container...
+2026-01-09 06:34:51,126 - INFO - Test runtime: 2.78 seconds
+2026-01-09 06:34:51,126 - INFO - Test output for sympy__sympy-20590 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20590/test_output.txt
+2026-01-09 06:34:51,167 - INFO - Git diff after:
+diff --git a/sympy/core/_print_helpers.py b/sympy/core/_print_helpers.py
+index 96d7e72676..f7875b9eec 100644
+--- a/sympy/core/_print_helpers.py
++++ b/sympy/core/_print_helpers.py
+@@ -17,6 +17,8 @@ class Printable:
+     This also adds support for LaTeX printing in jupyter notebooks.
+     """
+ 
++    __slots__ = ()
++
+     # Note, we always use the default ordering (lex) in __str__ and __repr__,
+     # regardless of the global setting. See issue 5487.
+     def __str__(self):
+diff --git a/sympy/core/tests/test_symbol.py b/sympy/core/tests/test_symbol.py
+index a07a1d2f36..0692caa27d 100644
+--- a/sympy/core/tests/test_symbol.py
++++ b/sympy/core/tests/test_symbol.py
+@@ -387,3 +387,29 @@ def test_disambiguate():
+     assert disambiguate(*t7) == (y*y_1, y_1)
+     assert disambiguate(Dummy('x_1'), Dummy('x_1')
+         ) == (x_1, Symbol('x_1_1'))
++
++
++class TestSymbolSlots:
++    """Test that Symbol and related classes use __slots__ properly.
++
++    This is a regression test for the issue where Symbol instances had
++    __dict__ due to a parent class (Printable) missing __slots__.
++    """
++
++    def test_symbol_no_dict(self):
++        """Test that Symbol instances do not have __dict__."""
++        s = Symbol('s')
++        assert not hasattr(s, '__dict__'), "Symbol instances should not have __dict__"
++        assert s.__slots__ == ('name',)
++
++    def test_dummy_no_dict(self):
++        """Test that Dummy instances do not have __dict__."""
++        d = Dummy('d')
++        assert not hasattr(d, '__dict__'), "Dummy instances should not have __dict__"
++        assert d.__slots__ == ('dummy_index',)
++
++    def test_wild_no_dict(self):
++        """Test that Wild instances do not have __dict__."""
++        w = Wild('w')
++        assert not hasattr(w, '__dict__'), "Wild instances should not have __dict__"
++        assert w.__slots__ == ('exclude', 'properties')
+2026-01-09 06:34:51,167 - INFO - Grading answer for sympy__sympy-20590...
+2026-01-09 06:34:51,167 - INFO - report: {'sympy__sympy-20590': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_immutable'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test__aresame', 'test_structure', 'test_equality', 'test_matches_basic', 'test_has', 'test_subs', 'test_subs_with_unicode_symbols', 'test_atoms', 'test_free_symbols_empty', 'test_doit', 'test_S', 'test_xreplace', 'test_preorder_traversal', 'test_sorted_args', 'test_call', 'test_rewrite', 'test_literal_evalf_is_number_is_zero_is_comparable', 'test_as_Basic', 'test_atomic', 'test_as_dummy', 'test_canonical_variables'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-20590: resolved: True
+2026-01-09 06:34:51,167 - INFO - Attempting to stop container sweb.eval.sympy__sympy-20590.moracode-run-007...
+2026-01-09 06:35:06,300 - INFO - Attempting to remove container sweb.eval.sympy__sympy-20590.moracode-run-007...
+2026-01-09 06:35:06,324 - INFO - Container sweb.eval.sympy__sympy-20590.moracode-run-007 removed.

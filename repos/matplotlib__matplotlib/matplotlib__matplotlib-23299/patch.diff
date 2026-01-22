@@ -1,0 +1,196 @@
+diff --git a/lib/matplotlib/__init__.py b/lib/matplotlib/__init__.py
+index c268a56724..c74bc0d870 100644
+--- a/lib/matplotlib/__init__.py
++++ b/lib/matplotlib/__init__.py
+@@ -1175,6 +1175,18 @@ def get_backend():
+     --------
+     matplotlib.use
+     """
++    # Don't trigger resolution (which closes all figures) if the backend
++    # was already resolved but then rc_context restored the auto sentinel.
++    backend = rcParams._get_backend_or_none()
++    if backend is not None:
++        return backend
++    # If the backend hasn't been set yet, check if pyplot has resolved it.
++    # matplotlib.backends.backend is set by pyplot.switch_backend().
++    from matplotlib import backends
++    backend_from_pyplot = getattr(backends, 'backend', None)
++    if backend_from_pyplot is not None:
++        return backend_from_pyplot
++    # Otherwise, trigger resolution through rcParams access.
+     return rcParams['backend']
+ 
+ 
+diff --git a/lib/matplotlib/tests/test_get_backend_rc_context.py b/lib/matplotlib/tests/test_get_backend_rc_context.py
+new file mode 100644
+index 0000000000..3ce3f71479
+--- /dev/null
++++ b/lib/matplotlib/tests/test_get_backend_rc_context.py
+@@ -0,0 +1,167 @@
++"""
++Test for the bug fix where get_backend() would clear figures from Gcf.figs
++if the first figure was created under rc_context.
++
++See: https://github.com/matplotlib/matplotlib/issues/XXXXX
++"""
++import matplotlib as mpl
++from matplotlib import get_backend, rc_context
++import matplotlib.pyplot as plt
++from matplotlib._pylab_helpers import Gcf
++
++
++class TestGetBackendWithRcContext:
++    """
++    Test that get_backend() does not remove figures from Gcf.figs
++    when they were created inside an rc_context.
++    """
++
++    def test_get_backend_does_not_clear_figures_in_rc_context(self):
++        """
++        Test that calling get_backend() after creating a figure in rc_context
++        does not clear Gcf.figs.
++        """
++        # Close any existing figures to start clean
++        plt.close('all')
++
++        # Create a figure inside rc_context
++        with rc_context():
++            fig = plt.figure()
++
++        # Store the state before calling get_backend
++        figs_before = Gcf.figs.copy()
++
++        # Call get_backend() - this used to trigger switch_backend() which
++        # calls close("all") if the backend rcParam was auto sentinel
++        backend = get_backend()
++
++        # Store the state after calling get_backend
++        figs_after = Gcf.figs.copy()
++
++        # The figures should be preserved
++        assert figs_before == figs_after, (
++            f"get_backend() cleared Gcf.figs!\n"
++            f"Before: {figs_before!r}\n"
++            f"After: {figs_after!r}"
++        )
++
++        # Cleanup
++        plt.close('all')
++
++    def test_get_backend_returns_correct_value_after_rc_context(self):
++        """
++        Test that get_backend() returns the correct backend name after
++        figures are created inside rc_context.
++        """
++        # Close any existing figures to start clean
++        plt.close('all')
++
++        # Create a figure to ensure backend is resolved
++        with rc_context():
++            fig = plt.figure()
++
++        # Get backend name
++        backend = get_backend()
++
++        # Backend name should be a non-empty string (not the sentinel)
++        assert isinstance(backend, str)
++        assert backend != ""
++
++        # Backend name should be the same when called again
++        backend2 = get_backend()
++        assert backend == backend2
++
++        # Cleanup
++        plt.close('all')
++
++    def test_figure_created_in_rc_context_can_be_closed(self):
++        """
++        Test that a figure created inside rc_context can be properly closed
++        after rc_context exits and get_backend() is called.
++        """
++        # Close any existing figures to start clean
++        plt.close('all')
++
++        # Create a figure inside rc_context
++        with rc_context():
++            fig = plt.figure()
++            fig_num = fig.number
++
++        # Call get_backend() - this used to clear figures
++        get_backend()
++
++        # Figure should still be in Gcf.figs
++        assert Gcf.has_fignum(fig_num), (
++            f"Figure {fig_num} was removed from Gcf after get_backend() call"
++        )
++
++        # plt.close(fig) should work without errors
++        plt.close(fig)
++
++        # Now the figure should be gone
++        assert not Gcf.has_fignum(fig_num), (
++            f"Figure {fig_num} was not properly closed"
++        )
++
++    def test_multiple_figures_in_and_out_of_rc_context(self):
++        """
++        Test with multiple figures, some inside rc_context and some outside.
++        """
++        # Close any existing figures to start clean
++        plt.close('all')
++
++        # Create a figure outside rc_context
++        fig1 = plt.figure()
++
++        # Create a figure inside rc_context
++        with rc_context():
++            fig2 = plt.figure()
++
++        # Create another figure outside
++        fig3 = plt.figure()
++
++        # Store figure numbers
++        fig_nums = [fig1.number, fig2.number, fig3.number]
++
++        # All figures should be tracked
++        for num in fig_nums:
++            assert Gcf.has_fignum(num), f"Figure {num} not in Gcf before get_backend()"
++
++        # Call get_backend()
++        get_backend()
++
++        # All figures should still be tracked
++        for num in fig_nums:
++            assert Gcf.has_fignum(num), f"Figure {num} removed after get_backend()"
++
++        # Cleanup
++        plt.close('all')
++
++    def test_get_backend_after_nested_rc_context(self):
++        """
++        Test get_backend() after nested rc_context calls.
++        """
++        # Close any existing figures to start clean
++        plt.close('all')
++
++        with rc_context():
++            fig1 = plt.figure()
++            with rc_context():
++                fig2 = plt.figure()
++
++        # Store the state
++        figs_before = set(Gcf.figs.keys())
++
++        # Call get_backend()
++        get_backend()
++
++        # Check figures are preserved
++        figs_after = set(Gcf.figs.keys())
++        assert figs_before == figs_after, (
++            f"Figures changed after get_backend()\n"
++            f"Before: {figs_before}\n"
++            f"After: {figs_after}"
++        )
++
++        # Cleanup
++        plt.close('all')

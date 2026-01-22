@@ -1,0 +1,160 @@
+2026-01-09 06:23:33,431 - INFO - Creating container for pytest-dev__pytest-7205...
+2026-01-09 06:23:33,501 - INFO - Container for pytest-dev__pytest-7205 created: 593dc936f06744e13a62ec9f9f0eb7044ff9155386455d9743e7c2a50d6957e1
+2026-01-09 06:23:33,619 - INFO - Container for pytest-dev__pytest-7205 started: 593dc936f06744e13a62ec9f9f0eb7044ff9155386455d9743e7c2a50d6957e1
+2026-01-09 06:23:33,619 - INFO - Intermediate patch for pytest-dev__pytest-7205 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7205/patch.diff, now applying to container...
+2026-01-09 06:23:33,717 - INFO - >>>>> Applied Patch:
+Checking patch src/_pytest/setuponly.py...
+Checking patch testing/test_setuponly.py...
+Applied patch src/_pytest/setuponly.py cleanly.
+Applied patch testing/test_setuponly.py cleanly.
+
+2026-01-09 06:23:34,126 - INFO - Git diff before:
+diff --git a/src/_pytest/setuponly.py b/src/_pytest/setuponly.py
+index c9cc589ff..9e4cd9519 100644
+--- a/src/_pytest/setuponly.py
++++ b/src/_pytest/setuponly.py
+@@ -1,4 +1,5 @@
+ import pytest
++from _pytest._io.saferepr import saferepr
+ 
+ 
+ def pytest_addoption(parser):
+@@ -66,7 +67,7 @@ def _show_fixture_action(fixturedef, msg):
+             tw.write(" (fixtures used: {})".format(", ".join(deps)))
+ 
+     if hasattr(fixturedef, "cached_param"):
+-        tw.write("[{}]".format(fixturedef.cached_param))
++        tw.write("[{}]".format(saferepr(fixturedef.cached_param, maxsize=42)))
+ 
+     tw.flush()
+ 
+diff --git a/testing/test_setuponly.py b/testing/test_setuponly.py
+index e26a33dee..457d92a59 100644
+--- a/testing/test_setuponly.py
++++ b/testing/test_setuponly.py
+@@ -146,10 +146,10 @@ def test_show_fixtures_with_parameters(testdir, mode):
+ 
+     result.stdout.fnmatch_lines(
+         [
+-            "SETUP    S arg_same?foo?",
+-            "TEARDOWN S arg_same?foo?",
+-            "SETUP    S arg_same?bar?",
+-            "TEARDOWN S arg_same?bar?",
++            "SETUP    S arg_same?'foo'?",
++            "TEARDOWN S arg_same?'foo'?",
++            "SETUP    S arg_same?'bar'?",
++            "TEARDOWN S arg_same?'bar'?",
+         ]
+     )
+ 
+@@ -179,7 +179,7 @@ def test_show_fixtures_with_parameter_ids(testdir, mode):
+     assert result.ret == 0
+ 
+     result.stdout.fnmatch_lines(
+-        ["SETUP    S arg_same?spam?", "SETUP    S arg_same?ham?"]
++        ["SETUP    S arg_same?'spam'?", "SETUP    S arg_same?'ham'?"]
+     )
+ 
+ 
+@@ -198,7 +198,7 @@ def test_show_fixtures_with_parameter_ids_function(testdir, mode):
+     result = testdir.runpytest(mode, p)
+     assert result.ret == 0
+ 
+-    result.stdout.fnmatch_lines(["*SETUP    F foobar?FOO?", "*SETUP    F foobar?BAR?"])
++    result.stdout.fnmatch_lines(["*SETUP    F foobar?'FOO'?", "*SETUP    F foobar?'BAR'?"])
+ 
+ 
+ def test_dynamic_fixture_request(testdir):
+@@ -292,3 +292,63 @@ def test_setup_show_with_KeyboardInterrupt_in_test(testdir):
+         ]
+     )
+     assert result.ret == ExitCode.INTERRUPTED
++
++
++class TestBytesParameterSetupShow:
++    """Test for issue with BytesWarning when using --setup-show with bytes parameter.
++
++    When running `python -bb -m pytest --setup-show` with a test that uses bytes as
++    a parameter, the implicit str() call on the bytes object would trigger a
++    BytesWarning. This test verifies that saferepr is used instead to avoid this.
++    """
++
++    def test_bytes_param_with_setup_show(self, testdir):
++        """Test that bytes parameters are displayed safely without BytesWarning."""
++        p = testdir.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.parametrize('data', [b'Hello World'])
++            def test_data(data):
++                pass
++        """
++        )
++        result = testdir.runpytest("--setup-show", p)
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(
++            [
++                "*SETUP    F data?b'Hello World'?",
++                "*TEARDOWN F data?b'Hello World'?",
++            ]
++        )
++
++    def test_bytes_param_with_setup_only(self, testdir):
++        """Test that bytes parameters work with --setup-only as well."""
++        p = testdir.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.parametrize('data', [b'\\x00\\x01\\x02'])
++            def test_data(data):
++                pass
++        """
++        )
++        result = testdir.runpytest("--setup-only", p)
++        assert result.ret == 0
++        # The bytes should be shown using saferepr format
++        result.stdout.fnmatch_lines(["*SETUP    F data*"])
++
++    def test_bytes_param_with_setup_plan(self, testdir):
++        """Test that bytes parameters work with --setup-plan as well."""
++        p = testdir.makepyfile(
++            """
++            import pytest
++
++            @pytest.mark.parametrize('data', [b'test bytes'])
++            def test_data(data):
++                pass
++        """
++        )
++        result = testdir.runpytest("--setup-plan", p)
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*SETUP    F data*"])
+2026-01-09 06:23:34,126 - INFO - Eval script for pytest-dev__pytest-7205 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7205/eval.sh; copying to container...
+2026-01-09 06:23:39,192 - INFO - Test runtime: 5.02 seconds
+2026-01-09 06:23:39,192 - INFO - Test output for pytest-dev__pytest-7205 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/pytest-dev__pytest-7205/test_output.txt
+2026-01-09 06:23:39,235 - INFO - Git diff after:
+diff --git a/src/_pytest/setuponly.py b/src/_pytest/setuponly.py
+index c9cc589ff..9e4cd9519 100644
+--- a/src/_pytest/setuponly.py
++++ b/src/_pytest/setuponly.py
+@@ -1,4 +1,5 @@
+ import pytest
++from _pytest._io.saferepr import saferepr
+ 
+ 
+ def pytest_addoption(parser):
+@@ -66,7 +67,7 @@ def _show_fixture_action(fixturedef, msg):
+             tw.write(" (fixtures used: {})".format(", ".join(deps)))
+ 
+     if hasattr(fixturedef, "cached_param"):
+-        tw.write("[{}]".format(fixturedef.cached_param))
++        tw.write("[{}]".format(saferepr(fixturedef.cached_param, maxsize=42)))
+ 
+     tw.flush()
+2026-01-09 06:23:39,235 - INFO - Git diff changed after running eval script
+2026-01-09 06:23:39,235 - INFO - Grading answer for pytest-dev__pytest-7205...
+2026-01-09 06:23:39,236 - INFO - report: {'pytest-dev__pytest-7205': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['testing/test_setuponly.py::test_show_fixtures_with_parameters[--setup-only]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids[--setup-only]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids_function[--setup-only]', 'testing/test_setuponly.py::test_show_fixtures_with_parameters[--setup-plan]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids[--setup-plan]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids_function[--setup-plan]', 'testing/test_setuponly.py::test_show_fixtures_with_parameters[--setup-show]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids[--setup-show]', 'testing/test_setuponly.py::test_show_fixtures_with_parameter_ids_function[--setup-show]', 'testing/test_setuponly.py::test_show_fixture_action_with_bytes'], 'failure': []}, 'PASS_TO_PASS': {'success': ['testing/test_setuponly.py::test_show_only_active_fixtures[--setup-only]', 'testing/test_setuponly.py::test_show_different_scopes[--setup-only]', 'testing/test_setuponly.py::test_show_nested_fixtures[--setup-only]', 'testing/test_setuponly.py::test_show_fixtures_with_autouse[--setup-only]', 'testing/test_setuponly.py::test_show_only_active_fixtures[--setup-plan]', 'testing/test_setuponly.py::test_show_different_scopes[--setup-plan]', 'testing/test_setuponly.py::test_show_nested_fixtures[--setup-plan]', 'testing/test_setuponly.py::test_show_fixtures_with_autouse[--setup-plan]', 'testing/test_setuponly.py::test_show_only_active_fixtures[--setup-show]', 'testing/test_setuponly.py::test_show_different_scopes[--setup-show]', 'testing/test_setuponly.py::test_show_nested_fixtures[--setup-show]', 'testing/test_setuponly.py::test_show_fixtures_with_autouse[--setup-show]', 'testing/test_setuponly.py::test_dynamic_fixture_request', 'testing/test_setuponly.py::test_capturing', 'testing/test_setuponly.py::test_show_fixtures_and_execute_test', 'testing/test_setuponly.py::test_setup_show_with_KeyboardInterrupt_in_test'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for pytest-dev__pytest-7205: resolved: True
+2026-01-09 06:23:39,237 - INFO - Attempting to stop container sweb.eval.pytest-dev__pytest-7205.moracode-run-007...
+2026-01-09 06:23:54,360 - INFO - Attempting to remove container sweb.eval.pytest-dev__pytest-7205.moracode-run-007...
+2026-01-09 06:23:54,391 - INFO - Container sweb.eval.pytest-dev__pytest-7205.moracode-run-007 removed.

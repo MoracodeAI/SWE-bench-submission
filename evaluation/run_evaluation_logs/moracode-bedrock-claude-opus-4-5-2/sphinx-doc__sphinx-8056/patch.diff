@@ -1,0 +1,289 @@
+diff --git a/sphinx/ext/napoleon/docstring.py b/sphinx/ext/napoleon/docstring.py
+index b3daa06f1..178bca901 100644
+--- a/sphinx/ext/napoleon/docstring.py
++++ b/sphinx/ext/napoleon/docstring.py
+@@ -392,15 +392,26 @@ class GoogleDocstring:
+         lines = []
+         for _name, _type, _desc in fields:
+             _desc = self._strip_empty(_desc)
++
+             if any(_desc):
+                 _desc = self._fix_field_desc(_desc)
+-                field = ':%s %s: ' % (field_role, _name)
+-                lines.extend(self._format_block(field, _desc))
+-            else:
+-                lines.append(':%s %s:' % (field_role, _name))
+ 
+-            if _type:
+-                lines.append(':%s %s: %s' % (type_role, _name, _type))
++            # Check if the name contains multiple parameters (comma-separated)
++            _names = _name.split(", ") if _name else [_name]
++            for i, _name in enumerate(_names):
++                if i == 0:
++                    # First parameter gets the description
++                    if any(_desc):
++                        field = ':%s %s: ' % (field_role, _name)
++                        lines.extend(self._format_block(field, _desc))
++                    else:
++                        lines.append(':%s %s:' % (field_role, _name))
++                else:
++                    # Subsequent parameters in the same line get empty description
++                    lines.append(':%s %s:' % (field_role, _name))
++
++                if _type:
++                    lines.append(':%s %s: %s' % (type_role, _name, _type))
+         return lines + ['']
+ 
+     def _format_field(self, _name: str, _type: str, _desc: List[str]) -> List[str]:
+diff --git a/tests/test_ext_napoleon_docstring.py b/tests/test_ext_napoleon_docstring.py
+index bf3c878a8..1fc874fd9 100644
+--- a/tests/test_ext_napoleon_docstring.py
++++ b/tests/test_ext_napoleon_docstring.py
+@@ -2250,3 +2250,247 @@ class TestNumpyDocstring:
+         actual = numpy_docstring._escape_args_and_kwargs(name)
+ 
+         assert actual == expected
++
++
++class TestNumpyDocstringMultipleParameters:
++    """Test class for handling multiple parameters on one line in NumPy style docstrings.
++
++    This addresses the issue where combining multiple input parameters in a docstring
++    like 'x1, x2 : array_like' was not rendered correctly.
++    """
++
++    def test_multiple_parameters_on_one_line_with_use_param(self):
++        """Test that multiple parameters on one line are split correctly when napoleon_use_param=True."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_on_one_line_with_optional(self):
++        """Test that multiple parameters with 'optional' keyword are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like, optional
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`, *optional*
++:param x2:
++:type x2: :class:`array_like`, *optional*
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_without_description(self):
++        """Test multiple parameters without description."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : int
++"""
++        expected = """\
++:param x1:
++:type x1: :class:`int`
++:param x2:
++:type x2: :class:`int`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_three_parameters_on_one_line(self):
++        """Test that three parameters on one line are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x, y, z : float
++    Coordinates.
++"""
++        expected = """\
++:param x: Coordinates.
++:type x: :class:`float`
++:param y:
++:type y: :class:`float`
++:param z:
++:type z: :class:`float`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_mixed_with_single(self):
++        """Test a mix of single and multiple parameters."""
++        docstring = """\
++Parameters
++----------
++first : int
++    First parameter.
++x1, x2 : array_like
++    Input arrays.
++last : str
++    Last parameter.
++"""
++        expected = """\
++:param first: First parameter.
++:type first: :class:`int`
++:param x1: Input arrays.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++:param last: Last parameter.
++:type last: :class:`str`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_use_param_false(self):
++        """Test that multiple parameters work with napoleon_use_param=False (default behavior)."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:Parameters: **x1, x2** (:class:`array_like`) -- Input arrays, description of `x1`, `x2`.
++"""
++        config = Config(napoleon_use_param=False)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++
++class TestNumpyDocstringMultipleParameters:
++    """Test class for handling multiple parameters on one line in NumPy style docstrings.
++
++    This addresses the issue where combining multiple input parameters in a docstring
++    like 'x1, x2 : array_like' was not rendered correctly.
++    """
++
++    def test_multiple_parameters_on_one_line_with_use_param(self):
++        """Test that multiple parameters on one line are split correctly when napoleon_use_param=True."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_on_one_line_with_optional(self):
++        """Test that multiple parameters with 'optional' keyword are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like, optional
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:param x1: Input arrays, description of `x1`, `x2`.
++:type x1: :class:`array_like`, *optional*
++:param x2:
++:type x2: :class:`array_like`, *optional*
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_without_description(self):
++        """Test multiple parameters without description."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : int
++"""
++        expected = """\
++:param x1:
++:type x1: :class:`int`
++:param x2:
++:type x2: :class:`int`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_three_parameters_on_one_line(self):
++        """Test that three parameters on one line are handled correctly."""
++        docstring = """\
++Parameters
++----------
++x, y, z : float
++    Coordinates.
++"""
++        expected = """\
++:param x: Coordinates.
++:type x: :class:`float`
++:param y:
++:type y: :class:`float`
++:param z:
++:type z: :class:`float`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_mixed_with_single(self):
++        """Test a mix of single and multiple parameters."""
++        docstring = """\
++Parameters
++----------
++first : int
++    First parameter.
++x1, x2 : array_like
++    Input arrays.
++last : str
++    Last parameter.
++"""
++        expected = """\
++:param first: First parameter.
++:type first: :class:`int`
++:param x1: Input arrays.
++:type x1: :class:`array_like`
++:param x2:
++:type x2: :class:`array_like`
++:param last: Last parameter.
++:type last: :class:`str`
++"""
++        config = Config(napoleon_use_param=True)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual
++
++    def test_multiple_parameters_use_param_false(self):
++        """Test that multiple parameters work with napoleon_use_param=False (default behavior)."""
++        docstring = """\
++Parameters
++----------
++x1, x2 : array_like
++    Input arrays, description of `x1`, `x2`.
++"""
++        expected = """\
++:Parameters: **x1, x2** (:class:`array_like`) -- Input arrays, description of `x1`, `x2`.
++"""
++        config = Config(napoleon_use_param=False)
++        actual = str(NumpyDocstring(docstring, config))
++        assert expected == actual

@@ -1,0 +1,67 @@
+diff --git a/sphinx/pycode/ast.py b/sphinx/pycode/ast.py
+index f541ec0a9..2f6ef83fc 100644
+--- a/sphinx/pycode/ast.py
++++ b/sphinx/pycode/ast.py
+@@ -213,10 +213,12 @@ class _UnparseVisitor(ast.NodeVisitor):
+         return "%s %s" % (self.visit(node.op), self.visit(node.operand))
+ 
+     def visit_Tuple(self, node: ast.Tuple) -> str:
+-        if node.elts:
+-            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+-        else:
++        if len(node.elts) == 0:
+             return "()"
++        elif len(node.elts) == 1:
++            return "(" + self.visit(node.elts[0]) + ",)"
++        else:
++            return "(" + ", ".join(self.visit(e) for e in node.elts) + ")"
+ 
+     if sys.version_info < (3, 8):
+         # these ast nodes were deprecated in python 3.8
+diff --git a/tests/test_pycode_ast.py b/tests/test_pycode_ast.py
+index e80062351..0e9f86a80 100644
+--- a/tests/test_pycode_ast.py
++++ b/tests/test_pycode_ast.py
+@@ -75,3 +75,42 @@ def test_unparse_None():
+ def test_unparse_py38(source, expected):
+     module = ast.parse(source)
+     assert ast.unparse(module.body[0].value, source) == expected
++
++
++class TestSingleElementTuple:
++    """Test class for single-element tuple rendering (issue #7964 followup).
++
++    A 1-element tuple like (1,) should keep its trailing comma when unparsed.
++    Without the trailing comma, it would be rendered as (1) which is just a
++    parenthesized expression, not a tuple.
++    """
++
++    def test_single_element_tuple(self):
++        """Test that single-element tuples retain the trailing comma."""
++        source = "(1,)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(1,)"
++
++    def test_single_element_tuple_with_string(self):
++        """Test single-element tuple with string content."""
++        source = "('hello',)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "('hello',)"
++
++    def test_single_element_tuple_with_variable(self):
++        """Test single-element tuple with variable."""
++        source = "(x,)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(x,)"
++
++    def test_multi_element_tuple_no_trailing_comma(self):
++        """Test that multi-element tuples don't have trailing comma."""
++        source = "(1, 2, 3)"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "(1, 2, 3)"
++
++    def test_empty_tuple(self):
++        """Test that empty tuples are rendered correctly."""
++        source = "()"
++        module = ast.parse(source)
++        assert ast.unparse(module.body[0].value, source) == "()"

@@ -1,0 +1,135 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 422bc5d178..e03a3803cd 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -1188,7 +1188,7 @@ class ModelChoiceField(ChoiceField):
+     # This class is a subclass of ChoiceField for purity, but it doesn't
+     # actually use any of ChoiceField's implementation.
+     default_error_messages = {
+-        'invalid_choice': _('Select a valid choice. That choice is not one of'
++        'invalid_choice': _('Select a valid choice. %(value)s is not one of'
+                             ' the available choices.'),
+     }
+     iterator = ModelChoiceIterator
+@@ -1284,7 +1284,11 @@ class ModelChoiceField(ChoiceField):
+                 value = getattr(value, key)
+             value = self.queryset.get(**{key: value})
+         except (ValueError, TypeError, self.queryset.model.DoesNotExist):
+-            raise ValidationError(self.error_messages['invalid_choice'], code='invalid_choice')
++            raise ValidationError(
++                self.error_messages['invalid_choice'],
++                code='invalid_choice',
++                params={'value': value},
++            )
+         return value
+ 
+     def validate(self, value):
+diff --git a/tests/model_forms/test_modelchoicefield.py b/tests/model_forms/test_modelchoicefield.py
+index 8f41ce9c40..7ed1b05d9a 100644
+--- a/tests/model_forms/test_modelchoicefield.py
++++ b/tests/model_forms/test_modelchoicefield.py
+@@ -51,7 +51,7 @@ class ModelChoiceFieldTests(TestCase):
+         # instantiated. This proves clean() checks the database during clean()
+         # rather than caching it at instantiation time.
+         Category.objects.get(url='4th').delete()
+-        msg = "['Select a valid choice. That choice is not one of the available choices.']"
++        msg = "['Select a valid choice. %s is not one of the available choices.']" % c4.id
+         with self.assertRaisesMessage(ValidationError, msg):
+             f.clean(c4.id)
+ 
+@@ -59,9 +59,10 @@ class ModelChoiceFieldTests(TestCase):
+         f = forms.ModelChoiceField(Category.objects.all())
+         self.assertEqual(f.clean(self.c1), self.c1)
+         # An instance of incorrect model.
+-        msg = "['Select a valid choice. That choice is not one of the available choices.']"
++        book = Book.objects.create()
++        msg = "['Select a valid choice. %s is not one of the available choices.']" % book
+         with self.assertRaisesMessage(ValidationError, msg):
+-            f.clean(Book.objects.create())
++            f.clean(book)
+ 
+     def test_clean_to_field_name(self):
+         f = forms.ModelChoiceField(Category.objects.all(), to_field_name='slug')
+@@ -216,7 +217,7 @@ class ModelChoiceFieldTests(TestCase):
+         form = ModelChoiceForm({}, instance=book)
+         self.assertEqual(
+             form.errors['author'],
+-            ['Select a valid choice. That choice is not one of the available choices.']
++            ['Select a valid choice. %s is not one of the available choices.' % book.author.pk]
+         )
+ 
+     def test_disabled_modelchoicefield_has_changed(self):
+@@ -373,3 +374,73 @@ class ModelChoiceFieldTests(TestCase):
+         )
+         with self.assertNumQueries(2):
+             template.render(Context({'form': CategoriesForm()}))
++
++
++class ModelChoiceFieldInvalidChoiceErrorTest(TestCase):
++    """
++    Test that ModelChoiceField provides the value of invalid choice when
++    raising ValidationError, consistent with ChoiceField and other fields.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.c1 = Category.objects.create(
++            name='Entertainment', slug='entertainment', url='entertainment'
++        )
++
++    def test_invalid_choice_error_shows_value(self):
++        """
++        ModelChoiceField should include the invalid value in the error message.
++        """
++        f = forms.ModelChoiceField(Category.objects.all())
++        # Use a value that doesn't exist in the queryset
++        invalid_value = 999
++        with self.assertRaises(ValidationError) as cm:
++            f.clean(invalid_value)
++        self.assertEqual(
++            cm.exception.messages,
++            ['Select a valid choice. %s is not one of the available choices.' % invalid_value]
++        )
++        # Verify the error code
++        self.assertEqual(cm.exception.code, 'invalid_choice')
++
++    def test_invalid_choice_error_shows_string_value(self):
++        """
++        ModelChoiceField should include string values in the error message.
++        """
++        f = forms.ModelChoiceField(Category.objects.all())
++        invalid_value = 'invalid_string'
++        with self.assertRaises(ValidationError) as cm:
++            f.clean(invalid_value)
++        self.assertEqual(
++            cm.exception.messages,
++            ['Select a valid choice. %s is not one of the available choices.' % invalid_value]
++        )
++
++    def test_custom_error_message_with_value(self):
++        """
++        Custom error messages for ModelChoiceField can use %(value)s.
++        """
++        f = forms.ModelChoiceField(
++            Category.objects.all(),
++            error_messages={'invalid_choice': '%(value)s is not valid!'}
++        )
++        invalid_value = 999
++        with self.assertRaises(ValidationError) as cm:
++            f.clean(invalid_value)
++        self.assertEqual(
++            cm.exception.messages,
++            ['%s is not valid!' % invalid_value]
++        )
++
++    def test_custom_error_message_without_value(self):
++        """
++        Custom error messages without %(value)s placeholder still work.
++        """
++        f = forms.ModelChoiceField(
++            Category.objects.all(),
++            error_messages={'invalid_choice': 'Invalid choice.'}
++        )
++        with self.assertRaises(ValidationError) as cm:
++            f.clean(999)
++        self.assertEqual(cm.exception.messages, ['Invalid choice.'])

@@ -1,0 +1,136 @@
+diff --git a/django/db/migrations/operations/models.py b/django/db/migrations/operations/models.py
+index dddf7c679c..88285e3dfb 100644
+--- a/django/db/migrations/operations/models.py
++++ b/django/db/migrations/operations/models.py
+@@ -137,11 +137,15 @@ class CreateModel(ModelOperation):
+                 ),
+             ]
+         elif isinstance(operation, AlterModelOptions) and self.name_lower == operation.name_lower:
++            options = {**self.options, **operation.options}
++            for key in AlterModelOptions.ALTER_OPTION_KEYS:
++                if key not in operation.options:
++                    options.pop(key, None)
+             return [
+                 CreateModel(
+                     self.name,
+                     fields=self.fields,
+-                    options={**self.options, **operation.options},
++                    options=options,
+                     bases=self.bases,
+                     managers=self.managers,
+                 ),
+diff --git a/tests/migrations/test_optimizer.py b/tests/migrations/test_optimizer.py
+index 2950635514..fec14daea5 100644
+--- a/tests/migrations/test_optimizer.py
++++ b/tests/migrations/test_optimizer.py
+@@ -830,3 +830,110 @@ class OptimizerTests(SimpleTestCase):
+                 migrations.CreateModel("Phou", [("name", models.CharField(max_length=255))]),
+             ],
+         )
++
++
++class CreateModelAlterModelOptionsTests(SimpleTestCase):
++    """
++    Tests for squashmigrations correctly handling CreateModel and AlterModelOptions.
++    
++    Regression test for the issue where AlterModelOptions with empty options
++    does not clear model options when optimized into CreateModel.
++    """
++
++    def optimize(self, operations, app_label='testapp'):
++        optimizer = MigrationOptimizer()
++        return optimizer.optimize(operations, app_label)
++
++    def test_create_model_and_alter_model_options_with_empty_options(self):
++        """
++        AlterModelOptions(options={}) should clear ALTER_OPTION_KEYS from
++        CreateModel when optimized.
++        """
++        result = self.optimize([
++            migrations.CreateModel(
++                'TestModel',
++                fields=[('id', models.AutoField(primary_key=True))],
++                options={'verbose_name': 'Test Model'},
++            ),
++            migrations.AlterModelOptions(name='TestModel', options={}),
++        ])
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.CreateModel)
++        # The verbose_name should be cleared since it's in ALTER_OPTION_KEYS
++        # and was not in the AlterModelOptions.options
++        self.assertNotIn('verbose_name', result[0].options)
++
++    def test_create_model_and_alter_model_options_clears_multiple_options(self):
++        """
++        AlterModelOptions(options={}) should clear all ALTER_OPTION_KEYS
++        from CreateModel when optimized.
++        """
++        result = self.optimize([
++            migrations.CreateModel(
++                'TestModel',
++                fields=[('id', models.AutoField(primary_key=True))],
++                options={
++                    'verbose_name': 'Test Model',
++                    'verbose_name_plural': 'Test Models',
++                    'permissions': [('can_test', 'Can test')],
++                    'ordering': ['id'],
++                },
++            ),
++            migrations.AlterModelOptions(name='TestModel', options={}),
++        ])
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.CreateModel)
++        # All ALTER_OPTION_KEYS should be cleared
++        self.assertNotIn('verbose_name', result[0].options)
++        self.assertNotIn('verbose_name_plural', result[0].options)
++        self.assertNotIn('permissions', result[0].options)
++        self.assertNotIn('ordering', result[0].options)
++
++    def test_create_model_and_alter_model_options_preserves_non_alter_options(self):
++        """
++        AlterModelOptions should not affect options that are not in
++        ALTER_OPTION_KEYS (like db_table, unique_together, etc.).
++        """
++        result = self.optimize([
++            migrations.CreateModel(
++                'TestModel',
++                fields=[('id', models.AutoField(primary_key=True))],
++                options={
++                    'verbose_name': 'Test Model',
++                    'db_table': 'custom_table',
++                },
++            ),
++            migrations.AlterModelOptions(name='TestModel', options={}),
++        ])
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.CreateModel)
++        # verbose_name is in ALTER_OPTION_KEYS, should be cleared
++        self.assertNotIn('verbose_name', result[0].options)
++        # db_table is NOT in ALTER_OPTION_KEYS, should be preserved
++        self.assertEqual(result[0].options.get('db_table'), 'custom_table')
++
++    def test_create_model_and_alter_model_options_partial_clear(self):
++        """
++        AlterModelOptions with some options should clear missing ALTER_OPTION_KEYS
++        and update provided ones.
++        """
++        result = self.optimize([
++            migrations.CreateModel(
++                'TestModel',
++                fields=[('id', models.AutoField(primary_key=True))],
++                options={
++                    'verbose_name': 'Test Model',
++                    'permissions': [('can_test', 'Can test')],
++                },
++            ),
++            migrations.AlterModelOptions(
++                name='TestModel',
++                options={'verbose_name': 'New Test Model'},
++            ),
++        ])
++        self.assertEqual(len(result), 1)
++        self.assertIsInstance(result[0], migrations.CreateModel)
++        # verbose_name should be updated
++        self.assertEqual(result[0].options.get('verbose_name'), 'New Test Model')
++        # permissions should be cleared since it was not in AlterModelOptions
++        self.assertNotIn('permissions', result[0].options)

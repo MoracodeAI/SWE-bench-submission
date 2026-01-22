@@ -1,0 +1,75 @@
+diff --git a/sympy/core/numbers.py b/sympy/core/numbers.py
+index 52f7ea45ad..ad1f5f7367 100644
+--- a/sympy/core/numbers.py
++++ b/sympy/core/numbers.py
+@@ -1627,8 +1627,8 @@ def __new__(cls, p, q=None, gcd=None):
+ 
+         if not isinstance(p, SYMPY_INTS):
+             p = Rational(p)
+-            q *= p.q
+-            p = p.p
++            q = Rational(q)
++            p, q = p.p * q.q, q.p * p.q
+         else:
+             p = int(p)
+ 
+diff --git a/sympy/core/tests/test_rational_string_args.py b/sympy/core/tests/test_rational_string_args.py
+new file mode 100644
+index 0000000000..8dc3b0340e
+--- /dev/null
++++ b/sympy/core/tests/test_rational_string_args.py
+@@ -0,0 +1,54 @@
++"""Tests for Rational with string arguments - regression tests for issue with
++Rational('0.5', '100') incorrectly computing 1/100100 instead of 1/200.
++"""
++
++from sympy.core.numbers import Rational
++from sympy.core.singleton import S
++
++
++class TestRationalStringArgs:
++    """Test class for Rational constructor with string arguments."""
++
++    def test_rational_string_numerator_and_denominator(self):
++        """Test Rational with both string numerator and denominator.
++        
++        This is a regression test for the bug where Rational('0.5', '100')
++        returned 1/100100 instead of 1/200.
++        """
++        # The main regression test case
++        assert Rational('0.5', '100') == Rational(1, 200)
++        assert Rational('0.5', '100') == Rational(0.5, 100)
++        
++        # Additional test cases with string arguments
++        assert Rational('1', '2') == S.Half
++        assert Rational('3', '4') == Rational(3, 4)
++        assert Rational('0.25', '0.5') == S.Half
++        assert Rational('1.5', '3') == S.Half
++        assert Rational('2', '0.5') == Rational(4, 1)
++        
++        # Test with different decimal representations
++        assert Rational('0.1', '10') == Rational(1, 100)
++        assert Rational('0.2', '0.4') == S.Half
++        
++        # Test negative values
++        assert Rational('-0.5', '100') == Rational(-1, 200)
++        assert Rational('0.5', '-100') == Rational(-1, 200)
++        assert Rational('-0.5', '-100') == Rational(1, 200)
++        
++        # Test with integer strings
++        assert Rational('1', '100') == Rational(1, 100)
++        assert Rational('50', '100') == S.Half
++
++    def test_rational_mixed_string_and_numeric(self):
++        """Test Rational with mixed string and numeric arguments."""
++        assert Rational('0.5', 100) == Rational(1, 200)
++        assert Rational(0.5, '100') == Rational(1, 200)
++        assert Rational('1', 2) == S.Half
++        assert Rational(1, '2') == S.Half
++
++    def test_rational_string_decimal_consistency(self):
++        """Ensure string decimals produce same result as float decimals."""
++        # These should all produce equivalent results
++        assert Rational('0.5', '100') == Rational(0.5, 100)
++        assert Rational('0.25', '50') == Rational(0.25, 50)
++        assert Rational('0.125', '8') == Rational(0.125, 8)

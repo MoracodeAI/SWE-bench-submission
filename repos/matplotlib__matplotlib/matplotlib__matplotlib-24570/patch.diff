@@ -1,0 +1,244 @@
+diff --git a/lib/matplotlib/offsetbox.py b/lib/matplotlib/offsetbox.py
+index 3a506543ac..059a6c8ae3 100644
+--- a/lib/matplotlib/offsetbox.py
++++ b/lib/matplotlib/offsetbox.py
+@@ -166,10 +166,10 @@ def _get_aligned_offsets(hd_list, height, align="baseline"):
+         descent = max(d for h, d in hd_list)
+         height = height_descent + descent
+         offsets = [0. for h, d in hd_list]
+-    elif align in ["left", "top"]:
++    elif align in ["left", "bottom"]:
+         descent = 0.
+         offsets = [d for h, d in hd_list]
+-    elif align in ["right", "bottom"]:
++    elif align in ["right", "top"]:
+         descent = 0.
+         offsets = [height - h + d for h, d in hd_list]
+     elif align == "center":
+diff --git a/lib/matplotlib/tests/test_offsetbox_hpacker_align.py b/lib/matplotlib/tests/test_offsetbox_hpacker_align.py
+new file mode 100644
+index 0000000000..dab500224e
+--- /dev/null
++++ b/lib/matplotlib/tests/test_offsetbox_hpacker_align.py
+@@ -0,0 +1,221 @@
++"""
++Tests for HPacker and VPacker alignment behavior.
++"""
++import pytest
++import numpy as np
++from numpy.testing import assert_allclose
++
++import matplotlib.pyplot as plt
++from matplotlib.offsetbox import HPacker, VPacker, DrawingArea, _get_aligned_offsets
++
++
++class TestHPackerVPackerAlignment:
++    """Test that HPacker and VPacker align parameter works correctly."""
++
++    def test_hpacker_align_bottom(self):
++        """
++        Test that HPacker with align='bottom' aligns children to the bottom.
++
++        Regression test for issue where 'top' and 'bottom' were reversed.
++        """
++        fig, ax = plt.subplots()
++
++        # Create two DrawingAreas with different heights
++        da1 = DrawingArea(10, 20)  # shorter box
++        da2 = DrawingArea(10, 30)  # taller box
++
++        # Pack horizontally with bottom alignment
++        pack = HPacker(children=[da1, da2], pad=0, sep=0, align="bottom")
++
++        renderer = fig.canvas.get_renderer()
++        w, h, xd, yd, offsets = pack.get_extent_offsets(renderer)
++
++        # With bottom alignment, the shorter box (da1) should have yoffset=0
++        # because it's at the bottom. The taller box (da2) also starts at bottom
++        # so its yoffset should also be 0.
++        # Actually, both should have the same bottom edge, so yoffsets should be equal
++        assert offsets[0][1] == offsets[1][1], \
++            "With 'bottom' alignment, boxes should share the same bottom edge"
++        # Both should be at the bottom (yoffset = 0)
++        assert offsets[0][1] == 0, "Bottom-aligned boxes should have yoffset=0"
++
++        plt.close(fig)
++
++    def test_hpacker_align_top(self):
++        """
++        Test that HPacker with align='top' aligns children to the top.
++
++        Regression test for issue where 'top' and 'bottom' were reversed.
++        """
++        fig, ax = plt.subplots()
++
++        # Create two DrawingAreas with different heights
++        da1 = DrawingArea(10, 20)  # shorter box (height=20)
++        da2 = DrawingArea(10, 30)  # taller box (height=30)
++
++        # Pack horizontally with top alignment
++        pack = HPacker(children=[da1, da2], pad=0, sep=0, align="top")
++
++        renderer = fig.canvas.get_renderer()
++        w, h, xd, yd, offsets = pack.get_extent_offsets(renderer)
++
++        # With top alignment, the shorter box (da1) should have a larger yoffset
++        # to push it up so its top aligns with the taller box's top.
++        # The taller box determines the container height.
++        # da1 height = 20 * dpi_correction, da2 height = 30 * dpi_correction
++        # da1 should be offset by (30-20)*dpi_cor = 10*dpi_cor to align tops
++        dpi_cor = renderer.points_to_pixels(1.)
++        expected_offset_da1 = (30 - 20) * dpi_cor  # 10 * dpi_cor
++        expected_offset_da2 = 0
++
++        assert_allclose(offsets[0][1], expected_offset_da1, rtol=1e-5)
++        assert_allclose(offsets[1][1], expected_offset_da2, rtol=1e-5)
++
++        plt.close(fig)
++
++    def test_hpacker_align_center(self):
++        """Test that HPacker with align='center' centers children vertically."""
++        fig, ax = plt.subplots()
++
++        # Create two DrawingAreas with different heights
++        da1 = DrawingArea(10, 20)  # shorter box
++        da2 = DrawingArea(10, 30)  # taller box
++
++        # Pack horizontally with center alignment
++        pack = HPacker(children=[da1, da2], pad=0, sep=0, align="center")
++
++        renderer = fig.canvas.get_renderer()
++        w, h, xd, yd, offsets = pack.get_extent_offsets(renderer)
++
++        # With center alignment, the shorter box should be offset by half the
++        # height difference
++        dpi_cor = renderer.points_to_pixels(1.)
++        expected_offset_da1 = (30 - 20) * dpi_cor / 2  # 5 * dpi_cor
++        expected_offset_da2 = 0
++
++        assert_allclose(offsets[0][1], expected_offset_da1, rtol=1e-5)
++        assert_allclose(offsets[1][1], expected_offset_da2, rtol=1e-5)
++
++        plt.close(fig)
++
++    def test_vpacker_align_left(self):
++        """Test that VPacker with align='left' aligns children to the left."""
++        fig, ax = plt.subplots()
++
++        # Create two DrawingAreas with different widths
++        da1 = DrawingArea(20, 10)  # narrower box
++        da2 = DrawingArea(30, 10)  # wider box
++
++        # Pack vertically with left alignment
++        pack = VPacker(children=[da1, da2], pad=0, sep=0, align="left")
++
++        renderer = fig.canvas.get_renderer()
++        w, h, xd, yd, offsets = pack.get_extent_offsets(renderer)
++
++        # With left alignment, both boxes should have xoffset=0
++        assert offsets[0][0] == 0, "Left-aligned boxes should have xoffset=0"
++        assert offsets[1][0] == 0, "Left-aligned boxes should have xoffset=0"
++
++        plt.close(fig)
++
++    def test_vpacker_align_right(self):
++        """Test that VPacker with align='right' aligns children to the right."""
++        fig, ax = plt.subplots()
++
++        # Create two DrawingAreas with different widths
++        da1 = DrawingArea(20, 10)  # narrower box (width=20)
++        da2 = DrawingArea(30, 10)  # wider box (width=30)
++
++        # Pack vertically with right alignment
++        pack = VPacker(children=[da1, da2], pad=0, sep=0, align="right")
++
++        renderer = fig.canvas.get_renderer()
++        w, h, xd, yd, offsets = pack.get_extent_offsets(renderer)
++
++        # With right alignment, the narrower box (da1) should have a larger xoffset
++        # to push it right so its right edge aligns with the wider box's right edge.
++        dpi_cor = renderer.points_to_pixels(1.)
++        expected_offset_da1 = (30 - 20) * dpi_cor  # 10 * dpi_cor
++        expected_offset_da2 = 0
++
++        assert_allclose(offsets[0][0], expected_offset_da1, rtol=1e-5)
++        assert_allclose(offsets[1][0], expected_offset_da2, rtol=1e-5)
++
++        plt.close(fig)
++
++
++class TestGetAlignedOffsets:
++    """Test the _get_aligned_offsets helper function directly."""
++
++    def test_bottom_alignment(self):
++        """Test that 'bottom' alignment produces offsets at 0."""
++        # hd_list is list of (height, descent) pairs
++        hd_list = [(20, 0), (30, 0)]  # Two boxes, heights 20 and 30
++        height, descent, offsets = _get_aligned_offsets(hd_list, None, "bottom")
++
++        # Bottom alignment: all boxes at bottom, offset = descent = 0
++        assert offsets == [0, 0]
++        assert descent == 0
++
++    def test_top_alignment(self):
++        """Test that 'top' alignment produces correct offsets to align tops."""
++        # hd_list is list of (height, descent) pairs
++        hd_list = [(20, 0), (30, 0)]  # Two boxes, heights 20 and 30
++        height, descent, offsets = _get_aligned_offsets(hd_list, None, "top")
++
++        # Top alignment: boxes aligned at top, so shorter box needs offset
++        # Container height = max height = 30
++        # Box 1 (h=20): offset = 30 - 20 + 0 = 10
++        # Box 2 (h=30): offset = 30 - 30 + 0 = 0
++        assert offsets == [10, 0]
++        assert descent == 0
++
++    def test_left_alignment(self):
++        """Test that 'left' alignment produces offsets at 0 (like 'bottom')."""
++        # For VPacker, this is width/xdescent, but function is generic
++        wd_list = [(20, 0), (30, 0)]
++        width, descent, offsets = _get_aligned_offsets(wd_list, None, "left")
++
++        # Left alignment: all boxes at left, offset = descent = 0
++        assert offsets == [0, 0]
++        assert descent == 0
++
++    def test_right_alignment(self):
++        """Test that 'right' alignment produces correct offsets to align rights."""
++        wd_list = [(20, 0), (30, 0)]
++        width, descent, offsets = _get_aligned_offsets(wd_list, None, "right")
++
++        # Right alignment: boxes aligned at right, so narrower box needs offset
++        # Container width = max width = 30
++        # Box 1 (w=20): offset = 30 - 20 + 0 = 10
++        # Box 2 (w=30): offset = 30 - 30 + 0 = 0
++        assert offsets == [10, 0]
++        assert descent == 0
++
++    def test_center_alignment(self):
++        """Test that 'center' alignment produces centered offsets."""
++        hd_list = [(20, 0), (30, 0)]
++        height, descent, offsets = _get_aligned_offsets(hd_list, None, "center")
++
++        # Center alignment: boxes centered
++        # Container height = 30
++        # Box 1 (h=20): offset = (30-20)/2 = 5
++        # Box 2 (h=30): offset = (30-30)/2 = 0
++        assert offsets == [5, 0]
++        assert descent == 0
++
++    def test_alignment_with_descent(self):
++        """Test alignment with non-zero descent values."""
++        hd_list = [(20, 5), (30, 3)]  # (height, descent) pairs
++        
++        # Bottom alignment with descent
++        height, descent, offsets = _get_aligned_offsets(hd_list, None, "bottom")
++        # offset = descent for each box
++        assert offsets == [5, 3]
++
++        # Top alignment with descent
++        height, descent, offsets = _get_aligned_offsets(hd_list, None, "top")
++        # Container height = 30
++        # Box 1: offset = 30 - 20 + 5 = 15
++        # Box 2: offset = 30 - 30 + 3 = 3
++        assert offsets == [15, 3]

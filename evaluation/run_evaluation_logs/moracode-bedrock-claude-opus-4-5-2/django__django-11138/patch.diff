@@ -1,0 +1,378 @@
+diff --git a/django/db/backends/mysql/operations.py b/django/db/backends/mysql/operations.py
+index 50f85e0621..da15e79ec2 100644
+--- a/django/db/backends/mysql/operations.py
++++ b/django/db/backends/mysql/operations.py
+@@ -69,8 +69,8 @@ class DatabaseOperations(BaseDatabaseOperations):
+             return "DATE(%s)" % (field_name)
+ 
+     def _convert_field_to_tz(self, field_name, tzname):
+-        if settings.USE_TZ:
+-            field_name = "CONVERT_TZ(%s, 'UTC', '%s')" % (field_name, tzname)
++        if settings.USE_TZ and self.connection.timezone_name != tzname:
++            field_name = "CONVERT_TZ(%s, '%s', '%s')" % (field_name, self.connection.timezone_name, tzname)
+         return field_name
+ 
+     def datetime_cast_date_sql(self, field_name, tzname):
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index c1afb2ed5e..f6d639bfb7 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -99,9 +99,12 @@ END;
+             return field_name
+         if not self._tzname_re.match(tzname):
+             raise ValueError("Invalid time zone name: %s" % tzname)
+-        # Convert from UTC to local time, returning TIMESTAMP WITH TIME ZONE
+-        # and cast it back to TIMESTAMP to strip the TIME ZONE details.
+-        return "CAST((FROM_TZ(%s, '0:00') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, tzname)
++        # Convert from the connection's timezone to the specified timezone,
++        # returning TIMESTAMP WITH TIME ZONE and cast it back to TIMESTAMP
++        # to strip the TIME ZONE details.
++        if tzname == self.connection.timezone_name:
++            return field_name
++        return "CAST((FROM_TZ(%s, '%s') AT TIME ZONE '%s') AS TIMESTAMP)" % (field_name, self.connection.timezone_name, tzname)
+ 
+     def datetime_cast_date_sql(self, field_name, tzname):
+         field_name = self._convert_field_to_tz(field_name, tzname)
+diff --git a/django/db/backends/sqlite3/base.py b/django/db/backends/sqlite3/base.py
+index 6a19236c48..8fc5f86abc 100644
+--- a/django/db/backends/sqlite3/base.py
++++ b/django/db/backends/sqlite3/base.py
+@@ -15,6 +15,7 @@ from sqlite3 import dbapi2 as Database
+ 
+ import pytz
+ 
++from django.conf import settings
+ from django.core.exceptions import ImproperlyConfigured
+ from django.db import utils
+ from django.db.backends import utils as backend_utils
+@@ -195,10 +196,10 @@ class DatabaseWrapper(BaseDatabaseWrapper):
+         conn = Database.connect(**conn_params)
+         conn.create_function("django_date_extract", 2, _sqlite_datetime_extract)
+         conn.create_function("django_date_trunc", 2, _sqlite_date_trunc)
+-        conn.create_function("django_datetime_cast_date", 2, _sqlite_datetime_cast_date)
+-        conn.create_function("django_datetime_cast_time", 2, _sqlite_datetime_cast_time)
+-        conn.create_function("django_datetime_extract", 3, _sqlite_datetime_extract)
+-        conn.create_function("django_datetime_trunc", 3, _sqlite_datetime_trunc)
++        conn.create_function("django_datetime_cast_date", 3, _sqlite_datetime_cast_date)
++        conn.create_function("django_datetime_cast_time", 3, _sqlite_datetime_cast_time)
++        conn.create_function("django_datetime_extract", 4, _sqlite_datetime_extract)
++        conn.create_function("django_datetime_trunc", 4, _sqlite_datetime_trunc)
+         conn.create_function("django_time_extract", 2, _sqlite_time_extract)
+         conn.create_function("django_time_trunc", 2, _sqlite_time_trunc)
+         conn.create_function("django_time_diff", 2, _sqlite_time_diff)
+@@ -398,15 +399,27 @@ class SQLiteCursorWrapper(Database.Cursor):
+         return FORMAT_QMARK_REGEX.sub('?', query).replace('%%', '%')
+ 
+ 
+-def _sqlite_datetime_parse(dt, tzname=None):
++def _sqlite_datetime_parse(dt, tzname=None, conn_tzname=None):
+     if dt is None:
+         return None
+     try:
+         dt = backend_utils.typecast_timestamp(dt)
+     except (TypeError, ValueError):
+         return None
+-    if tzname is not None:
+-        dt = timezone.localtime(dt, pytz.timezone(tzname))
++    if settings.USE_TZ:
++        if conn_tzname is None:
++            conn_tzname = 'UTC'
++        # typecast_timestamp may return a date instead of a datetime
++        if isinstance(dt, datetime.datetime):
++            if dt.tzinfo is not None:
++                # Already aware, but in UTC. Convert to the database timezone first.
++                # If database timezone is not UTC, we need to reinterpret the naive
++                # datetime (without the UTC tzinfo) as being in the database timezone.
++                if conn_tzname != 'UTC':
++                    dt = dt.replace(tzinfo=None)
++                    dt = pytz.timezone(conn_tzname).localize(dt)
++            if tzname is not None:
++                dt = timezone.localtime(dt, pytz.timezone(tzname))
+     return dt
+ 
+ 
+@@ -443,22 +456,22 @@ def _sqlite_time_trunc(lookup_type, dt):
+         return "%02i:%02i:%02i" % (dt.hour, dt.minute, dt.second)
+ 
+ 
+-def _sqlite_datetime_cast_date(dt, tzname):
+-    dt = _sqlite_datetime_parse(dt, tzname)
++def _sqlite_datetime_cast_date(dt, tzname, conn_tzname):
++    dt = _sqlite_datetime_parse(dt, tzname, conn_tzname)
+     if dt is None:
+         return None
+     return dt.date().isoformat()
+ 
+ 
+-def _sqlite_datetime_cast_time(dt, tzname):
+-    dt = _sqlite_datetime_parse(dt, tzname)
++def _sqlite_datetime_cast_time(dt, tzname, conn_tzname):
++    dt = _sqlite_datetime_parse(dt, tzname, conn_tzname)
+     if dt is None:
+         return None
+     return dt.time().isoformat()
+ 
+ 
+-def _sqlite_datetime_extract(lookup_type, dt, tzname=None):
+-    dt = _sqlite_datetime_parse(dt, tzname)
++def _sqlite_datetime_extract(lookup_type, dt, tzname=None, conn_tzname=None):
++    dt = _sqlite_datetime_parse(dt, tzname, conn_tzname)
+     if dt is None:
+         return None
+     if lookup_type == 'week_day':
+@@ -473,8 +486,8 @@ def _sqlite_datetime_extract(lookup_type, dt, tzname=None):
+         return getattr(dt, lookup_type)
+ 
+ 
+-def _sqlite_datetime_trunc(lookup_type, dt, tzname):
+-    dt = _sqlite_datetime_parse(dt, tzname)
++def _sqlite_datetime_trunc(lookup_type, dt, tzname, conn_tzname):
++    dt = _sqlite_datetime_parse(dt, tzname, conn_tzname)
+     if dt is None:
+         return None
+     if lookup_type == 'year':
+diff --git a/django/db/backends/sqlite3/operations.py b/django/db/backends/sqlite3/operations.py
+index c4b02e5c60..378cc6d43e 100644
+--- a/django/db/backends/sqlite3/operations.py
++++ b/django/db/backends/sqlite3/operations.py
+@@ -87,24 +87,29 @@ class DatabaseOperations(BaseDatabaseOperations):
+     def _convert_tzname_to_sql(self, tzname):
+         return "'%s'" % tzname if settings.USE_TZ else 'NULL'
+ 
++    def _convert_conn_tzname_to_sql(self):
++        return "'%s'" % self.connection.timezone_name if settings.USE_TZ else 'NULL'
++
+     def datetime_cast_date_sql(self, field_name, tzname):
+-        return "django_datetime_cast_date(%s, %s)" % (
+-            field_name, self._convert_tzname_to_sql(tzname),
++        return "django_datetime_cast_date(%s, %s, %s)" % (
++            field_name, self._convert_tzname_to_sql(tzname), self._convert_conn_tzname_to_sql(),
+         )
+ 
+     def datetime_cast_time_sql(self, field_name, tzname):
+-        return "django_datetime_cast_time(%s, %s)" % (
+-            field_name, self._convert_tzname_to_sql(tzname),
++        return "django_datetime_cast_time(%s, %s, %s)" % (
++            field_name, self._convert_tzname_to_sql(tzname), self._convert_conn_tzname_to_sql(),
+         )
+ 
+     def datetime_extract_sql(self, lookup_type, field_name, tzname):
+-        return "django_datetime_extract('%s', %s, %s)" % (
++        return "django_datetime_extract('%s', %s, %s, %s)" % (
+             lookup_type.lower(), field_name, self._convert_tzname_to_sql(tzname),
++            self._convert_conn_tzname_to_sql(),
+         )
+ 
+     def datetime_trunc_sql(self, lookup_type, field_name, tzname):
+-        return "django_datetime_trunc('%s', %s, %s)" % (
++        return "django_datetime_trunc('%s', %s, %s, %s)" % (
+             lookup_type.lower(), field_name, self._convert_tzname_to_sql(tzname),
++            self._convert_conn_tzname_to_sql(),
+         )
+ 
+     def time_extract_sql(self, lookup_type, field_name):
+diff --git a/tests/timezones/test_database_timezone.py b/tests/timezones/test_database_timezone.py
+new file mode 100644
+index 0000000000..75b62d97d8
+--- /dev/null
++++ b/tests/timezones/test_database_timezone.py
+@@ -0,0 +1,199 @@
++"""
++Tests for the TIME_ZONE database setting being used in date lookups.
++
++This tests the fix for the bug where TIME_ZONE value in DATABASES settings
++was not used when making dates timezone-aware on MySQL, SQLite, and Oracle.
++"""
++import datetime
++from contextlib import contextmanager
++from unittest import SkipTest
++
++from django.db import connection
++from django.test import TestCase, TransactionTestCase, override_settings
++from django.utils import timezone
++
++from .models import Event
++
++
++@override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
++class DatabaseTimeZoneDateLookupTests(TransactionTestCase):
++    """
++    Test that the TIME_ZONE database configuration parameter is used
++    correctly when performing date lookups.
++
++    These tests verify the fix for the issue where date lookups (like
++    __date, __year, __month, etc.) incorrectly assumed the database
++    stores datetimes in UTC instead of the configured database timezone.
++    """
++
++    available_apps = ['timezones']
++
++    @classmethod
++    def setUpClass(cls):
++        # Skip if database supports timezones natively (e.g., PostgreSQL)
++        # because this feature is only for databases that don't support timezones.
++        if connection.features.supports_timezones:
++            raise SkipTest("Database has native timezone support")
++        if not connection.features.test_db_allows_multiple_connections:
++            raise SkipTest("Database doesn't support multiple connections")
++        super().setUpClass()
++
++    @contextmanager
++    def override_database_connection_timezone(self, tz):
++        """Context manager to temporarily change the database connection timezone."""
++        try:
++            orig_timezone = connection.settings_dict['TIME_ZONE']
++            connection.settings_dict['TIME_ZONE'] = tz
++            # Clear cached properties
++            try:
++                del connection.timezone
++            except AttributeError:
++                pass
++            try:
++                del connection.timezone_name
++            except AttributeError:
++                pass
++            # Access to ensure they exist
++            connection.timezone
++            connection.timezone_name
++            yield
++        finally:
++            connection.settings_dict['TIME_ZONE'] = orig_timezone
++            # Clear cached properties
++            try:
++                del connection.timezone
++            except AttributeError:
++                pass
++            try:
++                del connection.timezone_name
++            except AttributeError:
++                pass
++            connection.timezone
++            connection.timezone_name
++
++    def test_date_lookup_with_database_timezone(self):
++        """
++        Test that __date lookup uses the database's TIME_ZONE setting.
++
++        When the database TIME_ZONE is set to a non-UTC timezone (e.g., Europe/Paris),
++        the date lookup should convert from that timezone (not UTC) to the current
++        timezone.
++        """
++        # Create an event at a specific time
++        # When database TIME_ZONE is 'Europe/Paris' (UTC+2 in summer),
++        # a datetime stored as '2017-07-06 20:50:00' in the database
++        # represents 2017-07-06 20:50:00 in Europe/Paris timezone.
++        with self.override_database_connection_timezone('Europe/Paris'):
++            # Create event at 2017-07-06 20:50:00 Europe/Paris time
++            # This is 2017-07-06 18:50:00 UTC
++            paris_tz = timezone.get_fixed_timezone(120)  # UTC+2 (Paris summer time)
++            dt = datetime.datetime(2017, 7, 6, 20, 50, 0, tzinfo=paris_tz)
++            Event.objects.create(dt=dt)
++
++            # When querying with timezone.override to Europe/Paris,
++            # the __date lookup should work correctly
++            with timezone.override(paris_tz):
++                # The date in Paris timezone should be 2017-07-06
++                date_to_find = datetime.date(2017, 7, 6)
++                self.assertTrue(
++                    Event.objects.filter(dt__date=date_to_find).exists(),
++                    "Date lookup should find the event when database timezone matches query timezone"
++                )
++
++    def test_date_lookup_same_timezone_no_conversion_needed(self):
++        """
++        Test that when database TIME_ZONE equals the current timezone,
++        date lookups work correctly without unnecessary timezone conversion.
++        """
++        with self.override_database_connection_timezone('Europe/Paris'):
++            paris_tz = timezone.get_fixed_timezone(120)  # UTC+2
++            dt = datetime.datetime(2017, 7, 6, 23, 30, 0, tzinfo=paris_tz)
++            Event.objects.create(dt=dt)
++
++            with timezone.override(paris_tz):
++                # Should find the event on 2017-07-06 in Paris timezone
++                self.assertTrue(
++                    Event.objects.filter(dt__date=datetime.date(2017, 7, 6)).exists()
++                )
++
++    def test_year_lookup_with_database_timezone(self):
++        """
++        Test that __year lookup uses the database's TIME_ZONE setting.
++        """
++        with self.override_database_connection_timezone('Europe/Paris'):
++            paris_tz = timezone.get_fixed_timezone(120)  # UTC+2
++            # Create event at 2017-01-01 00:30:00 Europe/Paris time
++            # This is 2016-12-31 22:30:00 UTC
++            dt = datetime.datetime(2017, 1, 1, 0, 30, 0, tzinfo=paris_tz)
++            Event.objects.create(dt=dt)
++
++            with timezone.override(paris_tz):
++                # In Paris timezone, this should be year 2017
++                self.assertEqual(Event.objects.filter(dt__year=2017).count(), 1)
++                self.assertEqual(Event.objects.filter(dt__year=2016).count(), 0)
++
++    def test_hour_lookup_with_database_timezone(self):
++        """
++        Test that __hour lookup uses the database's TIME_ZONE setting.
++        """
++        with self.override_database_connection_timezone('Europe/Paris'):
++            paris_tz = timezone.get_fixed_timezone(120)  # UTC+2
++            # Create event at 14:30 Paris time
++            dt = datetime.datetime(2017, 7, 6, 14, 30, 0, tzinfo=paris_tz)
++            Event.objects.create(dt=dt)
++
++            with timezone.override(paris_tz):
++                # In Paris timezone, the hour should be 14
++                self.assertEqual(Event.objects.filter(dt__hour=14).count(), 1)
++                self.assertEqual(Event.objects.filter(dt__hour=12).count(), 0)
++
++
++@override_settings(TIME_ZONE='Africa/Nairobi', USE_TZ=True)
++class DatabaseTimeZoneConversionTests(TestCase):
++    """
++    Unit tests for the _convert_field_to_tz methods in database backends.
++    These tests verify the SQL generation uses the correct source timezone.
++    """
++
++    def test_mysql_convert_field_to_tz_uses_connection_timezone(self):
++        """Test MySQL _convert_field_to_tz uses connection.timezone_name."""
++        if connection.vendor != 'mysql':
++            self.skipTest("MySQL-specific test")
++
++        from django.db.backends.mysql.operations import DatabaseOperations
++        ops = connection.ops
++
++        # Test with default (None) database TIME_ZONE - should use UTC
++        result = ops._convert_field_to_tz('my_field', 'Europe/Paris')
++        self.assertIn('UTC', result)
++
++    def test_sqlite_datetime_sql_includes_connection_timezone(self):
++        """Test SQLite datetime SQL includes connection timezone."""
++        if connection.vendor != 'sqlite':
++            self.skipTest("SQLite-specific test")
++
++        ops = connection.ops
++
++        # Test datetime_cast_date_sql includes 3 parameters
++        sql = ops.datetime_cast_date_sql('my_field', 'Europe/Paris')
++        self.assertIn('django_datetime_cast_date', sql)
++        # Should have 3 comma-separated values
++        self.assertEqual(sql.count(','), 2)
++
++        # Test datetime_extract_sql includes 4 parameters
++        sql = ops.datetime_extract_sql('year', 'my_field', 'Europe/Paris')
++        self.assertIn('django_datetime_extract', sql)
++        # Should have 3 commas (4 parameters)
++        self.assertEqual(sql.count(','), 3)
++
++    def test_oracle_convert_field_to_tz_uses_connection_timezone(self):
++        """Test Oracle _convert_field_to_tz uses connection.timezone_name."""
++        if connection.vendor != 'oracle':
++            self.skipTest("Oracle-specific test")
++
++        ops = connection.ops
++
++        # The Oracle implementation should convert from connection timezone
++        result = ops._convert_field_to_tz('my_field', 'Europe/Paris')
++        # Should contain timezone conversion SQL
++        self.assertIn('AT TIME ZONE', result)

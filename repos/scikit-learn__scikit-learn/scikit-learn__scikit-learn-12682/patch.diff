@@ -1,0 +1,245 @@
+diff --git a/sklearn/decomposition/dict_learning.py b/sklearn/decomposition/dict_learning.py
+index a318c957fe..9edb87caa2 100644
+--- a/sklearn/decomposition/dict_learning.py
++++ b/sklearn/decomposition/dict_learning.py
+@@ -865,7 +865,8 @@ class SparseCodingMixin(TransformerMixin):
+                                   transform_algorithm='omp',
+                                   transform_n_nonzero_coefs=None,
+                                   transform_alpha=None, split_sign=False,
+-                                  n_jobs=None, positive_code=False):
++                                  n_jobs=None, positive_code=False,
++                                  transform_max_iter=1000):
+         self.n_components = n_components
+         self.transform_algorithm = transform_algorithm
+         self.transform_n_nonzero_coefs = transform_n_nonzero_coefs
+@@ -873,6 +874,7 @@ class SparseCodingMixin(TransformerMixin):
+         self.split_sign = split_sign
+         self.n_jobs = n_jobs
+         self.positive_code = positive_code
++        self.transform_max_iter = transform_max_iter
+ 
+     def transform(self, X):
+         """Encode the data as a sparse combination of the dictionary atoms.
+@@ -899,8 +901,8 @@ class SparseCodingMixin(TransformerMixin):
+         code = sparse_encode(
+             X, self.components_, algorithm=self.transform_algorithm,
+             n_nonzero_coefs=self.transform_n_nonzero_coefs,
+-            alpha=self.transform_alpha, n_jobs=self.n_jobs,
+-            positive=self.positive_code)
++            alpha=self.transform_alpha, max_iter=self.transform_max_iter,
++            n_jobs=self.n_jobs, positive=self.positive_code)
+ 
+         if self.split_sign:
+             # feature vector is split into a positive and negative side
+@@ -974,6 +976,11 @@ class SparseCoder(BaseEstimator, SparseCodingMixin):
+ 
+         .. versionadded:: 0.20
+ 
++    transform_max_iter : int, optional (default=1000)
++        Maximum number of iterations to perform if `algorithm='lasso_cd'`.
++
++        .. versionadded:: 0.22
++
+     Attributes
+     ----------
+     components_ : array, [n_components, n_features]
+@@ -991,12 +998,13 @@ class SparseCoder(BaseEstimator, SparseCodingMixin):
+ 
+     def __init__(self, dictionary, transform_algorithm='omp',
+                  transform_n_nonzero_coefs=None, transform_alpha=None,
+-                 split_sign=False, n_jobs=None, positive_code=False):
++                 split_sign=False, n_jobs=None, positive_code=False,
++                 transform_max_iter=1000):
+         self._set_sparse_coding_params(dictionary.shape[0],
+                                        transform_algorithm,
+                                        transform_n_nonzero_coefs,
+                                        transform_alpha, split_sign, n_jobs,
+-                                       positive_code)
++                                       positive_code, transform_max_iter)
+         self.components_ = dictionary
+ 
+     def fit(self, X, y=None):
+@@ -1122,6 +1130,11 @@ class DictionaryLearning(BaseEstimator, SparseCodingMixin):
+ 
+         .. versionadded:: 0.20
+ 
++    transform_max_iter : int, optional (default=1000)
++        Maximum number of iterations to perform if `algorithm='lasso_cd'`.
++
++        .. versionadded:: 0.22
++
+     Attributes
+     ----------
+     components_ : array, [n_components, n_features]
+@@ -1152,12 +1165,13 @@ class DictionaryLearning(BaseEstimator, SparseCodingMixin):
+                  transform_n_nonzero_coefs=None, transform_alpha=None,
+                  n_jobs=None, code_init=None, dict_init=None, verbose=False,
+                  split_sign=False, random_state=None,
+-                 positive_code=False, positive_dict=False):
++                 positive_code=False, positive_dict=False,
++                 transform_max_iter=1000):
+ 
+         self._set_sparse_coding_params(n_components, transform_algorithm,
+                                        transform_n_nonzero_coefs,
+                                        transform_alpha, split_sign, n_jobs,
+-                                       positive_code)
++                                       positive_code, transform_max_iter)
+         self.alpha = alpha
+         self.max_iter = max_iter
+         self.tol = tol
+@@ -1305,6 +1319,11 @@ class MiniBatchDictionaryLearning(BaseEstimator, SparseCodingMixin):
+ 
+         .. versionadded:: 0.20
+ 
++    transform_max_iter : int, optional (default=1000)
++        Maximum number of iterations to perform if `algorithm='lasso_cd'`.
++
++        .. versionadded:: 0.22
++
+     Attributes
+     ----------
+     components_ : array, [n_components, n_features]
+@@ -1341,12 +1360,13 @@ class MiniBatchDictionaryLearning(BaseEstimator, SparseCodingMixin):
+                  shuffle=True, dict_init=None, transform_algorithm='omp',
+                  transform_n_nonzero_coefs=None, transform_alpha=None,
+                  verbose=False, split_sign=False, random_state=None,
+-                 positive_code=False, positive_dict=False):
++                 positive_code=False, positive_dict=False,
++                 transform_max_iter=1000):
+ 
+         self._set_sparse_coding_params(n_components, transform_algorithm,
+                                        transform_n_nonzero_coefs,
+                                        transform_alpha, split_sign, n_jobs,
+-                                       positive_code)
++                                       positive_code, transform_max_iter)
+         self.alpha = alpha
+         self.n_iter = n_iter
+         self.fit_algorithm = fit_algorithm
+diff --git a/sklearn/decomposition/tests/test_sparse_coder_max_iter.py b/sklearn/decomposition/tests/test_sparse_coder_max_iter.py
+new file mode 100644
+index 0000000000..b51fa861b1
+--- /dev/null
++++ b/sklearn/decomposition/tests/test_sparse_coder_max_iter.py
+@@ -0,0 +1,122 @@
++"""
++Tests for SparseCoder transform_max_iter parameter.
++
++This test module validates the fix for the issue where SparseCoder
++doesn't expose max_iter for Lasso when using 'lasso_cd' algorithm.
++"""
++import pytest
++import numpy as np
++
++from sklearn.exceptions import ConvergenceWarning
++from sklearn.decomposition import SparseCoder, DictionaryLearning
++from sklearn.decomposition import MiniBatchDictionaryLearning
++
++
++class TestSparseCoderMaxIter:
++    """Test class for SparseCoder transform_max_iter parameter."""
++
++    @pytest.fixture
++    def data(self):
++        """Create test data and dictionary."""
++        rng = np.random.RandomState(0)
++        n_samples, n_features, n_components = 20, 8, 5
++        X = rng.randn(n_samples, n_features)
++        # Create a dictionary
++        V = rng.randn(n_components, n_features)
++        V /= np.linalg.norm(V, axis=1)[:, np.newaxis]
++        return X, V
++
++    def test_sparse_coder_transform_max_iter_parameter(self, data):
++        """Test that transform_max_iter is properly set in SparseCoder."""
++        X, V = data
++        
++        # Default value should be 1000
++        coder = SparseCoder(dictionary=V, transform_algorithm='lasso_cd')
++        assert coder.transform_max_iter == 1000
++        
++        # Test custom value
++        coder = SparseCoder(dictionary=V, transform_algorithm='lasso_cd',
++                           transform_max_iter=500)
++        assert coder.transform_max_iter == 500
++
++    def test_sparse_coder_max_iter_low_causes_warning(self, data):
++        """Test that a low max_iter with lasso_cd causes convergence warning."""
++        X, V = data
++        
++        # With a very low max_iter, we should get a ConvergenceWarning
++        coder = SparseCoder(dictionary=V, transform_algorithm='lasso_cd',
++                           transform_alpha=0.01, transform_max_iter=1)
++        
++        with pytest.warns(ConvergenceWarning):
++            coder.transform(X)
++
++    def test_sparse_coder_max_iter_high_no_warning(self, data):
++        """Test that a high max_iter doesn't cause convergence warning."""
++        X, V = data
++        
++        # With a reasonable max_iter, no warning should be raised
++        coder = SparseCoder(dictionary=V, transform_algorithm='lasso_cd',
++                           transform_alpha=1.0, transform_max_iter=2000)
++        
++        # This should not raise a warning
++        with pytest.warns(None) as record:
++            coder.transform(X)
++        
++        # Filter for ConvergenceWarning specifically
++        convergence_warnings = [w for w in record 
++                               if issubclass(w.category, ConvergenceWarning)]
++        assert len(convergence_warnings) == 0
++
++    def test_dictionary_learning_transform_max_iter(self, data):
++        """Test that DictionaryLearning accepts transform_max_iter."""
++        X, _ = data
++        
++        # Test default value
++        dico = DictionaryLearning(n_components=3, random_state=0,
++                                 max_iter=10, transform_algorithm='lasso_cd')
++        assert dico.transform_max_iter == 1000
++        
++        # Test custom value
++        dico = DictionaryLearning(n_components=3, random_state=0,
++                                 max_iter=10, transform_algorithm='lasso_cd',
++                                 transform_max_iter=500)
++        assert dico.transform_max_iter == 500
++
++    def test_minibatch_dictionary_learning_transform_max_iter(self, data):
++        """Test that MiniBatchDictionaryLearning accepts transform_max_iter."""
++        X, _ = data
++        
++        # Test default value
++        dico = MiniBatchDictionaryLearning(n_components=3, random_state=0,
++                                          n_iter=10,
++                                          transform_algorithm='lasso_cd')
++        assert dico.transform_max_iter == 1000
++        
++        # Test custom value
++        dico = MiniBatchDictionaryLearning(n_components=3, random_state=0,
++                                          n_iter=10,
++                                          transform_algorithm='lasso_cd',
++                                          transform_max_iter=500)
++        assert dico.transform_max_iter == 500
++
++    def test_sparse_coder_transform_uses_max_iter(self, data):
++        """Test that transform actually uses the max_iter parameter."""
++        X, V = data
++        
++        # Create two coders with different max_iter values
++        # Use a very small alpha to make convergence harder
++        coder_low = SparseCoder(dictionary=V, transform_algorithm='lasso_cd',
++                               transform_alpha=0.001, transform_max_iter=1)
++        coder_high = SparseCoder(dictionary=V, transform_algorithm='lasso_cd',
++                                transform_alpha=0.001, transform_max_iter=5000)
++        
++        # The results should be different because one didn't converge
++        with pytest.warns(ConvergenceWarning):
++            code_low = coder_low.transform(X)
++        
++        code_high = coder_high.transform(X)
++        
++        # The codes should be different if max_iter affects the transform
++        # (This isn't guaranteed to always be different, but with extreme
++        # values it should be)
++        assert not np.allclose(code_low, code_high)

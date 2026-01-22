@@ -1,0 +1,208 @@
+2026-01-09 06:17:06,165 - INFO - Creating container for matplotlib__matplotlib-26342...
+2026-01-09 06:17:06,228 - INFO - Container for matplotlib__matplotlib-26342 created: 730e65c3125b9b20949cd128ad382651ea372200c4e74fb6bbefa06e64a9f7e4
+2026-01-09 06:17:06,353 - INFO - Container for matplotlib__matplotlib-26342 started: 730e65c3125b9b20949cd128ad382651ea372200c4e74fb6bbefa06e64a9f7e4
+2026-01-09 06:17:06,353 - INFO - Intermediate patch for matplotlib__matplotlib-26342 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-26342/patch.diff, now applying to container...
+2026-01-09 06:17:06,472 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:130: trailing whitespace.
+        
+Checking patch lib/matplotlib/contour.py...
+Checking patch lib/matplotlib/tests/test_contour.py...
+Applied patch lib/matplotlib/contour.py cleanly.
+Applied patch lib/matplotlib/tests/test_contour.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 06:17:10,406 - INFO - Git diff before:
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 3f84250b64..4326383676 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -986,6 +986,19 @@ class ContourSet(ContourLabeler, mcoll.Collection):
+             self._transform = self._transform._as_mpl_transform(self.axes)
+         return self._transform
+ 
++
++    def set_paths(self, paths):
++        """
++        Set the paths for this ContourSet.
++
++        Parameters
++        ----------
++        paths : list of `.Path`
++            The paths to set.
++        """
++        self._paths = paths
++        self.stale = True
++
+     def __getstate__(self):
+         state = self.__dict__.copy()
+         # the C object _contour_generator cannot currently be pickled. This
+diff --git a/lib/matplotlib/tests/test_contour.py b/lib/matplotlib/tests/test_contour.py
+index b6ddb2830a..82dc0e5f9c 100644
+--- a/lib/matplotlib/tests/test_contour.py
++++ b/lib/matplotlib/tests/test_contour.py
+@@ -823,3 +823,130 @@ def test_deprecated_apis():
+         assert_array_equal(cs.tcolors, [c.get_edgecolor() for c in colls])
+     with pytest.warns(mpl.MatplotlibDeprecationWarning, match="tlinewidths"):
+         assert cs.tlinewidths == [c.get_linewidth() for c in colls]
++
++
++class TestContourSetPaths:
++    """Test class for ContourSet.set_paths method."""
++
++    def test_set_paths_basic(self):
++        """Test that set_paths correctly replaces paths."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Get original paths
++        original_paths = cs.get_paths()
++        assert len(original_paths) > 0
++
++        # Create new transformed paths (simple identity transform for test)
++        new_paths = [Path(p.vertices * 2) for p in original_paths]
++
++        # Set new paths
++        cs.set_paths(new_paths)
++
++        # Verify paths were replaced
++        updated_paths = cs.get_paths()
++        assert len(updated_paths) == len(new_paths)
++        for updated, expected in zip(updated_paths, new_paths):
++            assert_array_almost_equal(updated.vertices, expected.vertices)
++
++        plt.close(fig)
++
++    def test_set_paths_marks_stale(self):
++        """Test that set_paths marks the ContourSet as stale."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Draw the figure to clear stale state
++        fig.canvas.draw()
++        assert not cs.stale
++
++        # Set paths should mark as stale
++        original_paths = cs.get_paths()
++        cs.set_paths(original_paths)
++        assert cs.stale
++
++        plt.close(fig)
++
++    def test_set_paths_empty_list(self):
++        """Test that set_paths works with an empty list."""
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Set empty paths
++        cs.set_paths([])
++
++        # Verify paths are now empty
++        assert cs.get_paths() == []
++
++        plt.close(fig)
++
++    def test_set_paths_contourf(self):
++        """Test that set_paths works with filled contours."""
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contourf(z)
++
++        # Get original paths
++        original_paths = cs.get_paths()
++        assert len(original_paths) > 0
++
++        # Create new transformed paths
++        new_paths = [Path(p.vertices + 1, p.codes) for p in original_paths]
++
++        # Set new paths
++        cs.set_paths(new_paths)
++
++        # Verify paths were replaced
++        updated_paths = cs.get_paths()
++        assert len(updated_paths) == len(new_paths)
++        for updated, expected in zip(updated_paths, new_paths):
++            assert_array_almost_equal(updated.vertices, expected.vertices)
++
++        plt.close(fig)
++
++    def test_set_paths_cartopy_workaround(self):
++        """Test that set_paths enables the Cartopy-style workaround pattern.
++        
++        This tests the specific use case mentioned in the issue:
++        paths = cs.get_paths()
++        paths[:] = transformed_paths  # Old workaround
++        cs.set_paths(transformed_paths)  # New cleaner API
++        """
++        from matplotlib.path import Path
++        import numpy as np
++
++        fig, ax = plt.subplots()
++        z = np.arange(16).reshape((4, 4))
++        cs = ax.contour(z)
++
++        # Get paths and transform them (simulating Cartopy use case)
++        original_paths = cs.get_paths()
++        transformed_paths = [
++            Path(p.vertices * 1.5, p.codes) for p in original_paths
++        ]
++
++        # Use the new cleaner API
++        cs.set_paths(transformed_paths)
++
++        # Verify the ContourSet now uses the transformed paths
++        result_paths = cs.get_paths()
++        for result, expected in zip(result_paths, transformed_paths):
++            assert_array_almost_equal(result.vertices, expected.vertices)
++            if result.codes is not None and expected.codes is not None:
++                assert_array_equal(result.codes, expected.codes)
++
++        plt.close(fig)
+2026-01-09 06:17:10,406 - INFO - Eval script for matplotlib__matplotlib-26342 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-26342/eval.sh; copying to container...
+2026-01-09 06:18:08,476 - INFO - Test runtime: 58.03 seconds
+2026-01-09 06:18:08,476 - INFO - Test output for matplotlib__matplotlib-26342 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-26342/test_output.txt
+2026-01-09 06:18:08,524 - INFO - Git diff after:
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 3f84250b64..4326383676 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -986,6 +986,19 @@ class ContourSet(ContourLabeler, mcoll.Collection):
+             self._transform = self._transform._as_mpl_transform(self.axes)
+         return self._transform
+ 
++
++    def set_paths(self, paths):
++        """
++        Set the paths for this ContourSet.
++
++        Parameters
++        ----------
++        paths : list of `.Path`
++            The paths to set.
++        """
++        self._paths = paths
++        self.stale = True
++
+     def __getstate__(self):
+         state = self.__dict__.copy()
+         # the C object _contour_generator cannot currently be pickled. This
+2026-01-09 06:18:08,524 - INFO - Git diff changed after running eval script
+2026-01-09 06:18:08,524 - INFO - Grading answer for matplotlib__matplotlib-26342...
+2026-01-09 06:18:08,524 - INFO - report: {'matplotlib__matplotlib-26342': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['lib/matplotlib/tests/test_contour.py::test_contour_set_paths[png]'], 'failure': []}, 'PASS_TO_PASS': {'success': ['lib/matplotlib/tests/test_contour.py::test_contour_shape_1d_valid', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_2d_valid', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args0-Length', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args1-Length', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args2-Number', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args3-Number', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args4-Shapes', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args5-Shapes', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args6-Inputs', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args7-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args8-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_shape_error[args9-Input', 'lib/matplotlib/tests/test_contour.py::test_contour_no_valid_levels', 'lib/matplotlib/tests/test_contour.py::test_contour_Nlevels', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[pdf-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_manual_labels[pdf-True]', 'lib/matplotlib/tests/test_contour.py::test_given_colors_levels_and_extends[png-False]', 'lib/matplotlib/tests/test_contour.py::test_given_colors_levels_and_extends[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_datetime_axis[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_datetime_axis[png-True]', 'lib/matplotlib/tests/test_contour.py::test_labels[png-False]', 'lib/matplotlib/tests/test_contour.py::test_labels[png-True]', 'lib/matplotlib/tests/test_contour.py::test_label_contour_start', 'lib/matplotlib/tests/test_contour.py::test_corner_mask[png-False]', 'lib/matplotlib/tests/test_contour.py::test_corner_mask[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contourf_decreasing_levels', 'lib/matplotlib/tests/test_contour.py::test_contourf_symmetric_locator', 'lib/matplotlib/tests/test_contour.py::test_circular_contour_warning', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[True-123-1234]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[False-123-1234]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[True-123-None]', 'lib/matplotlib/tests/test_contour.py::test_clabel_zorder[False-123-None]', 'lib/matplotlib/tests/test_contour.py::test_contourf_log_extension[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contourf_log_extension[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_addlines[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_addlines[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_uneven[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_uneven[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-None-None-1.23]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-4.24-None-4.24]', 'lib/matplotlib/tests/test_contour.py::test_contour_linewidth[1.23-4.24-5.02-5.02]', 'lib/matplotlib/tests/test_contour.py::test_label_nonagg', 'lib/matplotlib/tests/test_contour.py::test_contour_closed_line_loop[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_closed_line_loop[png-True]', 'lib/matplotlib/tests/test_contour.py::test_quadcontourset_reuse', 'lib/matplotlib/tests/test_contour.py::test_contour_manual[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_manual[png-True]', 'lib/matplotlib/tests/test_contour.py::test_contour_line_start_on_corner_edge[png-False]', 'lib/matplotlib/tests/test_contour.py::test_contour_line_start_on_corner_edge[png-True]', 'lib/matplotlib/tests/test_contour.py::test_find_nearest_contour', 'lib/matplotlib/tests/test_contour.py::test_find_nearest_contour_no_filled', 'lib/matplotlib/tests/test_contour.py::test_contour_autolabel_beyond_powerlimits', 'lib/matplotlib/tests/test_contour.py::test_contourf_legend_elements', 'lib/matplotlib/tests/test_contour.py::test_contour_legend_elements', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[mpl2005-Mpl2005ContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[mpl2014-Mpl2014ContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[serial-SerialContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[threaded-ThreadedContourGenerator]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_name[invalid-None]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[mpl2005]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[mpl2014]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[serial]', 'lib/matplotlib/tests/test_contour.py::test_algorithm_supports_corner_mask[threaded]', 'lib/matplotlib/tests/test_contour.py::test_all_algorithms[png-False]', 'lib/matplotlib/tests/test_contour.py::test_all_algorithms[png-True]', 'lib/matplotlib/tests/test_contour.py::test_subfigure_clabel', 'lib/matplotlib/tests/test_contour.py::test_linestyles[solid]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dashed]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dashdot]', 'lib/matplotlib/tests/test_contour.py::test_linestyles[dotted]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[solid]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dashed]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dashdot]', 'lib/matplotlib/tests/test_contour.py::test_negative_linestyles[dotted]', 'lib/matplotlib/tests/test_contour.py::test_contour_remove', 'lib/matplotlib/tests/test_contour.py::test_contour_no_args', 'lib/matplotlib/tests/test_contour.py::test_contour_clip_path', 'lib/matplotlib/tests/test_contour.py::test_bool_autolevel', 'lib/matplotlib/tests/test_contour.py::test_all_nan'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for matplotlib__matplotlib-26342: resolved: True
+2026-01-09 06:18:08,525 - INFO - Attempting to stop container sweb.eval.matplotlib__matplotlib-26342.moracode-run-007...
+2026-01-09 06:18:23,717 - INFO - Attempting to remove container sweb.eval.matplotlib__matplotlib-26342.moracode-run-007...
+2026-01-09 06:18:23,748 - INFO - Container sweb.eval.matplotlib__matplotlib-26342.moracode-run-007 removed.

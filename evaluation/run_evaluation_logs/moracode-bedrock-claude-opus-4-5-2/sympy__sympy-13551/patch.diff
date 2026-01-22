@@ -1,0 +1,125 @@
+diff --git a/sympy/concrete/products.py b/sympy/concrete/products.py
+index 66aafde2d6..ee063d7b64 100644
+--- a/sympy/concrete/products.py
++++ b/sympy/concrete/products.py
+@@ -275,15 +275,21 @@ def _eval_product(self, term, limits):
+             return poly.LC()**(n - a + 1) * A * B
+ 
+         elif term.is_Add:
++            # Factor the term to try to convert Add to Mul
++            factored = term.factor()
++            if factored.is_Mul:
++                return self._eval_product(factored, (k, a, n))
++
+             p, q = term.as_numer_denom()
+             q = self._eval_product(q, (k, a, n))
+             if q.is_Number:
+-
+                 # There is expression, which couldn't change by
+                 # as_numer_denom(). E.g. n**(2/3) + 1 --> (n**(2/3) + 1, 1).
+                 # We have to catch this case.
+-
+-                p = sum([self._eval_product(i, (k, a, n)) for i in p.as_coeff_Add()])
++                #
++                # We cannot evaluate products of general sums.
++                # Product(a + b, ...) is NOT equal to Product(a, ...) + Product(b, ...)
++                return None
+             else:
+                 p = self._eval_product(p, (k, a, n))
+             return p / q
+diff --git a/sympy/concrete/tests/test_product_bug.py b/sympy/concrete/tests/test_product_bug.py
+new file mode 100644
+index 0000000000..d6704a76e9
+--- /dev/null
++++ b/sympy/concrete/tests/test_product_bug.py
+@@ -0,0 +1,90 @@
++"""
++Tests for Product bug fix - incorrect evaluation of products with Add terms.
++
++The bug was that Product(n + 1/2**k, [k, 0, n-1]) was incorrectly evaluated
++because the code was distributing the product over addition, computing
++Product(n) + Product(1/2**k) instead of Product(n + 1/2**k).
++"""
++
++from sympy import (symbols, Symbol, Product, product, Rational, sqrt, S,
++                   factorial, simplify)
++
++
++def test_product_add_not_distributed():
++    """Test that products of sums are not incorrectly distributed.
++
++    This is the original bug report: Product(n + 1/2**k, [k, 0, n-1])
++    was returning incorrect results.
++
++    For n=2: (2 + 2^0) * (2 + 2^(-1)) = (2 + 1) * (2 + 0.5) = 3 * 2.5 = 15/2
++    The buggy code was returning 9/2.
++    """
++    n, k = symbols('n k', integer=True)
++
++    # The symbolic product should not produce incorrect results
++    p = Product(n + 1 / 2**k, (k, 0, n - 1)).doit()
++
++    # When substituting n=2 and evaluating, should get 15/2
++    result = p.subs(n, 2).doit()
++    assert result == Rational(15, 2), "Expected 15/2, got %s" % result
++
++
++def test_product_add_numeric_limits():
++    """Test products with Add terms when limits are numeric."""
++    k = Symbol('k', integer=True)
++
++    # Product(2 + 1/2**k, [k, 0, 1]) = (2 + 1) * (2 + 1/2) = 3 * 5/2 = 15/2
++    p = Product(2 + 1 / 2**k, (k, 0, 1)).doit()
++    assert p == Rational(15, 2)
++
++    # Product(3 + 1/2**k, [k, 0, 2]) = (3+1)*(3+1/2)*(3+1/4) = 4 * 7/2 * 13/4 = 91/2
++    p = Product(3 + 1 / 2**k, (k, 0, 2)).doit()
++    assert p == Rational(91, 2)
++
++
++def test_product_add_evaluates_correctly():
++    """Test that products of sums evaluate correctly for various cases."""
++    k = Symbol('k', integer=True)
++
++    # Simple case: Product(k + 1, [k, 1, 3]) = 2 * 3 * 4 = 24
++    p = Product(k + 1, (k, 1, 3)).doit()
++    assert p == 24
++
++    # Product(k + 2, [k, 0, 2]) = 2 * 3 * 4 = 24
++    p = Product(k + 2, (k, 0, 2)).doit()
++    assert p == 24
++
++
++def test_product_rational_still_works():
++    """Test that products with rational functions still work correctly."""
++    k, n = symbols('k n', integer=True)
++
++    # This is a known working case - products of ratios
++    # product(1 + 1/k, (k, 1, n)) = product((k+1)/k, (k, 1, n))
++    # = (n+1)!/n! = n+1
++    p = product(1 + 1/k, (k, 1, n))
++    assert simplify(p) == n + 1
++
++
++def test_product_polynomial_still_works():
++    """Test that polynomial products still evaluate correctly."""
++    k, n = symbols('k n', integer=True)
++
++    # Product(k, [k, 1, n]) = n!
++    assert Product(k, (k, 1, n)).doit() == factorial(n)
++
++    # Product(k**2, [k, 1, n]) = (n!)^2
++    assert Product(k**2, (k, 1, n)).doit() == factorial(n)**2
++
++
++def test_product_add_with_factorable_term():
++    """Test that factorable Add terms are handled."""
++    k = Symbol('k', integer=True)
++
++    # 2*k + 2 = 2*(k + 1), which should be evaluated as
++    # 2^n * Product(k + 1, [k, 1, n])
++    n = Symbol('n', integer=True, positive=True)
++    p = Product(2*k + 2, (k, 1, n)).doit()
++    # This should be 2^n * (n+1)!
++    expected = 2**n * factorial(n + 1)
++    assert simplify(p - expected) == 0

@@ -1,0 +1,221 @@
+2026-01-09 06:35:10,927 - INFO - Creating container for sympy__sympy-21612...
+2026-01-09 06:35:10,983 - INFO - Container for sympy__sympy-21612 created: a7412c2bd539b08779bf5fa1430c409688fe8fc5dda36e00efdcc62987db3b17
+2026-01-09 06:35:11,110 - INFO - Container for sympy__sympy-21612 started: a7412c2bd539b08779bf5fa1430c409688fe8fc5dda36e00efdcc62987db3b17
+2026-01-09 06:35:11,110 - INFO - Intermediate patch for sympy__sympy-21612 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-21612/patch.diff, now applying to container...
+2026-01-09 06:35:11,213 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:36: trailing whitespace.
+    
+/tmp/patch.diff:41: trailing whitespace.
+    
+/tmp/patch.diff:46: trailing whitespace.
+        
+/tmp/patch.diff:48: trailing whitespace.
+        
+/tmp/patch.diff:51: trailing whitespace.
+        
+Checking patch sympy/parsing/latex/_parse_latex_antlr.py...
+Checking patch sympy/parsing/tests/test_latex.py...
+Checking patch sympy/parsing/tests/test_latex_nested_frac.py...
+Applied patch sympy/parsing/latex/_parse_latex_antlr.py cleanly.
+Applied patch sympy/parsing/tests/test_latex.py cleanly.
+Applied patch sympy/parsing/tests/test_latex_nested_frac.py cleanly.
+warning: squelched 31 whitespace errors
+warning: 36 lines add whitespace errors.
+
+2026-01-09 06:35:12,966 - INFO - Git diff before:
+diff --git a/sympy/parsing/latex/_parse_latex_antlr.py b/sympy/parsing/latex/_parse_latex_antlr.py
+index 2e4a45ad20..6425b544d9 100644
+--- a/sympy/parsing/latex/_parse_latex_antlr.py
++++ b/sympy/parsing/latex/_parse_latex_antlr.py
+@@ -382,7 +382,17 @@ def convert_frac(frac):
+ 
+     expr_top = convert_expr(frac.upper)
+     expr_bot = convert_expr(frac.lower)
+-    inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
++    # When expr_bot is a Pow with negative exponent (e.g., 1/x = x^-1),
++    # compute the inverse by negating the exponent to avoid nested Pow structures
++    # that print incorrectly (e.g., Pow(Pow(x,-1),-1) prints as /1/x instead of /(1/x))
++    if isinstance(expr_bot, sympy.Pow) and expr_bot.exp.is_negative:
++        neg_exp = -expr_bot.exp
++        if neg_exp == 1:
++            inverse_denom = expr_bot.base
++        else:
++            inverse_denom = sympy.Pow(expr_bot.base, neg_exp, evaluate=False)
++    else:
++        inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
+     if expr_top == 1:
+         return inverse_denom
+     else:
+diff --git a/sympy/parsing/tests/test_latex.py b/sympy/parsing/tests/test_latex.py
+index f5c61cde13..e0c8f81a03 100644
+--- a/sympy/parsing/tests/test_latex.py
++++ b/sympy/parsing/tests/test_latex.py
+@@ -319,3 +319,65 @@ def test_failing_not_parseable():
+     for latex_str in FAILING_BAD_STRINGS:
+         with raises(LaTeXParsingError):
+             parse_latex(latex_str)
++
++
++class TestNestedFractions:
++    """Test class for nested fractions parsing issue.
++    
++    Regression test for the bug where parsing nested fractions like
++    \\frac{\\frac{a^3+b}{c}}{\\frac{1}{c^2}} yielded wrong expression
++    due to missing brackets.
++    """
++    
++    def test_nested_frac_with_one_numerator(self):
++        """Test that 1/x^2 in denominator is properly grouped."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, c = symbols('a b c')
++        
++        # The problematic expression from the issue
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        
++        # When simplified, (a^3+b)/c divided by 1/c^2 should equal (a^3+b)*c
++        expected = (a**3 + b) * c
++        assert simplify(result) == expected
++        
++        # Also verify the string representation has proper grouping
++        result_str = str(result)
++        # The denominator should be properly grouped (not /1/c**2)
++        assert "/1/" not in result_str or "((" in result_str
++    
++    def test_nested_frac_general(self):
++        """Test general nested fractions."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        x, y = symbols('x y')
++        
++        # \frac{\frac{x}{y}}{\frac{1}{y}} should equal x
++        result = parse_latex(r"\frac{\frac{x}{y}}{\frac{1}{y}}")
++        assert simplify(result) == x
++        
++        # \frac{1}{\frac{1}{x}} should equal x
++        result2 = parse_latex(r"\frac{1}{\frac{1}{x}}")
++        assert simplify(result2) == x
++    
++    def test_simple_frac_still_works(self):
++        """Ensure simple fractions still work correctly after the fix."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, x = symbols('a b x')
++        
++        # Simple fraction
++        result = parse_latex(r"\frac{a}{b}")
++        assert simplify(result) == a/b
++        
++        # 1/x should still work
++        result2 = parse_latex(r"\frac{1}{x}")
++        assert simplify(result2) == 1/x
++        
++        # Fraction with numerator 1
++        result3 = parse_latex(r"\frac{1}{x^2}")
++        assert simplify(result3) == 1/x**2
+2026-01-09 06:35:12,966 - INFO - Eval script for sympy__sympy-21612 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-21612/eval.sh; copying to container...
+2026-01-09 06:35:16,678 - INFO - Test runtime: 3.67 seconds
+2026-01-09 06:35:16,678 - INFO - Test output for sympy__sympy-21612 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-21612/test_output.txt
+2026-01-09 06:35:16,722 - INFO - Git diff after:
+diff --git a/sympy/parsing/latex/_parse_latex_antlr.py b/sympy/parsing/latex/_parse_latex_antlr.py
+index 2e4a45ad20..6425b544d9 100644
+--- a/sympy/parsing/latex/_parse_latex_antlr.py
++++ b/sympy/parsing/latex/_parse_latex_antlr.py
+@@ -382,7 +382,17 @@ def convert_frac(frac):
+ 
+     expr_top = convert_expr(frac.upper)
+     expr_bot = convert_expr(frac.lower)
+-    inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
++    # When expr_bot is a Pow with negative exponent (e.g., 1/x = x^-1),
++    # compute the inverse by negating the exponent to avoid nested Pow structures
++    # that print incorrectly (e.g., Pow(Pow(x,-1),-1) prints as /1/x instead of /(1/x))
++    if isinstance(expr_bot, sympy.Pow) and expr_bot.exp.is_negative:
++        neg_exp = -expr_bot.exp
++        if neg_exp == 1:
++            inverse_denom = expr_bot.base
++        else:
++            inverse_denom = sympy.Pow(expr_bot.base, neg_exp, evaluate=False)
++    else:
++        inverse_denom = sympy.Pow(expr_bot, -1, evaluate=False)
+     if expr_top == 1:
+         return inverse_denom
+     else:
+diff --git a/sympy/parsing/tests/test_latex.py b/sympy/parsing/tests/test_latex.py
+index f5c61cde13..e0c8f81a03 100644
+--- a/sympy/parsing/tests/test_latex.py
++++ b/sympy/parsing/tests/test_latex.py
+@@ -319,3 +319,65 @@ def test_failing_not_parseable():
+     for latex_str in FAILING_BAD_STRINGS:
+         with raises(LaTeXParsingError):
+             parse_latex(latex_str)
++
++
++class TestNestedFractions:
++    """Test class for nested fractions parsing issue.
++    
++    Regression test for the bug where parsing nested fractions like
++    \\frac{\\frac{a^3+b}{c}}{\\frac{1}{c^2}} yielded wrong expression
++    due to missing brackets.
++    """
++    
++    def test_nested_frac_with_one_numerator(self):
++        """Test that 1/x^2 in denominator is properly grouped."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, c = symbols('a b c')
++        
++        # The problematic expression from the issue
++        result = parse_latex(r"\frac{\frac{a^3+b}{c}}{\frac{1}{c^2}}")
++        
++        # When simplified, (a^3+b)/c divided by 1/c^2 should equal (a^3+b)*c
++        expected = (a**3 + b) * c
++        assert simplify(result) == expected
++        
++        # Also verify the string representation has proper grouping
++        result_str = str(result)
++        # The denominator should be properly grouped (not /1/c**2)
++        assert "/1/" not in result_str or "((" in result_str
++    
++    def test_nested_frac_general(self):
++        """Test general nested fractions."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        x, y = symbols('x y')
++        
++        # \frac{\frac{x}{y}}{\frac{1}{y}} should equal x
++        result = parse_latex(r"\frac{\frac{x}{y}}{\frac{1}{y}}")
++        assert simplify(result) == x
++        
++        # \frac{1}{\frac{1}{x}} should equal x
++        result2 = parse_latex(r"\frac{1}{\frac{1}{x}}")
++        assert simplify(result2) == x
++    
++    def test_simple_frac_still_works(self):
++        """Ensure simple fractions still work correctly after the fix."""
++        from sympy.parsing.latex import parse_latex
++        from sympy import simplify, symbols
++        
++        a, b, x = symbols('a b x')
++        
++        # Simple fraction
++        result = parse_latex(r"\frac{a}{b}")
++        assert simplify(result) == a/b
++        
++        # 1/x should still work
++        result2 = parse_latex(r"\frac{1}{x}")
++        assert simplify(result2) == 1/x
++        
++        # Fraction with numerator 1
++        result3 = parse_latex(r"\frac{1}{x^2}")
++        assert simplify(result3) == 1/x**2
+2026-01-09 06:35:16,723 - INFO - Grading answer for sympy__sympy-21612...
+2026-01-09 06:35:16,723 - INFO - report: {'sympy__sympy-21612': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_Mul']}, 'PASS_TO_PASS': {'success': ['test_printmethod', 'test_Abs', 'test_Add', 'test_Catalan', 'test_ComplexInfinity', 'test_Derivative', 'test_dict', 'test_Dict', 'test_Dummy', 'test_EulerGamma', 'test_Exp', 'test_factorial', 'test_Function', 'test_Geometry', 'test_GoldenRatio', 'test_TribonacciConstant', 'test_ImaginaryUnit', 'test_Infinity', 'test_Integer', 'test_Integral', 'test_Interval', 'test_AccumBounds', 'test_Lambda', 'test_Limit', 'test_list', 'test_Matrix_str', 'test_NaN', 'test_NegativeInfinity', 'test_Order', 'test_Permutation_Cycle', 'test_Pi', 'test_Poly', 'test_PolyRing', 'test_FracField', 'test_PolyElement', 'test_FracElement', 'test_GaussianInteger', 'test_GaussianRational', 'test_Pow', 'test_sqrt', 'test_Rational', 'test_Float', 'test_Relational', 'test_AppliedBinaryRelation', 'test_CRootOf', 'test_RootSum', 'test_GroebnerBasis', 'test_set', 'test_SparseMatrix', 'test_Sum', 'test_Symbol', 'test_tuple', 'test_Series_str', 'test_TransferFunction_str', 'test_Parallel_str', 'test_Feedback_str', 'test_Quaternion_str_printer', 'test_Quantity_str', 'test_wild_str', 'test_wild_matchpy', 'test_zeta', 'test_issue_3101', 'test_issue_3103', 'test_issue_4021', 'test_sstrrepr', 'test_infinity', 'test_full_prec', 'test_noncommutative', 'test_empty_printer', 'test_settings', 'test_RandomDomain', 'test_FiniteSet', 'test_UniversalSet', 'test_PrettyPoly', 'test_categories', 'test_Tr', 'test_issue_6387', 'test_MatMul_MatAdd', 'test_MatrixSlice', 'test_true_false', 'test_Equivalent', 'test_Xor', 'test_Complement', 'test_SymmetricDifference', 'test_UnevaluatedExpr', 'test_MatrixElement_printing', 'test_MatrixSymbol_printing', 'test_MatrixExpressions', 'test_Subs_printing', 'test_issue_15716', 'test_str_special_matrices', 'test_issue_14567', 'test_issue_21119_21460', 'test_Str', 'test_diffgeom', 'test_NDimArray', 'test_Predicate', 'test_AppliedPredicate'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-21612: resolved: False
+2026-01-09 06:35:16,723 - INFO - Attempting to stop container sweb.eval.sympy__sympy-21612.moracode-run-007...
+2026-01-09 06:35:31,864 - INFO - Attempting to remove container sweb.eval.sympy__sympy-21612.moracode-run-007...
+2026-01-09 06:35:31,890 - INFO - Container sweb.eval.sympy__sympy-21612.moracode-run-007 removed.

@@ -1,0 +1,106 @@
+diff --git a/django/core/cache/backends/db.py b/django/core/cache/backends/db.py
+index 33c79c5a14..21f004a690 100644
+--- a/django/core/cache/backends/db.py
++++ b/django/core/cache/backends/db.py
+@@ -267,9 +267,11 @@ class DatabaseCache(BaseDatabaseCache):
+                 cursor.execute(
+                     connection.ops.cache_key_culling_sql() % table,
+                     [cull_num])
+-                cursor.execute("DELETE FROM %s "
+-                               "WHERE cache_key < %%s" % table,
+-                               [cursor.fetchone()[0]])
++                cull_row = cursor.fetchone()
++                if cull_row:
++                    cursor.execute("DELETE FROM %s "
++                                   "WHERE cache_key < %%s" % table,
++                                   [cull_row[0]])
+ 
+     def clear(self):
+         db = router.db_for_write(self.cache_model_class)
+diff --git a/tests/cache/tests.py b/tests/cache/tests.py
+index d404475e16..1082089c26 100644
+--- a/tests/cache/tests.py
++++ b/tests/cache/tests.py
+@@ -1077,6 +1077,82 @@ class DBCacheWithTimeZoneTests(DBCacheTests):
+     pass
+ 
+ 
++@override_settings(CACHES=caches_setting_for_tests(
++    BACKEND='django.core.cache.backends.db.DatabaseCache',
++    LOCATION='test cache table'
++))
++class DBCacheCullTests(TransactionTestCase):
++    """
++    Tests for the _cull method to ensure it handles edge cases properly.
++    Specifically, this tests the fix for the issue where cursor.fetchone()
++    can return None during culling, causing 'NoneType' object is not
++    subscriptable error.
++    """
++    available_apps = ['cache']
++
++    def setUp(self):
++        super().setUp()
++        management.call_command('createcachetable', verbosity=0)
++
++    def tearDown(self):
++        super().tearDown()
++        with connection.cursor() as cursor:
++            table_name = connection.ops.quote_name('test cache table')
++            cursor.execute('DROP TABLE %s' % table_name)
++
++    def test_cull_with_no_culling_row_returned(self):
++        """
++        _cull should handle the case where the cache_key_culling_sql query
++        returns no rows (i.e., cursor.fetchone() returns None). This can
++        happen due to race conditions where rows are deleted between the
++        COUNT query and the culling query.
++        """
++        # Mock the cache_key_culling_sql to return no rows by using an offset
++        # larger than the number of entries
++        from django.core.cache.backends.db import DatabaseCache
++        from django.db import connections, router
++        from django.utils import timezone
++
++        # Add some entries to the cache
++        cache.set('key1', 'value1', 1000)
++        cache.set('key2', 'value2', 1000)
++
++        # Get the cache instance
++        db = router.db_for_write(cache.cache_model_class)
++        conn = connections[db]
++
++        with conn.cursor() as cursor:
++            now = timezone.now()
++            now = now.replace(microsecond=0)
++            # Call _cull with mocked cache_key_culling_sql that returns None
++            # by patching it to use a large offset
++            original_sql = conn.ops.cache_key_culling_sql()
++
++            # Manually simulate the _cull scenario where fetchone returns None
++            table = conn.ops.quote_name(cache._table)
++
++            # Perform the culling query with an offset that will return no rows
++            cursor.execute(
++                original_sql % table,
++                [1000000]  # Very large offset - no rows will be returned
++            )
++            cull_row = cursor.fetchone()
++
++            # Verify that fetchone returns None with large offset
++            self.assertIsNone(cull_row)
++
++            # Now test that _cull doesn't crash when this happens
++            # We'll do this by mocking the _max_entries to trigger culling
++            # and ensuring no exception is raised
++            original_max_entries = cache._max_entries
++            try:
++                cache._max_entries = 0  # Force culling on next set
++                # This should not raise 'NoneType' object is not subscriptable
++                cache.set('key3', 'value3', 1000)
++            finally:
++                cache._max_entries = original_max_entries
++
++
+ class DBCacheRouter:
+     """A router that puts the cache table on the 'other' database."""
+ 

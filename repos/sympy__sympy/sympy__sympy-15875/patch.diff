@@ -1,0 +1,86 @@
+diff --git a/sympy/core/add.py b/sympy/core/add.py
+index 83a5f2aedc..00594190fc 100644
+--- a/sympy/core/add.py
++++ b/sympy/core/add.py
+@@ -536,8 +536,7 @@ def _eval_is_zero(self):
+             return
+         nz = []
+         z = 0
+-        im_or_z = False
+-        im = False
++        im = []
+         for a in self.args:
+             if a.is_real:
+                 if a.is_zero:
+@@ -547,9 +546,9 @@ def _eval_is_zero(self):
+                 else:
+                     return
+             elif a.is_imaginary:
+-                im = True
++                im.append(a*S.ImaginaryUnit)
+             elif (S.ImaginaryUnit*a).is_real:
+-                im_or_z = True
++                im.append(a*S.ImaginaryUnit)
+             else:
+                 return
+         if z == len(self.args):
+@@ -558,10 +557,9 @@ def _eval_is_zero(self):
+             return None
+         b = self.func(*nz)
+         if b.is_zero:
+-            if not im_or_z and not im:
++            if not im:
+                 return True
+-            if im and not im_or_z:
+-                return False
++            return self.func(*im).is_zero
+         if b.is_zero is False:
+             return False
+ 
+diff --git a/sympy/core/tests/test_arit.py b/sympy/core/tests/test_arit.py
+index e2398a4e7c..58efb33145 100644
+--- a/sympy/core/tests/test_arit.py
++++ b/sympy/core/tests/test_arit.py
+@@ -1994,3 +1994,42 @@ def test_divmod():
+     assert divmod(x, y) == (x//y, x % y)
+     assert divmod(x, 3) == (x//3, x % 3)
+     assert divmod(3, x) == (3//x, 3 % x)
++
++
++class TestIssue15873:
++    """Tests for issue #15873: is_zero is incorrect on complex integer.
++
++    is_zero should return None if it cannot decide, but should never give
++    the wrong answer.
++    """
++
++    def test_is_zero_complex_expression(self):
++        # The main issue: -2*I + (1 + I)**2 should be zero
++        # because (1 + I)**2 = 1 + 2*I - 1 = 2*I
++        e = -2*I + (1 + I)**2
++        assert e.is_zero is True
++
++    def test_is_zero_imaginary_cancellation(self):
++        # Test that imaginary parts that cancel are correctly detected
++        assert (2*I - 2*I).is_zero is True
++        assert (I + I - 2*I).is_zero is True
++        assert (3*I - I - 2*I).is_zero is True
++
++    def test_is_zero_complex_with_real_zero(self):
++        # When real part is zero, imaginary parts should be checked
++        a = Dummy('a', zero=True)
++        assert (a + I - I).is_zero is True
++        assert (a + 2*I - 2*I).is_zero is True
++
++    def test_is_zero_non_zero_imaginary(self):
++        # When imaginary parts don't cancel, result should be False or None
++        assert (I).is_zero is False
++        assert (2*I).is_zero is False
++        assert (1 + I).is_zero is False
++
++    def test_is_zero_undetermined_imaginary(self):
++        # When we can't determine, should return None not False
++        r = Symbol('r', real=True)
++        # r*I could be zero if r is zero
++        a = Dummy('a', zero=True)
++        assert (a + r*I).is_zero is None

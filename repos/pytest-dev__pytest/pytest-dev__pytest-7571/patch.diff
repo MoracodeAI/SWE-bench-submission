@@ -1,0 +1,84 @@
+diff --git a/src/_pytest/logging.py b/src/_pytest/logging.py
+index 11031f2f2..1941a94df 100644
+--- a/src/_pytest/logging.py
++++ b/src/_pytest/logging.py
+@@ -346,6 +346,7 @@ class LogCaptureFixture:
+         self._item = item
+         # dict of log name -> log level
+         self._initial_logger_levels = {}  # type: Dict[Optional[str], int]
++        self._initial_handler_level = None  # type: Optional[int]
+ 
+     def _finalize(self) -> None:
+         """Finalizes the fixture.
+@@ -356,6 +357,9 @@ class LogCaptureFixture:
+         for logger_name, level in self._initial_logger_levels.items():
+             logger = logging.getLogger(logger_name)
+             logger.setLevel(level)
++        # restore handler level
++        if self._initial_handler_level is not None:
++            self.handler.setLevel(self._initial_handler_level)
+ 
+     @property
+     def handler(self) -> LogCaptureHandler:
+@@ -434,6 +438,9 @@ class LogCaptureFixture:
+         # save the original log-level to restore it during teardown
+         self._initial_logger_levels.setdefault(logger, logger_obj.level)
+         logger_obj.setLevel(level)
++        # save the original handler level if not already saved
++        if self._initial_handler_level is None:
++            self._initial_handler_level = self.handler.level
+         self.handler.setLevel(level)
+ 
+     @contextmanager
+diff --git a/testing/logging/test_fixture.py b/testing/logging/test_fixture.py
+index da5303302..e01b4e3d6 100644
+--- a/testing/logging/test_fixture.py
++++ b/testing/logging/test_fixture.py
+@@ -274,3 +274,47 @@ def test_log_report_captures_according_to_config_option_upon_failure(testdir):
+         ["*Print message*", "*INFO log message*", "*WARNING log message*"]
+     )
+     assert result.ret == 1
++
++
++class TestCaplogHandlerLevelRestoration:
++    """Tests for caplog handler level restoration after tests.
++
++    Issue: https://github.com/pytest-dev/pytest/issues/7571
++    The caplog fixture should restore the handler level after each test.
++    """
++
++    def test_caplog_handler_level_restored(self, testdir):
++        """Ensure that caplog.handler.level is restored after the test.
++
++        This is a regression test for the issue where caplog.set_level() would
++        set the handler level but not restore it at the end of the test.
++        """
++        testdir.makepyfile(
++            """
++            def test_foo(caplog):
++                caplog.set_level(42)
++
++            def test_bar(caplog):
++                # handler level should be restored to 0 (NOTSET)
++                assert caplog.handler.level == 0
++        """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*2 passed*"])
++
++    def test_caplog_handler_level_restored_after_multiple_set_level(self, testdir):
++        """Ensure handler level is restored even after multiple set_level calls."""
++        testdir.makepyfile(
++            """
++            def test_foo(caplog):
++                caplog.set_level(10)
++                caplog.set_level(20)
++                caplog.set_level(30)
++
++            def test_bar(caplog):
++                # handler level should be restored to 0 (NOTSET)
++                assert caplog.handler.level == 0
++        """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(["*2 passed*"])

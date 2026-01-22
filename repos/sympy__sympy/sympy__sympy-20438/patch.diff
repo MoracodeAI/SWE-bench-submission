@@ -1,0 +1,86 @@
+diff --git a/sympy/sets/handlers/issubset.py b/sympy/sets/handlers/issubset.py
+index fdca06025a..48f504dffd 100644
+--- a/sympy/sets/handlers/issubset.py
++++ b/sympy/sets/handlers/issubset.py
+@@ -1,7 +1,7 @@
+ from sympy import S, Symbol
+ from sympy.core.logic import fuzzy_and, fuzzy_bool, fuzzy_not, fuzzy_or
+ from sympy.core.relational import Eq
+-from sympy.sets.sets import FiniteSet, Interval, Set, Union
++from sympy.sets.sets import FiniteSet, Interval, ProductSet, Set, Union
+ from sympy.sets.fancysets import Complexes, Reals, Range, Rationals
+ from sympy.multipledispatch import dispatch
+ 
+@@ -133,3 +133,13 @@ def is_subset_sets(a, b): # noqa:F811
+ @dispatch(Rationals, Range)  # type: ignore # noqa:F811
+ def is_subset_sets(a, b): # noqa:F811
+     return False
++
++@dispatch(ProductSet, FiniteSet)  # type: ignore # noqa:F811
++def is_subset_sets(a_ps, b_fs): # noqa:F811
++    # A ProductSet is a subset of a FiniteSet iff every element in the
++    # ProductSet is contained in the FiniteSet. This only makes sense
++    # when the ProductSet is finite and iterable.
++    if a_ps.is_finite_set and a_ps.is_iterable:
++        from sympy.core.containers import Tuple
++        return fuzzy_and(b_fs._contains(Tuple(*e)) for e in a_ps)
++    return None
+diff --git a/sympy/sets/tests/test_sets.py b/sympy/sets/tests/test_sets.py
+index d29a046072..70c09e7132 100644
+--- a/sympy/sets/tests/test_sets.py
++++ b/sympy/sets/tests/test_sets.py
+@@ -1601,3 +1601,54 @@ def test_issue_20379():
+     #https://github.com/sympy/sympy/issues/20379
+     x = pi - 3.14159265358979
+     assert FiniteSet(x).evalf(2) == FiniteSet(Float('3.23108914886517e-15', 2))
++
++
++class TestProductSetIsSubset:
++    """Test class for ProductSet.is_subset fix.
++
++    This addresses the issue where ProductSet.is_subset(FiniteSet)
++    incorrectly returned None instead of the correct boolean value.
++    """
++
++    def test_productset_is_subset_finiteset_equal(self):
++        # ProductSet with same elements as FiniteSet should be subset
++        a = FiniteSet(1, 2)
++        b = ProductSet(a, a)
++        c = FiniteSet((1, 1), (1, 2), (2, 1), (2, 2))
++        assert b.is_subset(c) is True
++        assert c.is_subset(b) is True
++
++    def test_productset_is_subset_finiteset_proper_subset(self):
++        # ProductSet is proper subset of larger FiniteSet
++        a = FiniteSet(1, 2)
++        b = ProductSet(a, a)
++        c = FiniteSet((1, 1), (1, 2), (2, 1), (2, 2), (3, 3))
++        assert b.is_subset(c) is True
++        assert c.is_subset(b) is False
++
++    def test_productset_is_subset_finiteset_not_subset(self):
++        # ProductSet is not a subset when it has elements not in FiniteSet
++        a = FiniteSet(1, 2, 3)
++        b = ProductSet(a, a)  # 9 elements
++        c = FiniteSet((1, 1), (1, 2), (2, 1), (2, 2))  # 4 elements
++        assert b.is_subset(c) is False
++        assert c.is_subset(b) is True
++
++    def test_productset_is_subset_finiteset_empty(self):
++        # Empty ProductSet should be subset of any FiniteSet
++        a = FiniteSet(1, 2)
++        b = ProductSet(S.EmptySet, a)  # Empty ProductSet
++        c = FiniteSet((1, 1), (1, 2))
++        # ProductSet with EmptySet becomes EmptySet
++        assert b == S.EmptySet
++        assert b.is_subset(c) is True
++
++    def test_productset_is_subset_finiteset_single_element(self):
++        # Single element ProductSet
++        a = FiniteSet(1)
++        b = ProductSet(a, a)
++        c = FiniteSet((1, 1))
++        assert b.is_subset(c) is True
++        assert c.is_subset(b) is True
++
++

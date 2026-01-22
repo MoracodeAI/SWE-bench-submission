@@ -1,0 +1,67 @@
+diff --git a/src/_pytest/capture.py b/src/_pytest/capture.py
+index 25eab7fdf..53166499b 100644
+--- a/src/_pytest/capture.py
++++ b/src/_pytest/capture.py
+@@ -447,6 +447,11 @@ class EncodedFile(object):
+         """Ensure that file.name is a string."""
+         return repr(self.buffer)
+ 
++    @property
++    def mode(self):
++        """Ensure that file.mode does not include 'b'."""
++        return getattr(self.buffer, "mode", "").replace("b", "")
++
+     def __getattr__(self, name):
+         return getattr(object.__getattribute__(self, "buffer"), name)
+ 
+diff --git a/testing/test_capture.py b/testing/test_capture.py
+index 5d80eb63d..d2999e685 100644
+--- a/testing/test_capture.py
++++ b/testing/test_capture.py
+@@ -1574,3 +1574,46 @@ def test_typeerror_encodedfile_write(testdir):
+         )
+     else:
+         assert result_with_capture.ret == 0
++
++
++class TestEncodedFileModeProperty:
++    """Test that EncodedFile.mode does not include 'b' (binary).
++
++    This is a regression test for issue #5765 where youtube-dl and other
++    programs check 'b' in file.mode to decide whether to write bytes or str.
++    EncodedFile wraps a binary buffer but should present itself as a text-mode
++    file since its write() method only accepts str (not bytes) on Python 3.
++    """
++
++    def test_encodedfile_mode_no_binary(self):
++        """EncodedFile.mode should not contain 'b' (binary flag)."""
++        # Create a binary buffer to wrap
++        buffer = io.BytesIO()
++        # Simulate the typical binary mode from safe_text_dupfile
++        buffer.mode = "rb+"
++
++        ef = capture.EncodedFile(buffer, "utf-8")
++
++        # The buffer has binary mode
++        assert "b" in buffer.mode
++        # But EncodedFile should report text mode (no 'b')
++        assert "b" not in ef.mode
++        # The mode should be the same but with 'b' removed
++        assert ef.mode == "r+"
++
++    def test_encodedfile_mode_no_mode_attr(self):
++        """EncodedFile.mode should handle buffers without mode attribute."""
++        buffer = io.BytesIO()  # BytesIO has no 'mode' attribute
++        ef = capture.EncodedFile(buffer, "utf-8")
++
++        # Should return empty string when buffer has no mode
++        assert ef.mode == ""
++
++    def test_encodedfile_mode_write_only(self):
++        """EncodedFile.mode should work with write-only binary mode."""
++        buffer = io.BytesIO()
++        buffer.mode = "wb"
++
++        ef = capture.EncodedFile(buffer, "utf-8")
++
++        assert ef.mode == "w"

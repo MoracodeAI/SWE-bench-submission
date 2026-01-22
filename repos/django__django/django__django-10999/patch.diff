@@ -1,0 +1,67 @@
+diff --git a/django/utils/dateparse.py b/django/utils/dateparse.py
+index 8d08b7d1d3..a037758784 100644
+--- a/django/utils/dateparse.py
++++ b/django/utils/dateparse.py
+@@ -29,7 +29,7 @@ datetime_re = re.compile(
+ standard_duration_re = re.compile(
+     r'^'
+     r'(?:(?P<days>-?\d+) (days?, )?)?'
+-    r'((?:(?P<hours>-?\d+):)(?=\d+:\d+))?'
++    r'((?:(?P<hours>-?\d+):)(?=-?\d+:-?\d+))?'
+     r'(?:(?P<minutes>-?\d+):)?'
+     r'(?P<seconds>-?\d+)'
+     r'(?:\.(?P<microseconds>\d{1,6})\d{0,6})?'
+diff --git a/tests/utils_tests/test_dateparse.py b/tests/utils_tests/test_dateparse.py
+index 8d464278ce..de0b29d358 100644
+--- a/tests/utils_tests/test_dateparse.py
++++ b/tests/utils_tests/test_dateparse.py
+@@ -136,3 +136,49 @@ class DurationParseTests(unittest.TestCase):
+         for source, expected in test_values:
+             with self.subTest(source=source):
+                 self.assertEqual(parse_duration(source), expected)
++
++
++class NegativeDurationParseTests(unittest.TestCase):
++    """
++    Test parsing of negative durations with negative hours, minutes, and seconds.
++    This tests the fix for the regex lookahead in standard_duration_re that
++    previously didn't account for negative values in minutes and seconds.
++    """
++
++    def test_negative_hours_minutes_seconds(self):
++        """Test durations with all negative components using standard format."""
++        test_values = (
++            # hours:minutes:seconds with negative components
++            ('-1:-1:-1', timedelta(hours=-1, minutes=-1, seconds=-1)),
++            ('-10:-20:-30', timedelta(hours=-10, minutes=-20, seconds=-30)),
++            ('-5:-30:-45', timedelta(hours=-5, minutes=-30, seconds=-45)),
++        )
++        for source, expected in test_values:
++            with self.subTest(source=source):
++                self.assertEqual(parse_duration(source), expected)
++
++    def test_mixed_sign_components(self):
++        """Test durations with mixed positive and negative components."""
++        test_values = (
++            # Positive hours, negative minutes and seconds
++            ('1:-30:-45', timedelta(hours=1, minutes=-30, seconds=-45)),
++            # Negative hours, positive minutes and seconds
++            ('-1:30:45', timedelta(hours=-1, minutes=30, seconds=45)),
++            # Negative hours, negative minutes, positive seconds
++            ('-1:-30:45', timedelta(hours=-1, minutes=-30, seconds=45)),
++            # Negative hours, positive minutes, negative seconds
++            ('-1:30:-45', timedelta(hours=-1, minutes=30, seconds=-45)),
++        )
++        for source, expected in test_values:
++            with self.subTest(source=source):
++                self.assertEqual(parse_duration(source), expected)
++
++    def test_negative_with_microseconds(self):
++        """Test negative durations with microseconds."""
++        test_values = (
++            ('-1:-1:-1.123456', timedelta(hours=-1, minutes=-1, seconds=-1, microseconds=-123456)),
++            ('-10:-20:-30.5', timedelta(hours=-10, minutes=-20, seconds=-30, milliseconds=-500)),
++        )
++        for source, expected in test_values:
++            with self.subTest(source=source):
++                self.assertEqual(parse_duration(source), expected)

@@ -1,0 +1,386 @@
+diff --git a/pylint/lint/pylinter.py b/pylint/lint/pylinter.py
+index 53345a6b1..5bef85a01 100644
+--- a/pylint/lint/pylinter.py
++++ b/pylint/lint/pylinter.py
+@@ -31,7 +31,7 @@ from pylint.constants import (
+ )
+ from pylint.lint.base_options import _make_linter_options
+ from pylint.lint.caching import load_results, save_results
+-from pylint.lint.expand_modules import expand_modules
++from pylint.lint.expand_modules import _is_in_ignore_list_re, expand_modules
+ from pylint.lint.message_state_handler import _MessageStateHandler
+ from pylint.lint.parallel import check_parallel
+ from pylint.lint.report_functions import (
+@@ -564,8 +564,7 @@ class PyLinter(
+             if not msg.may_be_emitted():
+                 self._msgs_state[msg.msgid] = False
+ 
+-    @staticmethod
+-    def _discover_files(files_or_modules: Sequence[str]) -> Iterator[str]:
++    def _discover_files(self, files_or_modules: Sequence[str]) -> Iterator[str]:
+         """Discover python modules and packages in sub-directory.
+ 
+         Returns iterator of paths to discovered modules and packages.
+@@ -575,10 +574,24 @@ class PyLinter(
+                 os.path.join(something, "__init__.py")
+             ):
+                 skip_subtrees: list[str] = []
+-                for root, _, files in os.walk(something):
++                for root, _, files in os.walk(something, topdown=True):
+                     if any(root.startswith(s) for s in skip_subtrees):
+                         # Skip subtree of already discovered package.
+                         continue
++
++                    if (
++                        os.path.basename(root) in self.config.ignore
++                        or _is_in_ignore_list_re(
++                            os.path.basename(root), self.config.ignore_patterns
++                        )
++                        or _is_in_ignore_list_re(
++                            root,
++                            self.config.ignore_paths,
++                        )
++                    ):
++                        skip_subtrees.append(root)
++                        continue
++
+                     if "__init__.py" in files:
+                         skip_subtrees.append(root)
+                         yield root
+@@ -587,6 +600,13 @@ class PyLinter(
+                             os.path.join(root, file)
+                             for file in files
+                             if file.endswith(".py")
++                            and file not in self.config.ignore
++                            and not _is_in_ignore_list_re(
++                                file, self.config.ignore_patterns
++                            )
++                            and not _is_in_ignore_list_re(
++                                os.path.join(root, file), self.config.ignore_paths
++                            )
+                         )
+             else:
+                 yield something
+diff --git a/tests/lint/test_run_recursive.py b/tests/lint/test_run_recursive.py
+new file mode 100644
+index 000000000..4ee34b581
+--- /dev/null
++++ b/tests/lint/test_run_recursive.py
+@@ -0,0 +1,290 @@
++# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
++# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
++# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
++
++"""Tests for recursive mode with ignores in pylint."""
++
++from __future__ import annotations
++
++import os
++from os.path import join
++from pathlib import Path
++
++import pytest
++
++from pylint import testutils
++from pylint.testutils import create_files
++
++
++@pytest.fixture
++def tmpdir_with_ignore_structure(tmp_path: Path) -> Path:
++    """Create a directory structure with files to ignore."""
++    # Create directory structure for testing
++    # - base_directory/
++    #   - subdir/
++    #     - file.py
++    #   - .hidden/
++    #     - hidden_file.py
++    #   - ignored_dir/
++    #     - ignored_file.py
++    #   - another_ignored/
++    #     - another_file.py
++    #   - normal_file.py
++    
++    base_dir = tmp_path / "base_directory"
++    base_dir.mkdir()
++    
++    # Create a normal file in base
++    (base_dir / "normal_file.py").write_text("# normal file\nimport re\n")
++    
++    # Create a subdir with a file
++    subdir = base_dir / "subdir"
++    subdir.mkdir()
++    (subdir / "file.py").write_text("# subdir file\nimport re\n")
++    
++    # Create a hidden directory (starting with dot)
++    hidden_dir = base_dir / ".hidden"
++    hidden_dir.mkdir()
++    (hidden_dir / "hidden_file.py").write_text("# hidden file\nimport re\n")
++    
++    # Create an ignored directory
++    ignored_dir = base_dir / "ignored_dir"
++    ignored_dir.mkdir()
++    (ignored_dir / "ignored_file.py").write_text("# ignored file\nimport re\n")
++    
++    # Create another ignored directory
++    another_ignored = base_dir / "another_ignored"
++    another_ignored.mkdir()
++    (another_ignored / "another_file.py").write_text("# another ignored\nimport re\n")
++    
++    return base_dir
++
++
++class TestRecursiveIgnore:
++    """Tests for --recursive mode with ignore options."""
++
++    @staticmethod
++    def run_linter(args: list[str]) -> testutils.GenericTestReporter:
++        """Run pylint and return the reporter with collected messages."""
++        from pylint.lint import Run
++
++        reporter = testutils.GenericTestReporter()
++        try:
++            Run(args, reporter=reporter, exit=False)
++        except SystemExit:
++            pass
++        return reporter
++
++    def test_recursive_ignore_default_does_not_ignore_all_dotfiles(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that the default ignore-patterns (^\.#) only ignores emacs lock files.
++        
++        The default ignore-patterns is ^\.# which only matches emacs lock files,
++        NOT all dotfiles/directories. Hidden directories starting with just '.' 
++        are NOT ignored by default.
++        """
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        # Default patterns do NOT ignore all hidden directories, only emacs lock files
++        # So .hidden directory WILL be checked with default settings
++        paths = [msg.path for msg in reporter.messages]
++        # .hidden should be checked since default pattern only ignores .# files
++        assert any(".hidden" in p for p in paths), "Hidden directories are checked with default settings"
++
++    def test_recursive_ignore_ignores_directory(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore works with recursive mode."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore=ignored_dir",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        # Check that ignored_dir files are not in the messages
++        for msg in reporter.messages:
++            assert "ignored_dir" not in msg.path, f"ignored_dir should be ignored: {msg.path}"
++        
++        # But other directories should be checked
++        paths = [msg.path for msg in reporter.messages]
++        # Should have messages from non-ignored directories
++        assert any("subdir" in p or "normal_file" in p for p in paths), "Other files should be checked"
++
++    def test_recursive_ignore_ignores_multiple_directories(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore works with multiple directories."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore=ignored_dir,another_ignored",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        for msg in reporter.messages:
++            assert "ignored_dir" not in msg.path, f"ignored_dir should be ignored: {msg.path}"
++            assert "another_ignored" not in msg.path, f"another_ignored should be ignored: {msg.path}"
++
++    def test_recursive_ignore_patterns_ignores_directory(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore-patterns works with recursive mode."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore-patterns=^ignored.*",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        for msg in reporter.messages:
++            assert "ignored_dir" not in msg.path, f"ignored_dir should be ignored: {msg.path}"
++
++    def test_recursive_ignore_patterns_ignores_dotfiles(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore-patterns=^\\.  ignores hidden directories."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore-patterns=^\\..*",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        for msg in reporter.messages:
++            assert ".hidden" not in msg.path, f"Hidden directory should be ignored: {msg.path}"
++
++    def test_recursive_ignore_paths_ignores_directory(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore-paths works with recursive mode."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore-paths=.*/ignored_dir/.*",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        for msg in reporter.messages:
++            assert "ignored_dir" not in msg.path, f"ignored_dir should be ignored: {msg.path}"
++
++    def test_recursive_ignore_paths_ignores_nested_directory(
++        self, tmpdir_with_ignore_structure: Path
++    ) -> None:
++        """Test that --ignore-paths works with nested paths."""
++        reporter = self.run_linter(
++            [
++                "--recursive=y",
++                str(tmpdir_with_ignore_structure),
++                "--ignore-paths=.*/subdir/.*",
++                "--disable=all",
++                "--enable=unused-import",
++            ]
++        )
++        
++        for msg in reporter.messages:
++            assert "subdir" not in msg.path, f"subdir should be ignored: {msg.path}"
++
++
++class TestRecursiveIgnoreIntegration:
++    """Integration tests simulating the issue from the bug report."""
++
++    def test_recursive_ignore_issue_scenario(self, tmp_path: Path) -> None:
++        """Test the exact scenario from the bug report.
++        
++        From the issue:
++        ### .a/foo.py
++        # import re
++
++        ### bar.py
++        # import re
++
++        pylint --recursive=y .
++        pylint --recursive=y --ignore=.a .
++        pylint --recursive=y --ignore-paths=.a .
++        pylint --recursive=y --ignore-patterns="^\\.a" .
++        
++        All commands should ignore .a/foo.py, but only lint bar.py.
++        """
++        # Create the directory structure from the issue
++        (tmp_path / "bar.py").write_text("import re\n")
++        
++        dot_a_dir = tmp_path / ".a"
++        dot_a_dir.mkdir()
++        (dot_a_dir / "foo.py").write_text("import re\n")
++        
++        # Store original directory
++        original_dir = os.getcwd()
++        try:
++            os.chdir(tmp_path)
++            
++            # Test with --ignore=.a
++            from pylint.lint import Run
++            
++            reporter = testutils.GenericTestReporter()
++            try:
++                Run(
++                    ["--recursive=y", "--ignore=.a", ".", "--disable=all", "--enable=unused-import"],
++                    reporter=reporter,
++                    exit=False,
++                )
++            except SystemExit:
++                pass
++            
++            # Should only have messages from bar.py, not from .a/foo.py
++            for msg in reporter.messages:
++                assert ".a" not in msg.path, f".a directory should be ignored with --ignore: {msg.path}"
++            
++            # Test with --ignore-patterns
++            reporter2 = testutils.GenericTestReporter()
++            try:
++                Run(
++                    ["--recursive=y", "--ignore-patterns=^\\.a", ".", "--disable=all", "--enable=unused-import"],
++                    reporter=reporter2,
++                    exit=False,
++                )
++            except SystemExit:
++                pass
++            
++            for msg in reporter2.messages:
++                assert ".a" not in msg.path, f".a directory should be ignored with --ignore-patterns: {msg.path}"
++            
++            # Test with --ignore-paths
++            reporter3 = testutils.GenericTestReporter()
++            try:
++                Run(
++                    ["--recursive=y", "--ignore-paths=.*\\.a.*", ".", "--disable=all", "--enable=unused-import"],
++                    reporter=reporter3,
++                    exit=False,
++                )
++            except SystemExit:
++                pass
++            
++            for msg in reporter3.messages:
++                assert ".a" not in msg.path, f".a directory should be ignored with --ignore-paths: {msg.path}"
++                
++        finally:
++            os.chdir(original_dir)
+diff --git a/tests/lint/unittest_expand_modules.py b/tests/lint/unittest_expand_modules.py
+index 15f72d0c5..df67360dc 100644
+--- a/tests/lint/unittest_expand_modules.py
++++ b/tests/lint/unittest_expand_modules.py
+@@ -77,6 +77,14 @@ test_caching = {
+     "path": str(TEST_DIRECTORY / "lint/test_caching.py"),
+ }
+ 
++test_run_recursive = {
++    "basename": "lint",
++    "basepath": INIT_PATH,
++    "isarg": False,
++    "name": "lint.test_run_recursive",
++    "path": str(TEST_DIRECTORY / "lint/test_run_recursive.py"),
++}
++
+ 
+ init_of_package = {
+     "basename": "lint",
+@@ -109,6 +117,7 @@ class TestExpandModules(CheckerTestCase):
+                     init_of_package,
+                     test_caching,
+                     test_pylinter,
++                    test_run_recursive,
+                     test_utils,
+                     this_file_from_init,
+                     unittest_lint,

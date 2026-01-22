@@ -1,0 +1,48 @@
+diff --git a/django/db/models/query_utils.py b/django/db/models/query_utils.py
+index 0caa165e15..6917820604 100644
+--- a/django/db/models/query_utils.py
++++ b/django/db/models/query_utils.py
+@@ -217,6 +217,7 @@ class RegisterLookupMixin:
+         if lookup_name is None:
+             lookup_name = lookup.lookup_name
+         del cls.class_lookups[lookup_name]
++        cls._clear_cached_lookups()
+ 
+ 
+ def select_related_descend(field, restricted, requested, load_fields, reverse=False):
+diff --git a/tests/custom_lookups/tests.py b/tests/custom_lookups/tests.py
+index 1cf99b8300..5abfa5e667 100644
+--- a/tests/custom_lookups/tests.py
++++ b/tests/custom_lookups/tests.py
+@@ -645,3 +645,31 @@ class SubqueryTransformTests(TestCase):
+                 id__in=Author.objects.filter(age__div3=2)
+             )
+             self.assertSequenceEqual(qs, [a2])
++
++
++class UnregisterLookupCacheTests(SimpleTestCase):
++    """Tests that _unregister_lookup properly clears the lookup cache."""
++
++    def test_unregister_lookup_clears_cache(self):
++        """
++        _unregister_lookup() should clear the lookup cache so that
++        subsequent calls to get_lookups() do not return stale results.
++        """
++        field = Article._meta.get_field("author")
++
++        # Ensure the cache is populated
++        field.get_lookups.cache_clear()
++        self.assertNotIn("exactly", field.get_lookups())
++
++        # Register the lookup
++        models.ForeignObject.register_lookup(Exactly)
++        try:
++            # Verify lookup is present in cache
++            self.assertIn("exactly", field.get_lookups())
++        finally:
++            # Unregister the lookup - this should clear the cache
++            models.ForeignObject._unregister_lookup(Exactly)
++
++        # The lookup should no longer be in get_lookups() because
++        # _unregister_lookup clears the cache
++        self.assertNotIn("exactly", field.get_lookups())

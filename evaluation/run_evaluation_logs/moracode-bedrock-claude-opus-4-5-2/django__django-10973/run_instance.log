@@ -1,0 +1,276 @@
+2026-01-09 05:50:07,143 - INFO - Creating container for django__django-10973...
+2026-01-09 05:50:07,270 - INFO - Container for django__django-10973 created: 19fcdaea13c2702bca3c28fe4e6a3aec1c5cabb4498b4be79dc1dc0381c0fe0f
+2026-01-09 05:50:07,404 - INFO - Container for django__django-10973 started: 19fcdaea13c2702bca3c28fe4e6a3aec1c5cabb4498b4be79dc1dc0381c0fe0f
+2026-01-09 05:50:07,406 - INFO - Intermediate patch for django__django-10973 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-10973/patch.diff, now applying to container...
+2026-01-09 05:50:07,522 - INFO - >>>>> Applied Patch:
+Checking patch django/db/backends/postgresql/client.py...
+Checking patch tests/dbshell/test_postgresql.py...
+Applied patch django/db/backends/postgresql/client.py cleanly.
+Applied patch tests/dbshell/test_postgresql.py cleanly.
+
+2026-01-09 05:50:11,943 - INFO - Git diff before:
+diff --git a/django/db/backends/postgresql/client.py b/django/db/backends/postgresql/client.py
+index 7fca6eff30..55d97c90f3 100644
+--- a/django/db/backends/postgresql/client.py
++++ b/django/db/backends/postgresql/client.py
+@@ -2,17 +2,9 @@ import os
+ import signal
+ import subprocess
+ 
+-from django.core.files.temp import NamedTemporaryFile
+ from django.db.backends.base.client import BaseDatabaseClient
+ 
+ 
+-def _escape_pgpass(txt):
+-    """
+-    Escape a fragment of a PostgreSQL .pgpass file.
+-    """
+-    return txt.replace('\\', '\\\\').replace(':', '\\:')
+-
+-
+ class DatabaseClient(BaseDatabaseClient):
+     executable_name = 'psql'
+ 
+@@ -34,38 +26,19 @@ class DatabaseClient(BaseDatabaseClient):
+             args += ['-p', str(port)]
+         args += [dbname]
+ 
+-        temp_pgpass = None
++        env = None
++        if passwd:
++            env = os.environ.copy()
++            env['PGPASSWORD'] = passwd
++
+         sigint_handler = signal.getsignal(signal.SIGINT)
+         try:
+-            if passwd:
+-                # Create temporary .pgpass file.
+-                temp_pgpass = NamedTemporaryFile(mode='w+')
+-                try:
+-                    print(
+-                        _escape_pgpass(host) or '*',
+-                        str(port) or '*',
+-                        _escape_pgpass(dbname) or '*',
+-                        _escape_pgpass(user) or '*',
+-                        _escape_pgpass(passwd),
+-                        file=temp_pgpass,
+-                        sep=':',
+-                        flush=True,
+-                    )
+-                    os.environ['PGPASSFILE'] = temp_pgpass.name
+-                except UnicodeEncodeError:
+-                    # If the current locale can't encode the data, let the
+-                    # user input the password manually.
+-                    pass
+             # Allow SIGINT to pass to psql to abort queries.
+             signal.signal(signal.SIGINT, signal.SIG_IGN)
+-            subprocess.check_call(args)
++            subprocess.run(args, env=env, check=True)
+         finally:
+             # Restore the original SIGINT handler.
+             signal.signal(signal.SIGINT, sigint_handler)
+-            if temp_pgpass:
+-                temp_pgpass.close()
+-                if 'PGPASSFILE' in os.environ:  # unit tests need cleanup
+-                    del os.environ['PGPASSFILE']
+ 
+     def runshell(self):
+         DatabaseClient.runshell_db(self.connection.get_connection_params())
+diff --git a/tests/dbshell/test_postgresql.py b/tests/dbshell/test_postgresql.py
+index 0d4f28554d..9f7575427f 100644
+--- a/tests/dbshell/test_postgresql.py
++++ b/tests/dbshell/test_postgresql.py
+@@ -114,3 +114,115 @@ class PostgreSqlDbshellCommandTestCase(SimpleTestCase):
+             DatabaseClient.runshell_db({})
+         # dbshell restores the original handler.
+         self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
++
++
++class PostgreSqlDbshellCommandWithPGPASSWORDTestCase(SimpleTestCase):
++    """
++    Tests for the PostgreSQL database client using subprocess.run with PGPASSWORD.
++    """
++
++    def _run_it(self, dbinfo):
++        """
++        Invokes runshell_db while mocking subprocess.run. Returns a 2-tuple:
++        - The command line list
++        - The PGPASSWORD from the env dict, or None.
++        """
++        def _mock_subprocess_run(*args, env=None, **kwargs):
++            self.subprocess_args = list(*args)
++            self.pgpassword = env.get('PGPASSWORD') if env else None
++            return mock.MagicMock(returncode=0)
++
++        self.subprocess_args = None
++        self.pgpassword = None
++        with mock.patch('subprocess.run', new=_mock_subprocess_run):
++            DatabaseClient.runshell_db(dbinfo)
++        return self.subprocess_args, self.pgpassword
++
++    def test_basic(self):
++        self.assertEqual(
++            self._run_it({
++                'database': 'dbname',
++                'user': 'someuser',
++                'password': 'somepassword',
++                'host': 'somehost',
++                'port': '444',
++            }), (
++                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
++                'somepassword',
++            )
++        )
++
++    def test_nopass(self):
++        self.assertEqual(
++            self._run_it({
++                'database': 'dbname',
++                'user': 'someuser',
++                'host': 'somehost',
++                'port': '444',
++            }), (
++                ['psql', '-U', 'someuser', '-h', 'somehost', '-p', '444', 'dbname'],
++                None,
++            )
++        )
++
++    def test_column(self):
++        """Special characters like colons in passwords are passed directly."""
++        self.assertEqual(
++            self._run_it({
++                'database': 'dbname',
++                'user': 'some:user',
++                'password': 'some:password',
++                'host': '::1',
++                'port': '444',
++            }), (
++                ['psql', '-U', 'some:user', '-h', '::1', '-p', '444', 'dbname'],
++                'some:password',
++            )
++        )
++
++    def test_escape_characters(self):
++        """Backslashes in passwords are passed directly."""
++        self.assertEqual(
++            self._run_it({
++                'database': 'dbname',
++                'user': 'some\\user',
++                'password': 'some\\password',
++                'host': 'somehost',
++                'port': '444',
++            }), (
++                ['psql', '-U', 'some\\user', '-h', 'somehost', '-p', '444', 'dbname'],
++                'some\\password',
++            )
++        )
++
++    def test_accent(self):
++        """Non-ASCII characters in passwords are passed directly."""
++        username = 'rôle'
++        password = 'sésame'
++        self.assertEqual(
++            self._run_it({
++                'database': 'dbname',
++                'user': username,
++                'password': password,
++                'host': 'somehost',
++                'port': '444',
++            }), (
++                ['psql', '-U', username, '-h', 'somehost', '-p', '444', 'dbname'],
++                password,
++            )
++        )
++
++    def test_sigint_handler(self):
++        """SIGINT is ignored in Python and passed to psql to abort queries."""
++        def _mock_subprocess_run(*args, **kwargs):
++            handler = signal.getsignal(signal.SIGINT)
++            self.assertEqual(handler, signal.SIG_IGN)
++            return mock.MagicMock(returncode=0)
++
++        sigint_handler = signal.getsignal(signal.SIGINT)
++        # The default handler isn't SIG_IGN.
++        self.assertNotEqual(sigint_handler, signal.SIG_IGN)
++        with mock.patch('subprocess.run', new=_mock_subprocess_run):
++            DatabaseClient.runshell_db({})
++        # dbshell restores the original handler.
++        self.assertEqual(sigint_handler, signal.getsignal(signal.SIGINT))
+2026-01-09 05:50:11,943 - INFO - Eval script for django__django-10973 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-10973/eval.sh; copying to container...
+2026-01-09 05:50:19,008 - INFO - Test runtime: 7.02 seconds
+2026-01-09 05:50:19,008 - INFO - Test output for django__django-10973 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-10973/test_output.txt
+2026-01-09 05:50:19,061 - INFO - Git diff after:
+diff --git a/django/db/backends/postgresql/client.py b/django/db/backends/postgresql/client.py
+index 7fca6eff30..55d97c90f3 100644
+--- a/django/db/backends/postgresql/client.py
++++ b/django/db/backends/postgresql/client.py
+@@ -2,17 +2,9 @@ import os
+ import signal
+ import subprocess
+ 
+-from django.core.files.temp import NamedTemporaryFile
+ from django.db.backends.base.client import BaseDatabaseClient
+ 
+ 
+-def _escape_pgpass(txt):
+-    """
+-    Escape a fragment of a PostgreSQL .pgpass file.
+-    """
+-    return txt.replace('\\', '\\\\').replace(':', '\\:')
+-
+-
+ class DatabaseClient(BaseDatabaseClient):
+     executable_name = 'psql'
+ 
+@@ -34,38 +26,19 @@ class DatabaseClient(BaseDatabaseClient):
+             args += ['-p', str(port)]
+         args += [dbname]
+ 
+-        temp_pgpass = None
++        env = None
++        if passwd:
++            env = os.environ.copy()
++            env['PGPASSWORD'] = passwd
++
+         sigint_handler = signal.getsignal(signal.SIGINT)
+         try:
+-            if passwd:
+-                # Create temporary .pgpass file.
+-                temp_pgpass = NamedTemporaryFile(mode='w+')
+-                try:
+-                    print(
+-                        _escape_pgpass(host) or '*',
+-                        str(port) or '*',
+-                        _escape_pgpass(dbname) or '*',
+-                        _escape_pgpass(user) or '*',
+-                        _escape_pgpass(passwd),
+-                        file=temp_pgpass,
+-                        sep=':',
+-                        flush=True,
+-                    )
+-                    os.environ['PGPASSFILE'] = temp_pgpass.name
+-                except UnicodeEncodeError:
+-                    # If the current locale can't encode the data, let the
+-                    # user input the password manually.
+-                    pass
+             # Allow SIGINT to pass to psql to abort queries.
+             signal.signal(signal.SIGINT, signal.SIG_IGN)
+-            subprocess.check_call(args)
++            subprocess.run(args, env=env, check=True)
+         finally:
+             # Restore the original SIGINT handler.
+             signal.signal(signal.SIGINT, sigint_handler)
+-            if temp_pgpass:
+-                temp_pgpass.close()
+-                if 'PGPASSFILE' in os.environ:  # unit tests need cleanup
+-                    del os.environ['PGPASSFILE']
+ 
+     def runshell(self):
+         DatabaseClient.runshell_db(self.connection.get_connection_params())
+2026-01-09 05:50:19,061 - INFO - Git diff changed after running eval script
+2026-01-09 05:50:19,061 - INFO - Grading answer for django__django-10973...
+2026-01-09 05:50:19,061 - INFO - report: {'django__django-10973': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_accent (dbshell.test_postgresql.PostgreSqlDbshellCommandTestCase)', 'test_basic (dbshell.test_postgresql.PostgreSqlDbshellCommandTestCase)', 'test_column (dbshell.test_postgresql.PostgreSqlDbshellCommandTestCase)', 'SIGINT is ignored in Python and passed to psql to abort quries.'], 'failure': ['test_nopass (dbshell.test_postgresql.PostgreSqlDbshellCommandTestCase)']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-10973: resolved: False
+2026-01-09 05:50:19,062 - INFO - Attempting to stop container sweb.eval.django__django-10973.moracode-run-007...
+2026-01-09 05:50:34,219 - INFO - Attempting to remove container sweb.eval.django__django-10973.moracode-run-007...
+2026-01-09 05:50:34,286 - INFO - Container sweb.eval.django__django-10973.moracode-run-007 removed.

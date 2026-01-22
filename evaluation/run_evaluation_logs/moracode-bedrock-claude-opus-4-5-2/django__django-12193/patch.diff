@@ -1,0 +1,56 @@
+diff --git a/django/forms/widgets.py b/django/forms/widgets.py
+index 6fe220bea7..d83d63c169 100644
+--- a/django/forms/widgets.py
++++ b/django/forms/widgets.py
+@@ -522,9 +522,7 @@ class CheckboxInput(Input):
+ 
+     def get_context(self, name, value, attrs):
+         if self.check_test(value):
+-            if attrs is None:
+-                attrs = {}
+-            attrs['checked'] = True
++            attrs = {**(attrs or {}), 'checked': True}
+         return super().get_context(name, value, attrs)
+ 
+     def value_from_datadict(self, data, files, name):
+diff --git a/tests/forms_tests/widget_tests/test_checkboxinput.py b/tests/forms_tests/widget_tests/test_checkboxinput.py
+index 6483b7f211..840f6b2933 100644
+--- a/tests/forms_tests/widget_tests/test_checkboxinput.py
++++ b/tests/forms_tests/widget_tests/test_checkboxinput.py
+@@ -89,3 +89,36 @@ class CheckboxInputTest(WidgetTest):
+     def test_value_omitted_from_data(self):
+         self.assertIs(self.widget.value_omitted_from_data({'field': 'value'}, {}, 'field'), False)
+         self.assertIs(self.widget.value_omitted_from_data({}, {}, 'field'), False)
++
++
++class CheckboxInputAttrMutationTest(WidgetTest):
++    """
++    Tests for CheckboxInput not mutating the attrs dict passed to get_context().
++    Regression test for the issue where SplitArrayField with BooleanField always
++    has widgets checked after the first True value.
++    """
++    widget = CheckboxInput()
++
++    def test_get_context_does_not_mutate_attrs(self):
++        """
++        CheckboxInput.get_context() should not modify the attrs dict passed to it.
++        """
++        attrs = {'class': 'my-class'}
++        original_attrs = attrs.copy()
++        # Render with a True value (should add 'checked')
++        self.widget.get_context('name', True, attrs)
++        # attrs should not be modified
++        self.assertEqual(attrs, original_attrs)
++
++    def test_get_context_with_true_then_false(self):
++        """
++        When calling get_context() multiple times with the same attrs dict,
++        a True value should not cause subsequent False values to be checked.
++        """
++        attrs = {'id': 'test-id'}
++        # First call with True value
++        ctx1 = self.widget.get_context('field_0', True, attrs)
++        self.assertIn('checked', ctx1['widget']['attrs'])
++        # Second call with False value - should NOT be checked
++        ctx2 = self.widget.get_context('field_1', False, attrs)
++        self.assertNotIn('checked', ctx2['widget']['attrs'])

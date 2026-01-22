@@ -1,0 +1,174 @@
+diff --git a/sympy/sets/conditionset.py b/sympy/sets/conditionset.py
+index 118eda6f77..9e69356581 100644
+--- a/sympy/sets/conditionset.py
++++ b/sympy/sets/conditionset.py
+@@ -243,7 +243,13 @@ def _eval_subs(self, old, new):
+         cond = self.condition.subs(old, new)
+         base = self.base_set.subs(old, new)
+         if cond is S.true:
+-            return ConditionSet(new, Contains(new, base), base)
++            # If the condition is true, normally we return the base set.
++            # However, if new is a Symbol, we need to check if it could be
++            # in the base_set. This handles the case where Symbol assumptions
++            # caused the condition to evaluate to True.
++            if isinstance(new, Symbol):
++                return ConditionSet(new, Contains(new, base), base)
++            return base
+         return self.func(self.sym, cond, base)
+ 
+     def dummy_eq(self, other, symbol=None):
+diff --git a/sympy/sets/tests/test_conditionset_subs_imageset.py b/sympy/sets/tests/test_conditionset_subs_imageset.py
+new file mode 100644
+index 0000000000..502dcf84ea
+--- /dev/null
++++ b/sympy/sets/tests/test_conditionset_subs_imageset.py
+@@ -0,0 +1,149 @@
++"""
++Tests for ConditionSet.subs() behavior with ImageSet base sets.
++
++This module specifically tests the fix for the issue where subs on a
++ConditionSet with an ImageSet base set was incorrectly substituting
++the dummy symbol when the condition evaluates to True.
++
++Issue: Strange/wrong behaviour of subs with ConditionSet / ImageSet
++When a ConditionSet has an ImageSet as its base set, and subs is called
++with a value that makes the condition True, the result should be the
++substituted base set, not a malformed ConditionSet.
++"""
++
++from sympy import (Symbol, S, Rational, pi, Lambda, Interval, FiniteSet,
++                   asin, Abs, imageset)
++from sympy.sets import ConditionSet, Contains, ImageSet
++
++
++class TestConditionSetSubsImageSet:
++    """Test class for ConditionSet.subs() with ImageSet base sets."""
++
++    def test_subs_conditionset_imageset_condition_becomes_true(self):
++        """
++        Test that when subs makes the condition True, the result is the
++        substituted base set, not a malformed ConditionSet.
++        
++        This was the main bug: ConditionSet(x, Contains(y, Interval(-1,1)), 
++        ImageSet(Lambda(n, 2*n*pi + asin(y)), S.Integers)).subs(y, 1/3)
++        incorrectly returned a ConditionSet with 1/3 as the dummy symbol.
++        """
++        n = Symbol('n')
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        # Create ImageSet with parameter y
++        img = imageset(Lambda(n, 2*n*pi + asin(y)), S.Integers)
++        
++        # Create ConditionSet with condition on y
++        cs = ConditionSet(x, Contains(y, Interval(-1, 1)), img)
++        
++        # Substitute y = 1/3 (condition becomes True since 1/3 is in [-1, 1])
++        result = cs.subs(y, Rational(1, 3))
++        
++        # Expected: the substituted ImageSet
++        expected = imageset(Lambda(n, 2*n*pi + asin(Rational(1, 3))), S.Integers)
++        
++        assert result == expected
++        # Make sure it's not a ConditionSet anymore
++        assert isinstance(result, ImageSet)
++
++    def test_subs_conditionset_imageset_condition_stays_symbolic(self):
++        """
++        Test that when subs doesn't make the condition True (stays symbolic),
++        the result is still a valid ConditionSet with substituted base.
++        """
++        n = Symbol('n')
++        x = Symbol('x')
++        y = Symbol('y')
++        z = Symbol('z')
++        
++        # Create ImageSet with parameter y
++        img = imageset(Lambda(n, 2*n*pi + asin(y)), S.Integers)
++        
++        # Create ConditionSet with condition on y
++        cs = ConditionSet(x, Contains(y, Interval(-1, 1)), img)
++        
++        # Substitute y = z (condition stays symbolic)
++        result = cs.subs(y, z)
++        
++        # Result should still be a ConditionSet
++        assert isinstance(result, ConditionSet)
++        # The dummy symbol should still be x
++        assert result.sym == x
++        # The condition should have z instead of y
++        assert result.condition == Contains(z, Interval(-1, 1))
++
++    def test_subs_conditionset_finiteset_condition_becomes_true(self):
++        """
++        Test that the existing behavior with FiniteSet base still works.
++        This was already working before the fix.
++        """
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        # This example from solveset_real(Abs(x) - y, x)
++        fs = FiniteSet(-y, y)
++        cs = ConditionSet(x, Contains(y, Interval(0, S.Infinity)), fs)
++        
++        # Substitute y = 1/3
++        result = cs.subs(y, Rational(1, 3))
++        
++        # Expected: FiniteSet(-1/3, 1/3)
++        expected = FiniteSet(-Rational(1, 3), Rational(1, 3))
++        
++        assert result == expected
++
++    def test_subs_conditionset_condition_becomes_false(self):
++        """
++        Test that when condition becomes False, the result is EmptySet.
++        """
++        n = Symbol('n')
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        # Create ImageSet
++        img = imageset(Lambda(n, 2*n*pi + asin(y)), S.Integers)
++        
++        # Create ConditionSet with condition that y > 2
++        cs = ConditionSet(x, y > 2, img)
++        
++        # Substitute y = 1 (condition becomes 1 > 2 which is False)
++        result = cs.subs(y, 1)
++        
++        # Result should be EmptySet
++        assert result == S.EmptySet
++
++    def test_subs_preserves_xreplace_equivalence(self):
++        """
++        Test that subs gives the same result as xreplace when condition
++        becomes True.
++        """
++        n = Symbol('n')
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        img = imageset(Lambda(n, 2*n*pi + asin(y)), S.Integers)
++        cs = ConditionSet(x, Contains(y, Interval(-1, 1)), img)
++        
++        result_subs = cs.subs(y, Rational(1, 3))
++        result_xreplace = cs.xreplace({y: Rational(1, 3)})
++        
++        assert result_subs == result_xreplace
++
++    def test_subs_preserves_simultaneous_equivalence(self):
++        """
++        Test that subs gives the same result as subs with simultaneous=True
++        when condition becomes True.
++        """
++        n = Symbol('n')
++        x = Symbol('x')
++        y = Symbol('y')
++        
++        img = imageset(Lambda(n, 2*n*pi + asin(y)), S.Integers)
++        cs = ConditionSet(x, Contains(y, Interval(-1, 1)), img)
++        
++        result_subs = cs.subs(y, Rational(1, 3))
++        result_simultaneous = cs.subs({y: Rational(1, 3)}, simultaneous=True)
++        
++        assert result_subs == result_simultaneous

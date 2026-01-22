@@ -1,0 +1,56 @@
+diff --git a/src/_pytest/logging.py b/src/_pytest/logging.py
+index a4f4214b1..6e1855e95 100644
+--- a/src/_pytest/logging.py
++++ b/src/_pytest/logging.py
+@@ -440,7 +440,9 @@ class LogCaptureFixture:
+ 
+     def clear(self) -> None:
+         """Reset the list of log records and the captured log text."""
+-        self.handler.reset()
++        self.handler.records.clear()
++        self.handler.stream.seek(0)
++        self.handler.stream.truncate()
+ 
+     def set_level(self, level: Union[int, str], logger: Optional[str] = None) -> None:
+         """Set the level of a logger for the duration of a test.
+diff --git a/testing/logging/test_fixture.py b/testing/logging/test_fixture.py
+index bcb20de58..bbd4ba843 100644
+--- a/testing/logging/test_fixture.py
++++ b/testing/logging/test_fixture.py
+@@ -268,6 +268,36 @@ def test_caplog_captures_despite_exception(pytester: Pytester) -> None:
+     assert result.ret == 1
+ 
+ 
++class TestCapturelogGetRecordsAndClearConflict:
++    """Test for issue where caplog.get_records and caplog.clear conflict.
++
++    When caplog.clear() is called, caplog.get_records() should also be cleared
++    and continue to work correctly (stay in sync with caplog.records).
++    """
++
++    def test_get_records_and_clear_consistency(self, caplog) -> None:
++        """Test that get_records() stays in sync with records after clear()."""
++        caplog.set_level(logging.INFO)
++
++        # Initially both should be empty
++        assert caplog.get_records("call") == caplog.records == []
++
++        # After logging, both should have the same record
++        logger.info("test message")
++        assert caplog.get_records("call") == caplog.records
++        assert len(caplog.records) == 1
++
++        # After clear(), both should be empty again
++        caplog.clear()
++        assert caplog.get_records("call") == caplog.records == []
++
++        # After logging again, both should have the new record
++        logger.info("second test message")
++        assert caplog.get_records("call") == caplog.records
++        assert len(caplog.records) == 1
++        assert caplog.records[0].message == "second test message"
++
++
+ def test_log_report_captures_according_to_config_option_upon_failure(
+     pytester: Pytester,
+ ) -> None:

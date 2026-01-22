@@ -1,0 +1,53 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index d157c291ef..5edbbd376f 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -83,7 +83,7 @@ def model_to_dict(instance, fields=None, exclude=None):
+     for f in chain(opts.concrete_fields, opts.private_fields, opts.many_to_many):
+         if not getattr(f, 'editable', False):
+             continue
+-        if fields and f.name not in fields:
++        if fields is not None and f.name not in fields:
+             continue
+         if exclude and f.name in exclude:
+             continue
+diff --git a/tests/model_forms/tests.py b/tests/model_forms/tests.py
+index f4f3169bc1..ba432fa8db 100644
+--- a/tests/model_forms/tests.py
++++ b/tests/model_forms/tests.py
+@@ -2912,3 +2912,35 @@ class ModelToDictTests(TestCase):
+         # If data were a QuerySet, it would be reevaluated here and give "red"
+         # instead of the original value.
+         self.assertEqual(data, [blue])
++
++
++class ModelToDictEmptyFieldsTests(TestCase):
++    """
++    Tests for model_to_dict() with empty fields list.
++    Regression test for the fix where model_to_dict(instance, fields=[])
++    should return an empty dict instead of all fields.
++    """
++    def test_empty_list_fields_returns_empty_dict(self):
++        """
++        model_to_dict() should return an empty dict when fields=[] is passed.
++        """
++        writer = Writer.objects.create(name='Test Writer')
++        result = model_to_dict(writer, fields=[])
++        self.assertEqual(result, {})
++
++    def test_empty_tuple_fields_returns_empty_dict(self):
++        """
++        model_to_dict() should return an empty dict when fields=() is passed.
++        """
++        writer = Writer.objects.create(name='Test Writer')
++        result = model_to_dict(writer, fields=())
++        self.assertEqual(result, {})
++
++    def test_none_fields_returns_all_fields(self):
++        """
++        model_to_dict() should return all fields when fields=None (the default).
++        """
++        writer = Writer.objects.create(name='Test Writer')
++        result = model_to_dict(writer, fields=None)
++        self.assertIn('name', result)
++        self.assertEqual(result['name'], 'Test Writer')

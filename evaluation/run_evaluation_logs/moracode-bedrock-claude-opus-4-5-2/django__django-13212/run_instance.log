@@ -1,0 +1,531 @@
+2026-01-09 05:58:30,482 - INFO - Creating container for django__django-13212...
+2026-01-09 05:58:30,564 - INFO - Container for django__django-13212 created: ba63f06e478f0d29703a753bf440d1b05c0c332eec024ee70e7ad0bea0020ef5
+2026-01-09 05:58:30,688 - INFO - Container for django__django-13212 started: ba63f06e478f0d29703a753bf440d1b05c0c332eec024ee70e7ad0bea0020ef5
+2026-01-09 05:58:30,688 - INFO - Intermediate patch for django__django-13212 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13212/patch.diff, now applying to container...
+2026-01-09 05:58:30,804 - INFO - >>>>> Applied Patch:
+Checking patch django/core/validators.py...
+Checking patch tests/validators/tests.py...
+Applied patch django/core/validators.py cleanly.
+Applied patch tests/validators/tests.py cleanly.
+
+2026-01-09 05:58:36,844 - INFO - Git diff before:
+diff --git a/django/core/validators.py b/django/core/validators.py
+index 84b4f31ec7..830b533848 100644
+--- a/django/core/validators.py
++++ b/django/core/validators.py
+@@ -48,7 +48,7 @@ class RegexValidator:
+         regex_matches = self.regex.search(str(value))
+         invalid_input = regex_matches if self.inverse_match else not regex_matches
+         if invalid_input:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def __eq__(self, other):
+         return (
+@@ -100,11 +100,11 @@ class URLValidator(RegexValidator):
+ 
+     def __call__(self, value):
+         if not isinstance(value, str):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+         # Check if the scheme is valid.
+         scheme = value.split('://')[0].lower()
+         if scheme not in self.schemes:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         # Then check full URL
+         try:
+@@ -115,7 +115,7 @@ class URLValidator(RegexValidator):
+                 try:
+                     scheme, netloc, path, query, fragment = urlsplit(value)
+                 except ValueError:  # for example, "Invalid IPv6 URL"
+-                    raise ValidationError(self.message, code=self.code)
++                    raise ValidationError(self.message, code=self.code, params={'value': value})
+                 try:
+                     netloc = punycode(netloc)  # IDN -> ACE
+                 except UnicodeError:  # invalid domain part
+@@ -132,14 +132,14 @@ class URLValidator(RegexValidator):
+                 try:
+                     validate_ipv6_address(potential_ip)
+                 except ValidationError:
+-                    raise ValidationError(self.message, code=self.code)
++                    raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         # The maximum length of a full host name is 253 characters per RFC 1034
+         # section 3.1. It's defined to be 255 bytes or less, but this includes
+         # one byte for the length of the name and one byte for the trailing dot
+         # that's used to indicate absolute names in DNS.
+         if len(urlsplit(value).netloc) > 253:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+ 
+ integer_validator = RegexValidator(
+@@ -208,12 +208,12 @@ class EmailValidator:
+ 
+     def __call__(self, value):
+         if not value or '@' not in value:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         user_part, domain_part = value.rsplit('@', 1)
+ 
+         if not self.user_regex.match(user_part):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         if (domain_part not in self.domain_allowlist and
+                 not self.validate_domain_part(domain_part)):
+@@ -225,7 +225,7 @@ class EmailValidator:
+             else:
+                 if self.validate_domain_part(domain_part):
+                     return
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def validate_domain_part(self, domain_part):
+         if self.domain_regex.match(domain_part):
+@@ -272,12 +272,12 @@ def validate_ipv4_address(value):
+     try:
+         ipaddress.IPv4Address(value)
+     except ValueError:
+-        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid')
++        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid', params={'value': value})
+ 
+ 
+ def validate_ipv6_address(value):
+     if not is_valid_ipv6_address(value):
+-        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid')
++        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid', params={'value': value})
+ 
+ 
+ def validate_ipv46_address(value):
+@@ -287,7 +287,7 @@ def validate_ipv46_address(value):
+         try:
+             validate_ipv6_address(value)
+         except ValidationError:
+-            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid')
++            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid', params={'value': value})
+ 
+ 
+ ip_address_validator_map = {
+@@ -438,7 +438,7 @@ class DecimalValidator:
+     def __call__(self, value):
+         digit_tuple, exponent = value.as_tuple()[1:]
+         if exponent in {'F', 'n', 'N'}:
+-            raise ValidationError(self.messages['invalid'])
++            raise ValidationError(self.messages['invalid'], code='invalid', params={'value': value})
+         if exponent >= 0:
+             # A positive exponent adds that many trailing zeros.
+             digits = len(digit_tuple) + exponent
+@@ -460,20 +460,20 @@ class DecimalValidator:
+             raise ValidationError(
+                 self.messages['max_digits'],
+                 code='max_digits',
+-                params={'max': self.max_digits},
++                params={'max': self.max_digits, 'value': value},
+             )
+         if self.decimal_places is not None and decimals > self.decimal_places:
+             raise ValidationError(
+                 self.messages['max_decimal_places'],
+                 code='max_decimal_places',
+-                params={'max': self.decimal_places},
++                params={'max': self.decimal_places, 'value': value},
+             )
+         if (self.max_digits is not None and self.decimal_places is not None and
+                 whole_digits > (self.max_digits - self.decimal_places)):
+             raise ValidationError(
+                 self.messages['max_whole_digits'],
+                 code='max_whole_digits',
+-                params={'max': (self.max_digits - self.decimal_places)},
++                params={'max': (self.max_digits - self.decimal_places), 'value': value},
+             )
+ 
+     def __eq__(self, other):
+@@ -509,7 +509,8 @@ class FileExtensionValidator:
+                 code=self.code,
+                 params={
+                     'extension': extension,
+-                    'allowed_extensions': ', '.join(self.allowed_extensions)
++                    'allowed_extensions': ', '.join(self.allowed_extensions),
++                    'value': value,
+                 }
+             )
+ 
+@@ -550,7 +551,7 @@ class ProhibitNullCharactersValidator:
+ 
+     def __call__(self, value):
+         if '\x00' in str(value):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def __eq__(self, other):
+         return (
+diff --git a/tests/validators/tests.py b/tests/validators/tests.py
+index d6d013c026..23e14fc60f 100644
+--- a/tests/validators/tests.py
++++ b/tests/validators/tests.py
+@@ -550,3 +550,97 @@ class DeprecationTests(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(RemovedInDjango41Warning, msg):
+             validator.domain_whitelist = ['mydomain']
++
++
++class TestValidatorValueInErrorMessage(SimpleTestCase):
++    """
++    Tests that validators include the provided value in ValidationError params
++    so that custom error messages can use %(value)s placeholder.
++    """
++
++    def test_regex_validator_value_in_message(self):
++        v = RegexValidator(r'^[0-9]+$', message='"%(value)s" is not a valid number.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid" is not a valid number.')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_email_validator_value_in_message(self):
++        v = EmailValidator(message='"%(value)s" is not a valid email.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid-email')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid-email" is not a valid email.')
++        self.assertEqual(cm.exception.params['value'], 'invalid-email')
++
++    def test_url_validator_value_in_message(self):
++        v = URLValidator(message='"%(value)s" is not a valid URL.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid-url')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid-url" is not a valid URL.')
++        self.assertEqual(cm.exception.params['value'], 'invalid-url')
++
++    def test_validate_integer_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_integer('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv4_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv4_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv6_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv6_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv46_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv46_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_decimal_validator_value_in_message(self):
++        v = DecimalValidator(max_digits=2, decimal_places=1)
++        with self.assertRaises(ValidationError) as cm:
++            v(Decimal('100'))
++        self.assertEqual(cm.exception.params['value'], Decimal('100'))
++
++    def test_file_extension_validator_value_in_message(self):
++        v = FileExtensionValidator(['txt'])
++        with self.assertRaises(ValidationError) as cm:
++            v(ContentFile('contents', name='file.jpg'))
++        self.assertIn('value', cm.exception.params)
++
++    def test_prohibit_null_characters_validator_value_in_message(self):
++        v = ProhibitNullCharactersValidator(message='Null characters in %(value)s')
++        with self.assertRaises(ValidationError) as cm:
++            v('\x00test')
++        self.assertEqual(cm.exception.params['value'], '\x00test')
++
++    def test_min_value_validator_value_in_message(self):
++        v = MinValueValidator(10, message='%(value)s is too small.')
++        with self.assertRaises(ValidationError) as cm:
++            v(5)
++        self.assertEqual(cm.exception.params['value'], 5)
++        self.assertEqual(cm.exception.message % cm.exception.params, '5 is too small.')
++
++    def test_max_value_validator_value_in_message(self):
++        v = MaxValueValidator(10, message='%(value)s is too large.')
++        with self.assertRaises(ValidationError) as cm:
++            v(15)
++        self.assertEqual(cm.exception.params['value'], 15)
++        self.assertEqual(cm.exception.message % cm.exception.params, '15 is too large.')
++
++    def test_min_length_validator_value_in_message(self):
++        v = MinLengthValidator(5, message='"%(value)s" is too short.')
++        with self.assertRaises(ValidationError) as cm:
++            v('abc')
++        self.assertEqual(cm.exception.params['value'], 'abc')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"abc" is too short.')
++
++    def test_max_length_validator_value_in_message(self):
++        v = MaxLengthValidator(5, message='"%(value)s" is too long.')
++        with self.assertRaises(ValidationError) as cm:
++            v('abcdefgh')
++        self.assertEqual(cm.exception.params['value'], 'abcdefgh')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"abcdefgh" is too long.')
+2026-01-09 05:58:36,844 - INFO - Eval script for django__django-13212 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13212/eval.sh; copying to container...
+2026-01-09 05:58:44,498 - INFO - Test runtime: 7.62 seconds
+2026-01-09 05:58:44,499 - INFO - Test output for django__django-13212 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13212/test_output.txt
+2026-01-09 05:58:44,553 - INFO - Git diff after:
+diff --git a/django/core/validators.py b/django/core/validators.py
+index 84b4f31ec7..830b533848 100644
+--- a/django/core/validators.py
++++ b/django/core/validators.py
+@@ -48,7 +48,7 @@ class RegexValidator:
+         regex_matches = self.regex.search(str(value))
+         invalid_input = regex_matches if self.inverse_match else not regex_matches
+         if invalid_input:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def __eq__(self, other):
+         return (
+@@ -100,11 +100,11 @@ class URLValidator(RegexValidator):
+ 
+     def __call__(self, value):
+         if not isinstance(value, str):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+         # Check if the scheme is valid.
+         scheme = value.split('://')[0].lower()
+         if scheme not in self.schemes:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         # Then check full URL
+         try:
+@@ -115,7 +115,7 @@ class URLValidator(RegexValidator):
+                 try:
+                     scheme, netloc, path, query, fragment = urlsplit(value)
+                 except ValueError:  # for example, "Invalid IPv6 URL"
+-                    raise ValidationError(self.message, code=self.code)
++                    raise ValidationError(self.message, code=self.code, params={'value': value})
+                 try:
+                     netloc = punycode(netloc)  # IDN -> ACE
+                 except UnicodeError:  # invalid domain part
+@@ -132,14 +132,14 @@ class URLValidator(RegexValidator):
+                 try:
+                     validate_ipv6_address(potential_ip)
+                 except ValidationError:
+-                    raise ValidationError(self.message, code=self.code)
++                    raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         # The maximum length of a full host name is 253 characters per RFC 1034
+         # section 3.1. It's defined to be 255 bytes or less, but this includes
+         # one byte for the length of the name and one byte for the trailing dot
+         # that's used to indicate absolute names in DNS.
+         if len(urlsplit(value).netloc) > 253:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+ 
+ integer_validator = RegexValidator(
+@@ -208,12 +208,12 @@ class EmailValidator:
+ 
+     def __call__(self, value):
+         if not value or '@' not in value:
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         user_part, domain_part = value.rsplit('@', 1)
+ 
+         if not self.user_regex.match(user_part):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+         if (domain_part not in self.domain_allowlist and
+                 not self.validate_domain_part(domain_part)):
+@@ -225,7 +225,7 @@ class EmailValidator:
+             else:
+                 if self.validate_domain_part(domain_part):
+                     return
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def validate_domain_part(self, domain_part):
+         if self.domain_regex.match(domain_part):
+@@ -272,12 +272,12 @@ def validate_ipv4_address(value):
+     try:
+         ipaddress.IPv4Address(value)
+     except ValueError:
+-        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid')
++        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid', params={'value': value})
+ 
+ 
+ def validate_ipv6_address(value):
+     if not is_valid_ipv6_address(value):
+-        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid')
++        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid', params={'value': value})
+ 
+ 
+ def validate_ipv46_address(value):
+@@ -287,7 +287,7 @@ def validate_ipv46_address(value):
+         try:
+             validate_ipv6_address(value)
+         except ValidationError:
+-            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid')
++            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid', params={'value': value})
+ 
+ 
+ ip_address_validator_map = {
+@@ -438,7 +438,7 @@ class DecimalValidator:
+     def __call__(self, value):
+         digit_tuple, exponent = value.as_tuple()[1:]
+         if exponent in {'F', 'n', 'N'}:
+-            raise ValidationError(self.messages['invalid'])
++            raise ValidationError(self.messages['invalid'], code='invalid', params={'value': value})
+         if exponent >= 0:
+             # A positive exponent adds that many trailing zeros.
+             digits = len(digit_tuple) + exponent
+@@ -460,20 +460,20 @@ class DecimalValidator:
+             raise ValidationError(
+                 self.messages['max_digits'],
+                 code='max_digits',
+-                params={'max': self.max_digits},
++                params={'max': self.max_digits, 'value': value},
+             )
+         if self.decimal_places is not None and decimals > self.decimal_places:
+             raise ValidationError(
+                 self.messages['max_decimal_places'],
+                 code='max_decimal_places',
+-                params={'max': self.decimal_places},
++                params={'max': self.decimal_places, 'value': value},
+             )
+         if (self.max_digits is not None and self.decimal_places is not None and
+                 whole_digits > (self.max_digits - self.decimal_places)):
+             raise ValidationError(
+                 self.messages['max_whole_digits'],
+                 code='max_whole_digits',
+-                params={'max': (self.max_digits - self.decimal_places)},
++                params={'max': (self.max_digits - self.decimal_places), 'value': value},
+             )
+ 
+     def __eq__(self, other):
+@@ -509,7 +509,8 @@ class FileExtensionValidator:
+                 code=self.code,
+                 params={
+                     'extension': extension,
+-                    'allowed_extensions': ', '.join(self.allowed_extensions)
++                    'allowed_extensions': ', '.join(self.allowed_extensions),
++                    'value': value,
+                 }
+             )
+ 
+@@ -550,7 +551,7 @@ class ProhibitNullCharactersValidator:
+ 
+     def __call__(self, value):
+         if '\x00' in str(value):
+-            raise ValidationError(self.message, code=self.code)
++            raise ValidationError(self.message, code=self.code, params={'value': value})
+ 
+     def __eq__(self, other):
+         return (
+diff --git a/tests/validators/tests.py b/tests/validators/tests.py
+index d6d013c026..23e14fc60f 100644
+--- a/tests/validators/tests.py
++++ b/tests/validators/tests.py
+@@ -550,3 +550,97 @@ class DeprecationTests(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(RemovedInDjango41Warning, msg):
+             validator.domain_whitelist = ['mydomain']
++
++
++class TestValidatorValueInErrorMessage(SimpleTestCase):
++    """
++    Tests that validators include the provided value in ValidationError params
++    so that custom error messages can use %(value)s placeholder.
++    """
++
++    def test_regex_validator_value_in_message(self):
++        v = RegexValidator(r'^[0-9]+$', message='"%(value)s" is not a valid number.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid" is not a valid number.')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_email_validator_value_in_message(self):
++        v = EmailValidator(message='"%(value)s" is not a valid email.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid-email')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid-email" is not a valid email.')
++        self.assertEqual(cm.exception.params['value'], 'invalid-email')
++
++    def test_url_validator_value_in_message(self):
++        v = URLValidator(message='"%(value)s" is not a valid URL.')
++        with self.assertRaises(ValidationError) as cm:
++            v('invalid-url')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"invalid-url" is not a valid URL.')
++        self.assertEqual(cm.exception.params['value'], 'invalid-url')
++
++    def test_validate_integer_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_integer('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv4_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv4_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv6_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv6_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_validate_ipv46_address_value_in_message(self):
++        with self.assertRaises(ValidationError) as cm:
++            validate_ipv46_address('invalid')
++        self.assertEqual(cm.exception.params['value'], 'invalid')
++
++    def test_decimal_validator_value_in_message(self):
++        v = DecimalValidator(max_digits=2, decimal_places=1)
++        with self.assertRaises(ValidationError) as cm:
++            v(Decimal('100'))
++        self.assertEqual(cm.exception.params['value'], Decimal('100'))
++
++    def test_file_extension_validator_value_in_message(self):
++        v = FileExtensionValidator(['txt'])
++        with self.assertRaises(ValidationError) as cm:
++            v(ContentFile('contents', name='file.jpg'))
++        self.assertIn('value', cm.exception.params)
++
++    def test_prohibit_null_characters_validator_value_in_message(self):
++        v = ProhibitNullCharactersValidator(message='Null characters in %(value)s')
++        with self.assertRaises(ValidationError) as cm:
++            v('\x00test')
++        self.assertEqual(cm.exception.params['value'], '\x00test')
++
++    def test_min_value_validator_value_in_message(self):
++        v = MinValueValidator(10, message='%(value)s is too small.')
++        with self.assertRaises(ValidationError) as cm:
++            v(5)
++        self.assertEqual(cm.exception.params['value'], 5)
++        self.assertEqual(cm.exception.message % cm.exception.params, '5 is too small.')
++
++    def test_max_value_validator_value_in_message(self):
++        v = MaxValueValidator(10, message='%(value)s is too large.')
++        with self.assertRaises(ValidationError) as cm:
++            v(15)
++        self.assertEqual(cm.exception.params['value'], 15)
++        self.assertEqual(cm.exception.message % cm.exception.params, '15 is too large.')
++
++    def test_min_length_validator_value_in_message(self):
++        v = MinLengthValidator(5, message='"%(value)s" is too short.')
++        with self.assertRaises(ValidationError) as cm:
++            v('abc')
++        self.assertEqual(cm.exception.params['value'], 'abc')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"abc" is too short.')
++
++    def test_max_length_validator_value_in_message(self):
++        v = MaxLengthValidator(5, message='"%(value)s" is too long.')
++        with self.assertRaises(ValidationError) as cm:
++            v('abcdefgh')
++        self.assertEqual(cm.exception.params['value'], 'abcdefgh')
++        self.assertEqual(cm.exception.message % cm.exception.params, '"abcdefgh" is too long.')
+2026-01-09 05:58:44,553 - INFO - Grading answer for django__django-13212...
+2026-01-09 05:58:44,553 - INFO - report: {'django__django-13212': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_value_placeholder_with_char_field (forms_tests.tests.test_validators.ValidatorCustomMessageTests)', 'test_value_placeholder_with_integer_field (forms_tests.tests.test_validators.ValidatorCustomMessageTests)', 'test_value_placeholder_with_null_character (forms_tests.tests.test_validators.ValidatorCustomMessageTests)'], 'failure': ['test_value_placeholder_with_decimal_field (forms_tests.tests.test_validators.ValidatorCustomMessageTests)', 'test_value_placeholder_with_file_field (forms_tests.tests.test_validators.ValidatorCustomMessageTests)']}, 'PASS_TO_PASS': {'success': ['test_all_errors_get_reported (forms_tests.tests.test_validators.TestFieldWithValidators)', 'test_field_validators_can_be_any_iterable (forms_tests.tests.test_validators.TestFieldWithValidators)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13212: resolved: False
+2026-01-09 05:58:44,553 - INFO - Attempting to stop container sweb.eval.django__django-13212.moracode-run-007...
+2026-01-09 05:58:59,827 - INFO - Attempting to remove container sweb.eval.django__django-13212.moracode-run-007...
+2026-01-09 05:58:59,861 - INFO - Container sweb.eval.django__django-13212.moracode-run-007 removed.

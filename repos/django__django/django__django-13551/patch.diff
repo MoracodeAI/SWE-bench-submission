@@ -1,0 +1,90 @@
+diff --git a/django/contrib/auth/tokens.py b/django/contrib/auth/tokens.py
+index 93e2d71af2..5eeadd6cdb 100644
+--- a/django/contrib/auth/tokens.py
++++ b/django/contrib/auth/tokens.py
+@@ -85,6 +85,8 @@ class PasswordResetTokenGenerator:
+            same password is chosen, due to password salting).
+         2. The last_login field will usually be updated very shortly after
+            a password reset.
++        3. The email field is included so that a change to the email address
++           will invalidate the token.
+         Failing those things, settings.PASSWORD_RESET_TIMEOUT eventually
+         invalidates the token.
+ 
+@@ -94,7 +96,9 @@ class PasswordResetTokenGenerator:
+         # Truncate microseconds so that tokens are consistent even if the
+         # database doesn't support microseconds.
+         login_timestamp = '' if user.last_login is None else user.last_login.replace(microsecond=0, tzinfo=None)
+-        return str(user.pk) + user.password + str(login_timestamp) + str(timestamp)
++        email_field = user.get_email_field_name()
++        email = getattr(user, email_field, '') or ''
++        return str(user.pk) + user.password + str(login_timestamp) + str(timestamp) + email
+ 
+     def _num_seconds(self, dt):
+         return int((dt - datetime(2001, 1, 1)).total_seconds())
+diff --git a/tests/auth_tests/test_tokens.py b/tests/auth_tests/test_tokens.py
+index bba435be84..7d8c089fbf 100644
+--- a/tests/auth_tests/test_tokens.py
++++ b/tests/auth_tests/test_tokens.py
+@@ -110,3 +110,61 @@ class TokenGeneratorTest(TestCase):
+         legacy_token = p_old_generator.make_token(user)
+         self.assertIs(p_old_generator.check_token(user, legacy_token), True)
+         self.assertIs(p_new_generator.check_token(user, legacy_token), True)
++
++
++class TokenGeneratorEmailChangeTest(TestCase):
++    """
++    Tests for password reset token invalidation when user's email changes.
++    """
++
++    def test_token_invalid_after_email_change(self):
++        """
++        Changing the user's email address invalidates the password reset token.
++        """
++        user = User.objects.create_user('emailtestuser', 'original@example.com', 'testpw')
++        p0 = PasswordResetTokenGenerator()
++        tk1 = p0.make_token(user)
++        # Token is valid before email change
++        self.assertIs(p0.check_token(user, tk1), True)
++        # Change email
++        user.email = 'new@example.com'
++        user.save()
++        # Token should now be invalid
++        self.assertIs(p0.check_token(user, tk1), False)
++
++    def test_token_valid_if_email_unchanged(self):
++        """
++        Token remains valid if email is not changed.
++        """
++        user = User.objects.create_user('emailtestuser2', 'unchanged@example.com', 'testpw')
++        p0 = PasswordResetTokenGenerator()
++        tk1 = p0.make_token(user)
++        # Token is valid
++        self.assertIs(p0.check_token(user, tk1), True)
++        # Refresh from db (email unchanged)
++        user.refresh_from_db()
++        # Token should still be valid
++        self.assertIs(p0.check_token(user, tk1), True)
++
++    def test_token_with_empty_email(self):
++        """
++        Token generation works for users with empty email.
++        """
++        user = User.objects.create_user('noemailuser', '', 'testpw')
++        p0 = PasswordResetTokenGenerator()
++        tk1 = p0.make_token(user)
++        self.assertIs(p0.check_token(user, tk1), True)
++
++    def test_token_invalid_after_email_set_for_first_time(self):
++        """
++        Setting email for the first time invalidates existing token.
++        """
++        user = User.objects.create_user('noemailuser2', '', 'testpw')
++        p0 = PasswordResetTokenGenerator()
++        tk1 = p0.make_token(user)
++        self.assertIs(p0.check_token(user, tk1), True)
++        # Set email for the first time
++        user.email = 'newemail@example.com'
++        user.save()
++        # Token should now be invalid
++        self.assertIs(p0.check_token(user, tk1), False)

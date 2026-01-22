@@ -1,0 +1,139 @@
+diff --git a/lib/matplotlib/figure.py b/lib/matplotlib/figure.py
+index dab2bc4a5a..4c3a6ed627 100644
+--- a/lib/matplotlib/figure.py
++++ b/lib/matplotlib/figure.py
+@@ -2276,10 +2276,47 @@ class SubFigure(FigureBase):
+         gs = self._subplotspec.get_gridspec()
+         wr = np.asarray(gs.get_width_ratios())
+         hr = np.asarray(gs.get_height_ratios())
+-        dx = wr[self._subplotspec.colspan].sum() / wr.sum()
+-        dy = hr[self._subplotspec.rowspan].sum() / hr.sum()
+-        x0 = wr[:self._subplotspec.colspan.start].sum() / wr.sum()
+-        y0 = 1 - hr[:self._subplotspec.rowspan.stop].sum() / hr.sum()
++        nrows, ncols = gs.get_geometry()
++
++        # Get wspace and hspace from the gridspec if specified
++        # (these may have been passed to subfigures())
++        wspace = getattr(gs, 'wspace', None) or 0
++        hspace = getattr(gs, 'hspace', None) or 0
++
++        # Calculate cell dimensions accounting for wspace/hspace
++        # Similar logic to GridSpecBase.get_grid_positions but with
++        # left=0, right=1, bottom=0, top=1 (no outer margins for subfigures)
++
++        # Calculate cell heights and accumulated positions
++        cell_h = 1.0 / (nrows + hspace * (nrows - 1))
++        sep_h = hspace * cell_h
++        norm_h = cell_h * nrows / hr.sum()
++        cell_heights = hr * norm_h
++        sep_heights = [0] + ([sep_h] * (nrows - 1))
++        cell_hs = np.cumsum(np.column_stack([sep_heights, cell_heights]).flat)
++        fig_tops, fig_bottoms = (1 - cell_hs).reshape((-1, 2)).T
++
++        # Calculate cell widths and accumulated positions
++        cell_w = 1.0 / (ncols + wspace * (ncols - 1))
++        sep_w = wspace * cell_w
++        norm_w = cell_w * ncols / wr.sum()
++        cell_widths = wr * norm_w
++        sep_widths = [0] + ([sep_w] * (ncols - 1))
++        cell_ws = np.cumsum(np.column_stack([sep_widths, cell_widths]).flat)
++        fig_lefts, fig_rights = (0 + cell_ws).reshape((-1, 2)).T
++
++        # Get the position for this subplotspec
++        colspan = self._subplotspec.colspan
++        rowspan = self._subplotspec.rowspan
++
++        fig_left = fig_lefts[colspan].min()
++        fig_right = fig_rights[colspan].max()
++        fig_bottom = fig_bottoms[rowspan].min()
++        fig_top = fig_tops[rowspan].max()
++
++        x0, y0 = fig_left, fig_bottom
++        dx, dy = fig_right - fig_left, fig_top - fig_bottom
++
+         if self.bbox_relative is None:
+             self.bbox_relative = Bbox.from_bounds(x0, y0, dx, dy)
+         else:
+diff --git a/lib/matplotlib/tests/test_figure.py b/lib/matplotlib/tests/test_figure.py
+index 474331bf91..e119ca0a44 100644
+--- a/lib/matplotlib/tests/test_figure.py
++++ b/lib/matplotlib/tests/test_figure.py
+@@ -1611,3 +1611,78 @@ def test_get_constrained_layout_pads():
+     fig = plt.figure(layout=mpl.layout_engine.ConstrainedLayoutEngine(**params))
+     with pytest.warns(PendingDeprecationWarning, match="will be deprecated"):
+         assert fig.get_constrained_layout_pads() == expected
++
++
++class TestSubfigureWspaceHspace:
++    """Test that wspace and hspace work correctly in subfigures."""
++
++    def test_subfigure_wspace_effect(self):
++        # Test that wspace parameter affects subfigure positions
++        fig1 = plt.figure(figsize=(10, 4))
++        subfigs1 = fig1.subfigures(1, 2, wspace=0)
++
++        fig2 = plt.figure(figsize=(10, 4))
++        subfigs2 = fig2.subfigures(1, 2, wspace=0.5)
++
++        # With wspace=0, subfigures should be adjacent
++        # With wspace=0.5, there should be a gap between them
++        # The gap means the right edge of subfig[0] and left edge of subfig[1]
++        # should differ more with larger wspace
++        fig1.draw_without_rendering()
++        fig2.draw_without_rendering()
++
++        # subfig[0] should be narrower with larger wspace
++        assert subfigs1[0].bbox.width > subfigs2[0].bbox.width
++        # The right edge of subfig[0] should be further right with wspace=0
++        assert subfigs1[0].bbox.x1 > subfigs2[0].bbox.x1
++        plt.close('all')
++
++    def test_subfigure_hspace_effect(self):
++        # Test that hspace parameter affects subfigure positions
++        fig1 = plt.figure(figsize=(4, 10))
++        subfigs1 = fig1.subfigures(2, 1, hspace=0)
++
++        fig2 = plt.figure(figsize=(4, 10))
++        subfigs2 = fig2.subfigures(2, 1, hspace=0.5)
++
++        fig1.draw_without_rendering()
++        fig2.draw_without_rendering()
++
++        # With hspace=0, subfigures should be adjacent vertically
++        # With hspace=0.5, there should be a gap
++        # subfig[0] is top row, subfig[1] is bottom row
++        # Each subfigure should be shorter with larger hspace
++        assert subfigs1[0].bbox.height > subfigs2[0].bbox.height
++        plt.close('all')
++
++    def test_subfigure_wspace_hspace_grid(self):
++        # Test with a 2x2 grid of subfigures
++        fig = plt.figure(figsize=(8, 8))
++        subfigs = fig.subfigures(2, 2, wspace=0.2, hspace=0.3)
++        fig.draw_without_rendering()
++
++        # Verify that there is horizontal space between columns
++        # subfigs[0, 0] right edge should not touch subfigs[0, 1] left edge
++        gap_h = subfigs[0, 1].bbox.x0 - subfigs[0, 0].bbox.x1
++        assert gap_h > 0
++
++        # Verify that there is vertical space between rows
++        # subfigs[0, 0] bottom edge should not touch subfigs[1, 0] top edge
++        gap_v = subfigs[0, 0].bbox.y0 - subfigs[1, 0].bbox.y1
++        assert gap_v > 0
++        plt.close('all')
++
++    def test_subfigure_no_spacing_vs_spacing(self):
++        # Verify exact positions differ with vs without spacing
++        fig_no_space = plt.figure(figsize=(8, 8))
++        subfigs_no = fig_no_space.subfigures(2, 2, wspace=0, hspace=0)
++        fig_no_space.draw_without_rendering()
++
++        fig_space = plt.figure(figsize=(8, 8))
++        subfigs_yes = fig_space.subfigures(2, 2, wspace=0.1, hspace=0.1)
++        fig_space.draw_without_rendering()
++
++        # With spacing, subfigures should be smaller than without spacing
++        assert subfigs_yes[0, 0].bbox.width < subfigs_no[0, 0].bbox.width
++        assert subfigs_yes[0, 0].bbox.height < subfigs_no[0, 0].bbox.height
++        plt.close('all')

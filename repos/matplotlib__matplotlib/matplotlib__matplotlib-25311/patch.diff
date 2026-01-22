@@ -1,0 +1,139 @@
+diff --git a/lib/matplotlib/offsetbox.py b/lib/matplotlib/offsetbox.py
+index 1dee8a23d9..7592bc26a5 100644
+--- a/lib/matplotlib/offsetbox.py
++++ b/lib/matplotlib/offsetbox.py
+@@ -1514,6 +1514,35 @@ class DraggableBase:
+                 'button_release_event', self.on_release),
+         ]
+ 
++    def __getstate__(self):
++        state = self.__dict__.copy()
++        # The canvas cannot be pickled, but will be set after unpickling
++        # by the referenced artist (legend, or annotation).
++        state.pop('canvas')
++        # The callback IDs are only valid for the canvas they were
++        # registered with; they will be reconnected on unpickle.
++        state.pop('cids')
++        return state
++
++    def __setstate__(self, state):
++        self.__dict__.update(state)
++        # During unpickling, ref_artist.figure may not be set yet, so
++        # we set canvas to None and cids to empty. They will be
++        # reconnected lazily when needed.
++        self.canvas = None
++        self.cids = []
++
++    def _ensure_connected(self):
++        """Ensure callbacks are connected to the canvas."""
++        if self.canvas is None and self.ref_artist.figure is not None:
++            self.canvas = self.ref_artist.figure.canvas
++            self.cids = [
++                self.canvas.callbacks._connect_picklable(
++                    'pick_event', self.on_pick),
++                self.canvas.callbacks._connect_picklable(
++                    'button_release_event', self.on_release),
++            ]
++
+     def on_motion(self, evt):
+         if self._check_still_parented() and self.got_artist:
+             dx = evt.x - self.mouse_x
+@@ -1528,6 +1557,7 @@ class DraggableBase:
+                 self.canvas.draw()
+ 
+     def on_pick(self, evt):
++        self._ensure_connected()
+         if self._check_still_parented() and evt.artist == self.ref_artist:
+             self.mouse_x = evt.mouseevent.x
+             self.mouse_y = evt.mouseevent.y
+@@ -1558,6 +1588,7 @@ class DraggableBase:
+             self.disconnect()
+             return False
+         else:
++            self._ensure_connected()
+             return True
+ 
+     def disconnect(self):
+diff --git a/lib/matplotlib/tests/test_pickle_draggable.py b/lib/matplotlib/tests/test_pickle_draggable.py
+new file mode 100644
+index 0000000000..50fde13956
+--- /dev/null
++++ b/lib/matplotlib/tests/test_pickle_draggable.py
+@@ -0,0 +1,77 @@
++"""Tests for pickling figures with draggable legends and annotations."""
++
++import pickle
++from io import BytesIO
++
++import matplotlib.pyplot as plt
++
++
++class TestPickleDraggable:
++    """Test class for pickling draggable elements."""
++
++    def test_pickle_figure_with_draggable_legend(self):
++        """Test that a figure with a draggable legend can be pickled."""
++        fig, ax = plt.subplots()
++        ax.plot([0, 1, 2, 3, 4], [0, 1, 4, 9, 16], label="quadratic")
++        ax.plot([0, 1, 2, 3, 4], [0, 1, 2, 3, 4], label="linear")
++        leg = ax.legend()
++        leg.set_draggable(True)
++
++        # This should not raise an error
++        pkl = BytesIO()
++        pickle.dump(fig, pkl, pickle.HIGHEST_PROTOCOL)
++
++        # Verify the unpickled figure is functional
++        pkl.seek(0)
++        fig2 = pickle.load(pkl)
++
++        # Check that the legend is still draggable after unpickling
++        ax2 = fig2.axes[0]
++        leg2 = ax2.get_legend()
++        assert leg2.get_draggable()
++
++        plt.close(fig)
++        plt.close(fig2)
++
++    def test_pickle_figure_with_draggable_annotation(self):
++        """Test that a figure with a draggable annotation can be pickled."""
++        fig, ax = plt.subplots()
++        ax.plot([0, 1], [0, 1])
++        ann = ax.annotate("test", xy=(0.5, 0.5), xytext=(0.7, 0.7),
++                          arrowprops=dict(arrowstyle="->"))
++        ann.draggable(True)
++
++        # This should not raise an error
++        pkl = BytesIO()
++        pickle.dump(fig, pkl, pickle.HIGHEST_PROTOCOL)
++
++        # Verify the unpickled figure is functional
++        pkl.seek(0)
++        fig2 = pickle.load(pkl)
++
++        plt.close(fig)
++        plt.close(fig2)
++
++    def test_pickle_roundtrip_draggable_legend_state(self):
++        """Test that the draggable state is preserved after pickle roundtrip."""
++        fig, ax = plt.subplots()
++        ax.plot([1, 2, 3], [1, 2, 3], label="test")
++        leg = ax.legend()
++        leg.set_draggable(True)
++
++        # Roundtrip
++        pkl = pickle.dumps(fig, pickle.HIGHEST_PROTOCOL)
++        fig2 = pickle.loads(pkl)
++
++        # Verify draggable state
++        leg2 = fig2.axes[0].get_legend()
++        assert leg2.get_draggable()
++
++        # Ensure the draggable can be disabled and re-enabled
++        leg2.set_draggable(False)
++        assert not leg2.get_draggable()
++        leg2.set_draggable(True)
++        assert leg2.get_draggable()
++
++        plt.close(fig)
++        plt.close(fig2)

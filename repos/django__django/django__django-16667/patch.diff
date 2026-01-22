@@ -1,0 +1,175 @@
+diff --git a/django/forms/widgets.py b/django/forms/widgets.py
+index 842b73e95c..f4bc74b7cd 100644
+--- a/django/forms/widgets.py
++++ b/django/forms/widgets.py
+@@ -1157,7 +1157,7 @@ class SelectDateWidget(Widget):
+             input_format = formats.sanitize_strftime_format(input_format)
+             try:
+                 date_value = datetime.date(int(y), int(m), int(d))
+-            except ValueError:
++            except (ValueError, OverflowError):
+                 # Return pseudo-ISO dates with zeros for any unselected values,
+                 # e.g. '2017-0-23'.
+                 return "%s-%s-%s" % (y or 0, m or 0, d or 0)
+diff --git a/tests/forms_tests/widget_tests/test_selectdatewidget.py b/tests/forms_tests/widget_tests/test_selectdatewidget.py
+index cfcd037987..a07e5e65e0 100644
+--- a/tests/forms_tests/widget_tests/test_selectdatewidget.py
++++ b/tests/forms_tests/widget_tests/test_selectdatewidget.py
+@@ -745,3 +745,157 @@ class SelectDateWidgetTest(WidgetTest):
+             "</select></fieldset></div>",
+             form.render(),
+         )
++
++
++class SelectDateWidgetOverflowTest(WidgetTest):
++    """
++    Test that SelectDateWidget handles OverflowError gracefully when
++    user-controlled values exceed the limits of datetime.date.
++    """
++
++    def test_value_from_datadict_overflow_year(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the year value is too large for datetime.date.
++        """
++        widget = SelectDateWidget()
++        # A year value larger than sys.maxsize that would cause OverflowError
++        large_year = "1234567821345678"
++        data = {
++            "mydate_year": large_year,
++            "mydate_month": "1",
++            "mydate_day": "1",
++        }
++        # Should not raise OverflowError, returns pseudo-ISO date string instead
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "%s-1-1" % large_year)
++
++    def test_value_from_datadict_overflow_month(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the month value is too large.
++        """
++        widget = SelectDateWidget()
++        large_month = "9999999999999999999999"
++        data = {
++            "mydate_year": "2023",
++            "mydate_month": large_month,
++            "mydate_day": "1",
++        }
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "2023-%s-1" % large_month)
++
++    def test_value_from_datadict_overflow_day(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the day value is too large.
++        """
++        widget = SelectDateWidget()
++        large_day = "9999999999999999999999"
++        data = {
++            "mydate_year": "2023",
++            "mydate_month": "1",
++            "mydate_day": large_day,
++        }
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "2023-1-%s" % large_day)
++
++    def test_form_with_overflow_year_is_invalid(self):
++        """
++        Ensure that a form using SelectDateWidget with an overflow year
++        value doesn't crash the server and properly marks the form as invalid.
++        """
++        from django import forms
++
++        class DateForm(forms.Form):
++            my_date = forms.DateField(widget=SelectDateWidget())
++
++        large_year = "1234567821345678"
++        form = DateForm(
++            data={
++                "my_date_year": large_year,
++                "my_date_month": "1",
++                "my_date_day": "1",
++            }
++        )
++        # Should not raise OverflowError
++        self.assertFalse(form.is_valid())
++        # Should have a validation error for the date field
++        self.assertIn("my_date", form.errors)
++
++
++class SelectDateWidgetOverflowTest(WidgetTest):
++    """
++    Test that SelectDateWidget handles OverflowError gracefully when
++    user-controlled values exceed the limits of datetime.date.
++    """
++
++    def test_value_from_datadict_overflow_year(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the year value is too large for datetime.date.
++        """
++        widget = SelectDateWidget()
++        # A year value larger than sys.maxsize that would cause OverflowError
++        large_year = "1234567821345678"
++        data = {
++            "mydate_year": large_year,
++            "mydate_month": "1",
++            "mydate_day": "1",
++        }
++        # Should not raise OverflowError, returns pseudo-ISO date string instead
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "%s-1-1" % large_year)
++
++    def test_value_from_datadict_overflow_month(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the month value is too large.
++        """
++        widget = SelectDateWidget()
++        large_month = "9999999999999999999999"
++        data = {
++            "mydate_year": "2023",
++            "mydate_month": large_month,
++            "mydate_day": "1",
++        }
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "2023-%s-1" % large_month)
++
++    def test_value_from_datadict_overflow_day(self):
++        """
++        Ensure SelectDateWidget.value_from_datadict handles OverflowError
++        when the day value is too large.
++        """
++        widget = SelectDateWidget()
++        large_day = "9999999999999999999999"
++        data = {
++            "mydate_year": "2023",
++            "mydate_month": "1",
++            "mydate_day": large_day,
++        }
++        result = widget.value_from_datadict(data, {}, "mydate")
++        self.assertEqual(result, "2023-1-%s" % large_day)
++
++    def test_form_with_overflow_year_is_invalid(self):
++        """
++        Ensure that a form using SelectDateWidget with an overflow year
++        value doesn't crash the server and properly marks the form as invalid.
++        """
++        from django import forms
++
++        class DateForm(forms.Form):
++            my_date = forms.DateField(widget=SelectDateWidget())
++
++        large_year = "1234567821345678"
++        form = DateForm(
++            data={
++                "my_date_year": large_year,
++                "my_date_month": "1",
++                "my_date_day": "1",
++            }
++        )
++        # Should not raise OverflowError
++        self.assertFalse(form.is_valid())
++        # Should have a validation error for the date field
++        self.assertIn("my_date", form.errors)

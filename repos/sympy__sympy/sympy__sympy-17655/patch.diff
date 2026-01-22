@@ -1,0 +1,67 @@
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 7c978c47be..9ae6f60f20 100644
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -104,6 +104,7 @@ class Point(GeometryEntity):
+     """
+ 
+     is_Point = True
++    _op_priority = 11.0
+ 
+     def __new__(cls, *args, **kwargs):
+         evaluate = kwargs.get('evaluate', global_evaluate[0])
+@@ -278,6 +279,10 @@ def __mul__(self, factor):
+         coords = [simplify(x*factor) for x in self.args]
+         return Point(coords, evaluate=False)
+ 
++    def __rmul__(self, factor):
++        """Multiply a factor by point's coordinates."""
++        return self.__mul__(factor)
++
+     def __neg__(self):
+         """Negate the point."""
+         coords = [-x for x in self.args]
+diff --git a/sympy/geometry/tests/test_point.py b/sympy/geometry/tests/test_point.py
+index 475d1d403f..e078b25790 100644
+--- a/sympy/geometry/tests/test_point.py
++++ b/sympy/geometry/tests/test_point.py
+@@ -400,3 +400,39 @@ def test_direction_cosine():
+     assert p2.direction_cosine(Point3D(0, 0, 0)) == [-sqrt(3) / 3, -sqrt(3) / 3, -sqrt(3) / 3]
+     assert p2.direction_cosine(Point3D(1, 1, 12)) == [0, 0, 1]
+     assert p2.direction_cosine(Point3D(12, 1, 12)) == [sqrt(2) / 2, 0, sqrt(2) / 2]
++
++
++def test_multiplication_commutativity():
++    """Test that number * Point works the same as Point * number.
++    
++    This addresses the issue where `point1 + sympy.sympify(2.0) * point2`
++    raised an exception while `point1 + point2 * sympy.sympify(2.0)` worked.
++    """
++    from sympy import sympify, Float
++    
++    point1 = Point(0, 0)
++    point2 = Point(1, 1)
++    
++    # Test that both orderings give the same result
++    assert point2 * sympify(2.0) == sympify(2.0) * point2
++    
++    # Test that addition works with both orderings
++    result1 = point1 + point2 * sympify(2.0)
++    result2 = point1 + sympify(2.0) * point2
++    assert result1 == result2
++    assert result1 == Point(2.0, 2.0)
++    
++    # Test with integer scalars
++    assert point2 * 3 == 3 * point2
++    assert point2 * 3 == Point(3, 3)
++    
++    # Test with Float
++    assert point2 * Float(0.5) == Float(0.5) * point2
++    
++    # Test with Point3D
++    point3d = Point3D(1, 2, 3)
++    assert point3d * 2 == 2 * point3d
++    assert point3d * 2 == Point3D(2, 4, 6)
++    
++    # Test that sympify'd floats work
++    assert point3d * sympify(2.0) == sympify(2.0) * point3d

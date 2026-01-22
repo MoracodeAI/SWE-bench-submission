@@ -1,0 +1,105 @@
+diff --git a/django/db/migrations/writer.py b/django/db/migrations/writer.py
+index a59f0c8dcb..4963450d30 100644
+--- a/django/db/migrations/writer.py
++++ b/django/db/migrations/writer.py
+@@ -175,7 +175,8 @@ class MigrationWriter:
+ 
+         # Sort imports by the package / module to be imported (the part after
+         # "from" in "from ... import ..." or after "import" in "import ...").
+-        sorted_imports = sorted(imports, key=lambda i: i.split()[1])
++        # Put all "import" statements before "from" statements (isort default).
++        sorted_imports = sorted(imports, key=lambda i: (i.split()[0] == "from", i.split()[1]))
+         items["imports"] = "\n".join(sorted_imports) + "\n" if imports else ""
+         if migration_imports:
+             items["imports"] += (
+diff --git a/tests/migrations/test_writer.py b/tests/migrations/test_writer.py
+index 1c11c68e97..911fbfa744 100644
+--- a/tests/migrations/test_writer.py
++++ b/tests/migrations/test_writer.py
+@@ -76,6 +76,86 @@ class IntFlagEnum(enum.IntFlag):
+     B = 2
+ 
+ 
++class ImportOrderingTests(SimpleTestCase):
++    """
++    Tests for import ordering in migration files.
++    Related to issue about import ordering violating coding style and isort defaults.
++    """
++
++    def test_import_statements_before_from_statements(self):
++        """
++        Test that 'import X' statements come before 'from X import Y' statements.
++        This follows Django coding style and isort defaults.
++        """
++        import time
++
++        migration = type(
++            "Migration",
++            (migrations.Migration,),
++            {
++                "operations": [
++                    migrations.AddField(
++                        "mymodel",
++                        "myfield",
++                        models.DateTimeField(
++                            default=datetime.datetime(
++                                2012, 1, 1, 1, 1, tzinfo=datetime.timezone.utc
++                            ),
++                        ),
++                    ),
++                    migrations.RunPython(
++                        code=time.time,
++                    ),
++                ]
++            },
++        )
++        writer = MigrationWriter(migration)
++        output = writer.as_string()
++
++        # Check that 'import datetime' and 'import time' appear before
++        # 'from django.db import migrations, models'
++        self.assertIn(
++            "import datetime\nimport time\nfrom django.db import migrations, models\n",
++            output,
++        )
++
++    def test_multiple_import_statements_sorted(self):
++        """
++        Test that multiple 'import X' statements are sorted alphabetically
++        and all come before 'from X import Y' statements.
++        """
++        import time
++        import uuid
++
++        migration = type(
++            "Migration",
++            (migrations.Migration,),
++            {
++                "operations": [
++                    migrations.AddField(
++                        "mymodel",
++                        "myfield",
++                        models.UUIDField(
++                            default=uuid.uuid4,
++                        ),
++                    ),
++                    migrations.RunPython(
++                        code=time.time,
++                    ),
++                ]
++            },
++        )
++        writer = MigrationWriter(migration)
++        output = writer.as_string()
++
++        # Both 'import time' and 'import uuid' should come before
++        # 'from django.db import migrations, models'
++        self.assertIn(
++            "import time\nimport uuid\nfrom django.db import migrations, models\n",
++            output,
++        )
++
++
+ class OperationWriterTests(SimpleTestCase):
+     def test_empty_signature(self):
+         operation = custom_migration_operations.operations.TestOperation()

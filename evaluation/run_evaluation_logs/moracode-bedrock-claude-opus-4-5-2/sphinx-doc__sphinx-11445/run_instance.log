@@ -1,0 +1,114 @@
+2026-01-09 06:27:34,940 - INFO - Creating container for sphinx-doc__sphinx-11445...
+2026-01-09 06:27:34,993 - INFO - Container for sphinx-doc__sphinx-11445 created: ad7c2c32a0bd68175d651f574156ff783de058d2cb1e904bbe35e928a1b1c38a
+2026-01-09 06:27:35,128 - INFO - Container for sphinx-doc__sphinx-11445 started: ad7c2c32a0bd68175d651f574156ff783de058d2cb1e904bbe35e928a1b1c38a
+2026-01-09 06:27:35,128 - INFO - Intermediate patch for sphinx-doc__sphinx-11445 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-11445/patch.diff, now applying to container...
+2026-01-09 06:27:35,234 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/util/rst.py...
+Checking patch tests/test_util_rst.py...
+Applied patch sphinx/util/rst.py cleanly.
+Applied patch tests/test_util_rst.py cleanly.
+
+2026-01-09 06:27:36,602 - INFO - Git diff before:
+diff --git a/sphinx/util/rst.py b/sphinx/util/rst.py
+index 7a1538325..4d22fa1bd 100644
+--- a/sphinx/util/rst.py
++++ b/sphinx/util/rst.py
+@@ -25,7 +25,7 @@ except ImportError:
+ 
+ logger = logging.getLogger(__name__)
+ 
+-docinfo_re = re.compile(':\\w+:.*?')
++docinfo_re = re.compile(r':\w+:(?!`).*')
+ symbols_re = re.compile(r'([!-\-/:-@\[-`{-~])')  # symbols without dot(0x2e)
+ SECTIONING_CHARS = ['=', '-', '~']
+ 
+diff --git a/tests/test_util_rst.py b/tests/test_util_rst.py
+index 40a2ee68b..81293cb59 100644
+--- a/tests/test_util_rst.py
++++ b/tests/test_util_rst.py
+@@ -107,3 +107,62 @@ def test_heading():
+         'русский язык\n'
+         '======================='
+     )
++
++
++class TestPreprendPrologHeadingWithRole:
++    """Test prepend_prolog with headings containing domain roles.
++
++    This is a regression test for issue where rst_prolog was incorrectly
++    treating headings starting with a role (like :mod:`package`) as docinfo.
++    """
++
++    def test_prepend_prolog_with_role_in_heading(self, app):
++        """Test that headings with roles are not mistaken for docinfo fields."""
++        prolog = 'this is rst_prolog\nhello reST!'
++        content = StringList([':mod:`mypackage2`',
++                              '=================',
++                              '',
++                              'Content'],
++                             'dummy.rst')
++        prepend_prolog(content, prolog)
++
++        # The prolog should be inserted at the beginning, not after the heading
++        # because :mod:`mypackage2` is a role reference, not a docinfo field
++        assert list(content.xitems()) == [('<rst_prolog>', 0, 'this is rst_prolog'),
++                                          ('<rst_prolog>', 1, 'hello reST!'),
++                                          ('<generated>', 0, ''),
++                                          ('dummy.rst', 0, ':mod:`mypackage2`'),
++                                          ('dummy.rst', 1, '================='),
++                                          ('dummy.rst', 2, ''),
++                                          ('dummy.rst', 3, 'Content')]
++
++    def test_prepend_prolog_with_roles_not_treated_as_docinfo(self, app):
++        """Test various role patterns are not mistaken for docinfo."""
++        prolog = 'prolog'
++        content = StringList([':ref:`label`'],
++                             'dummy.rst')
++        prepend_prolog(content, prolog)
++
++        # :ref:`label` should not be treated as docinfo
++        assert list(content.xitems()) == [('<rst_prolog>', 0, 'prolog'),
++                                          ('<generated>', 0, ''),
++                                          ('dummy.rst', 0, ':ref:`label`')]
++
++    def test_prepend_prolog_with_docinfo_and_role_heading(self, app):
++        """Test docinfo fields followed by heading with role."""
++        prolog = 'prolog'
++        content = StringList([':title: Document title',
++                              '',
++                              ':mod:`mypackage`',
++                              '================'],
++                             'dummy.rst')
++        prepend_prolog(content, prolog)
++
++        # Docinfo :title: should be preserved, but :mod: should not be docinfo
++        assert list(content.xitems()) == [('dummy.rst', 0, ':title: Document title'),
++                                          ('<generated>', 0, ''),
++                                          ('<rst_prolog>', 0, 'prolog'),
++                                          ('<generated>', 0, ''),
++                                          ('dummy.rst', 1, ''),
++                                          ('dummy.rst', 2, ':mod:`mypackage`'),
++                                          ('dummy.rst', 3, '================')]
+2026-01-09 06:27:36,603 - INFO - Eval script for sphinx-doc__sphinx-11445 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-11445/eval.sh; copying to container...
+2026-01-09 06:27:40,055 - INFO - Test runtime: 3.41 seconds
+2026-01-09 06:27:40,055 - INFO - Test output for sphinx-doc__sphinx-11445 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-11445/test_output.txt
+2026-01-09 06:27:40,106 - INFO - Git diff after:
+diff --git a/sphinx/util/rst.py b/sphinx/util/rst.py
+index 7a1538325..4d22fa1bd 100644
+--- a/sphinx/util/rst.py
++++ b/sphinx/util/rst.py
+@@ -25,7 +25,7 @@ except ImportError:
+ 
+ logger = logging.getLogger(__name__)
+ 
+-docinfo_re = re.compile(':\\w+:.*?')
++docinfo_re = re.compile(r':\w+:(?!`).*')
+ symbols_re = re.compile(r'([!-\-/:-@\[-`{-~])')  # symbols without dot(0x2e)
+ SECTIONING_CHARS = ['=', '-', '~']
+2026-01-09 06:27:40,106 - INFO - Git diff changed after running eval script
+2026-01-09 06:27:40,106 - INFO - Grading answer for sphinx-doc__sphinx-11445...
+2026-01-09 06:27:40,107 - INFO - report: {'sphinx-doc__sphinx-11445': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_util_rst.py::test_prepend_prolog_with_roles_in_sections_with_newline', 'tests/test_util_rst.py::test_prepend_prolog_with_roles_in_sections_without_newline'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_util_rst.py::test_escape', 'tests/test_util_rst.py::test_append_epilog', 'tests/test_util_rst.py::test_prepend_prolog', 'tests/test_util_rst.py::test_prepend_prolog_with_CR', 'tests/test_util_rst.py::test_prepend_prolog_without_CR', 'tests/test_util_rst.py::test_prepend_prolog_with_roles_in_sections', 'tests/test_util_rst.py::test_textwidth', 'tests/test_util_rst.py::test_heading'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-11445: resolved: True
+2026-01-09 06:27:40,107 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-11445.moracode-run-007...
+2026-01-09 06:27:55,240 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-11445.moracode-run-007...
+2026-01-09 06:27:55,261 - INFO - Container sweb.eval.sphinx-doc__sphinx-11445.moracode-run-007 removed.

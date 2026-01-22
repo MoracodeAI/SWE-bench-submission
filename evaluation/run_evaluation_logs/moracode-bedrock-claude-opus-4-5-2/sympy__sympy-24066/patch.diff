@@ -1,0 +1,91 @@
+diff --git a/sympy/physics/units/tests/test_dimensionless_exponent.py b/sympy/physics/units/tests/test_dimensionless_exponent.py
+new file mode 100644
+index 0000000000..585650f838
+--- /dev/null
++++ b/sympy/physics/units/tests/test_dimensionless_exponent.py
+@@ -0,0 +1,70 @@
++"""
++Test for issue: SI._collect_factor_and_dimension() cannot properly detect that exponent is dimensionless
++
++This test verifies that expressions like `second / (ohm * farad)` are correctly
++identified as dimensionless, and that functions like `exp()` with such arguments
++work correctly in expressions like `100 + exp(second / (ohm * farad))`.
++"""
++
++from sympy import exp, E
++from sympy.physics import units
++from sympy.physics.units import second, ohm, farad
++from sympy.physics.units.systems.si import SI
++from sympy.physics.units.dimensions import Dimension
++
++
++class TestDimensionlessExponentDetection:
++    """Tests for proper detection of dimensionless exponents in _collect_factor_and_dimension"""
++
++    def test_dimensionless_expr_detection(self):
++        """Test that second/(ohm*farad) is correctly identified as dimensionless"""
++        # second/(ohm*farad) should be dimensionless because:
++        # ohm*farad = impedance*capacitance = time
++        # so second/(ohm*farad) = time/time = dimensionless
++        expr = units.second / (units.ohm * units.farad)
++        dim = SI._collect_factor_and_dimension(expr)[1]
++        
++        # Verify that the dimension system recognizes this as dimensionless
++        assert SI.get_dimension_system().is_dimensionless(dim)
++
++    def test_exp_with_dimensionless_arg(self):
++        """Test that exp() with a dimensionless argument works in addition"""
++        expr = units.second / (units.ohm * units.farad)
++        
++        # This should not raise ValueError
++        buggy_expr = 100 + exp(expr)
++        factor, dim = SI._collect_factor_and_dimension(buggy_expr)
++        
++        # The result should be dimensionless
++        assert dim == Dimension(1)
++        # Factor should be 100 + E (euler's number)
++        assert factor == 100 + E
++
++    def test_exp_with_dimensionless_arg_from_derived_units(self):
++        """Test exp with various dimensionless expressions involving derived units"""
++        # Test case from the original issue
++        expr = second / (ohm * farad)
++        result = SI._collect_factor_and_dimension(exp(expr))
++        
++        # Should return (exp(factor), Dimension(1))
++        assert result[1] == Dimension(1)
++
++    def test_combined_dimensionless_operations(self):
++        """Test more complex expressions with dimensionless quantities"""
++        # Create a dimensionless expression
++        expr = second / (ohm * farad)
++        
++        # Test various operations
++        # exp of dimensionless should be dimensionless
++        factor1, dim1 = SI._collect_factor_and_dimension(exp(expr))
++        assert dim1 == Dimension(1)
++        
++        # Adding dimensionless quantities should work
++        factor2, dim2 = SI._collect_factor_and_dimension(1 + exp(expr))
++        assert dim2 == Dimension(1)
++        
++        # Multiplying dimensionless with dimensioned should preserve dimension
++        from sympy.physics.units import meter
++        factor3, dim3 = SI._collect_factor_and_dimension(exp(expr) * meter)
++        from sympy.physics.units.definitions.dimension_definitions import length
++        assert dim3 == length
+diff --git a/sympy/physics/units/unitsystem.py b/sympy/physics/units/unitsystem.py
+index 3daf84c108..23985d7c34 100644
+--- a/sympy/physics/units/unitsystem.py
++++ b/sympy/physics/units/unitsystem.py
+@@ -192,8 +192,9 @@ def _collect_factor_and_dimension(self, expr):
+         elif isinstance(expr, Function):
+             fds = [self._collect_factor_and_dimension(
+                 arg) for arg in expr.args]
++            dims = [Dimension(1) if self.get_dimension_system().is_dimensionless(d[1]) else d[1] for d in fds]
+             return (expr.func(*(f[0] for f in fds)),
+-                    *(d[1] for d in fds))
++                    *dims)
+         elif isinstance(expr, Dimension):
+             return S.One, expr
+         else:

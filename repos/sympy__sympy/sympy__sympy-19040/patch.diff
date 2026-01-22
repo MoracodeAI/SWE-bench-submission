@@ -1,0 +1,119 @@
+diff --git a/sympy/polys/factortools.py b/sympy/polys/factortools.py
+index c6a5f9f063..301b8b8112 100644
+--- a/sympy/polys/factortools.py
++++ b/sympy/polys/factortools.py
+@@ -57,7 +57,7 @@
+     dup_shift, dup_mirror)
+ 
+ from sympy.polys.euclidtools import (
+-    dmp_primitive,
++    dmp_primitive, dmp_content,
+     dup_inner_gcd, dmp_inner_gcd)
+ 
+ from sympy.polys.sqfreetools import (
+@@ -1134,7 +1134,6 @@ def dup_ext_factor(f, K):
+     factors = dup_trial_division(F, factors, K)
+     return lc, factors
+ 
+-
+ def dmp_ext_factor(f, u, K):
+     """Factor multivariate polynomials over algebraic number fields. """
+     if not u:
+@@ -1162,7 +1161,16 @@ def dmp_ext_factor(f, u, K):
+             h = dmp_compose(h, H, u, K)
+             factors[i] = h
+ 
+-    return lc, dmp_trial_division(F, factors, u, K)
++    factors = dmp_trial_division(F, factors, u, K)
++
++    # Recursively factor the content (polynomial in lower-level variables)
++    # that was removed during square-free part computation
++    cont = dmp_content(F, u, K)
++    if dmp_degree(cont, u - 1) > 0:
++        for fac, k in dmp_ext_factor(cont, u - 1, K)[1]:
++            factors.insert(0, ([fac], k))
++
++    return lc, factors
+ 
+ 
+ def dup_gf_factor(f, K):
+diff --git a/sympy/polys/tests/test_issue_18895.py b/sympy/polys/tests/test_issue_18895.py
+new file mode 100644
+index 0000000000..01711f2c71
+--- /dev/null
++++ b/sympy/polys/tests/test_issue_18895.py
+@@ -0,0 +1,74 @@
++"""
++Tests for issue #18895: factor with extension=True drops a factor
++https://github.com/sympy/sympy/issues/18895
++
++The bug was that factor with extension=[I] or extension=True would drop
++factors that only depend on the second variable (e.g., (y-1) factor).
++"""
++
++from sympy import expand, factor, I, sqrt, symbols
++from sympy.polys import ring, QQ
++
++
++class TestIssue18895:
++    """Test that factoring multivariate polynomials with extension works correctly."""
++
++    def test_factor_extension_preserves_all_factors(self):
++        """Test that factor(z, extension=[I]) doesn't drop (y-1) factor."""
++        x, y = symbols('x y')
++        z = expand((x - 1)*(y - 1))
++
++        # Without extension, this works correctly
++        assert factor(z) == (x - 1)*(y - 1)
++
++        # With extension, this used to incorrectly return x - 1 (missing y - 1)
++        result = factor(z, extension=[I])
++        assert expand(result) == z
++        # The result should be (x - 1)*(y - 1) in some form
++        assert result == (x - 1)*(y - 1)
++
++    def test_factor_extension_sqrt(self):
++        """Test factoring with sqrt extension."""
++        x, y = symbols('x y')
++
++        # Similar test with sqrt(2) extension
++        z = expand((x - 1)*(y - 1))
++        result = factor(z, extension=[sqrt(2)])
++        assert expand(result) == z
++
++    def test_factor_extension_multiple_factors_y(self):
++        """Test that multiple factors in y variable are preserved."""
++        x, y = symbols('x y')
++
++        # Test with (y-1)^2
++        z = expand((x - 1)*(y - 1)**2)
++        result = factor(z, extension=[I])
++        assert expand(result) == z
++
++    def test_factor_extension_three_variables(self):
++        """Test with three variables to ensure recursion works."""
++        x, y, z = symbols('x y z')
++
++        # (x-1)*(y-1)*(z-1) should all be preserved
++        f = expand((x - 1)*(y - 1)*(z - 1))
++        result = factor(f, extension=[I])
++        assert expand(result) == f
++
++    def test_dmp_ext_factor_content(self):
++        """Test the low-level dmp_ext_factor function with content."""
++        R, x, y = ring("x,y", QQ.algebraic_field(I))
++
++        # f = (x - 1)*(y - 1) expanded = x*y - x - y + 1
++        f = x*y - x - y + 1
++
++        # Factor should preserve both factors
++        coeff, factors = R.dmp_ext_factor(f)
++
++        # Reconstruct the factored form
++        from sympy.polys.densearith import dmp_mul
++        reconstructed = R(coeff)
++        for factor_poly, exp in factors:
++            for _ in range(exp):
++                reconstructed = reconstructed * factor_poly
++
++        assert reconstructed == f

@@ -1,0 +1,64 @@
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index e19c881cda..072a2efc14 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -273,7 +273,7 @@ class TupleSerializer(BaseSequenceSerializer):
+ class TypeSerializer(BaseSerializer):
+     def serialize(self):
+         special_cases = [
+-            (models.Model, "models.Model", []),
++            (models.Model, "models.Model", ["from django.db import models"]),
+             (type(None), 'type(None)', []),
+         ]
+         for case, string, imports in special_cases:
+diff --git a/tests/migrations/test_writer.py b/tests/migrations/test_writer.py
+index a590ff4398..a499084302 100644
+--- a/tests/migrations/test_writer.py
++++ b/tests/migrations/test_writer.py
+@@ -808,3 +808,46 @@ class WriterTests(SimpleTestCase):
+     def test_register_non_serializer(self):
+         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
+             MigrationWriter.register_serializer(complex, TestModel1)
++
++
++class TestMixin:
++    """A mixin class to test serialization of models with mixins."""
++    pass
++
++
++class ModelWithMixinBaseTests(SimpleTestCase):
++    """
++    Tests for the fix of missing import statement for models.Model when
++    a model has both a mixin and models.Model in its bases.
++    Ticket #32910.
++    """
++
++    def test_serialize_models_model_import(self):
++        """
++        models.Model should include the proper import when serialized.
++        """
++        string, imports = MigrationWriter.serialize(models.Model)
++        self.assertEqual(string, 'models.Model')
++        self.assertEqual(imports, {'from django.db import models'})
++
++    def test_create_model_with_mixin_bases_generates_valid_import(self):
++        """
++        CreateModel with a mixin and models.Model in bases should generate
++        valid Python code with all necessary imports.
++        """
++        migration = type("Migration", (migrations.Migration,), {
++            "operations": [
++                migrations.CreateModel(
++                    "MyModel",
++                    fields=[],
++                    options={},
++                    bases=(TestMixin, models.Model),
++                ),
++            ],
++            "dependencies": [],
++        })
++        writer = MigrationWriter(migration)
++        output = writer.as_string()
++        # Ensure the output contains the models import - before the fix,
++        # this would only have 'from django.db import migrations'
++        self.assertIn("from django.db import migrations, models", output)

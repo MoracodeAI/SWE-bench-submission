@@ -1,0 +1,100 @@
+diff --git a/sympy/combinatorics/perm_groups.py b/sympy/combinatorics/perm_groups.py
+index de94ddabb4..06e9de44bb 100644
+--- a/sympy/combinatorics/perm_groups.py
++++ b/sympy/combinatorics/perm_groups.py
+@@ -2192,20 +2192,21 @@ def _number_blocks(blocks):
+                 # a representative block (containing 0)
+                 rep = {j for j in range(self.degree) if num_block[j] == 0}
+                 # check if the system is minimal with
+-                # respect to the already discovere ones
++                # respect to the already discovered ones
+                 minimal = True
+                 to_remove = []
+                 for i, r in enumerate(rep_blocks):
+                     if len(r) > len(rep) and rep.issubset(r):
+                         # i-th block system is not minimal
+-                        del num_blocks[i], blocks[i]
+-                        to_remove.append(rep_blocks[i])
++                        to_remove.append(i)
+                     elif len(r) < len(rep) and r.issubset(rep):
+                         # the system being checked is not minimal
+                         minimal = False
+                         break
+-                # remove non-minimal representative blocks
+-                rep_blocks = [r for r in rep_blocks if r not in to_remove]
++                # remove non-minimal answers from the end to
++                # avoid changing indices of earlier items
++                for i in reversed(to_remove):
++                    del num_blocks[i], blocks[i], rep_blocks[i]
+ 
+                 if minimal and num_block not in num_blocks:
+                     blocks.append(block)
+diff --git a/sympy/combinatorics/tests/test_sylow_subgroup_indexerror.py b/sympy/combinatorics/tests/test_sylow_subgroup_indexerror.py
+new file mode 100644
+index 0000000000..9b1157214e
+--- /dev/null
++++ b/sympy/combinatorics/tests/test_sylow_subgroup_indexerror.py
+@@ -0,0 +1,63 @@
++"""
++Regression test for sylow_subgroup() IndexError issue.
++
++The bug occurred in minimal_blocks() when deleting elements from lists
++by index during iteration, causing IndexError when multiple block systems
++needed to be removed.
++
++GitHub Issue: sylow_subgroup() IndexError
++"""
++
++from sympy.combinatorics.named_groups import DihedralGroup
++
++
++def test_dihedral_group_18_sylow_2():
++    """Test DihedralGroup(18).sylow_subgroup(2) - original bug report."""
++    G = DihedralGroup(18)
++    S2 = G.sylow_subgroup(p=2)
++    # DihedralGroup(18) has order 36 = 2^2 * 3^2
++    # So the 2-Sylow subgroup should have order 4
++    assert S2.order() == 4
++    # Verify it divides the group order
++    assert G.order() % S2.order() == 0
++    # Verify the remainder is not divisible by 2
++    assert (G.order() // S2.order()) % 2 != 0
++
++
++def test_dihedral_group_50_sylow_2():
++    """Test DihedralGroup(50).sylow_subgroup(2) - another case from bug report."""
++    G = DihedralGroup(50)
++    S2 = G.sylow_subgroup(p=2)
++    # DihedralGroup(50) has order 100 = 2^2 * 5^2
++    # So the 2-Sylow subgroup should have order 4
++    assert S2.order() == 4
++    # Verify it divides the group order
++    assert G.order() % S2.order() == 0
++    # Verify the remainder is not divisible by 2
++    assert (G.order() // S2.order()) % 2 != 0
++
++
++def test_minimal_blocks_dihedral_18():
++    """Test that minimal_blocks returns consistent results for DihedralGroup(18)."""
++    G = DihedralGroup(18)
++    blocks = G.minimal_blocks()
++    # For DihedralGroup(18), should not fail with IndexError
++    assert blocks is not False
++    # Each block should be a list of correct length
++    for block in blocks:
++        assert len(block) == G.degree
++
++
++def test_additional_dihedral_groups_sylow():
++    """Test several other dihedral groups to ensure robustness."""
++    # Test various dihedral groups that might trigger the bug
++    test_cases = [
++        (DihedralGroup(14), 2, 4),   # D_14: order 28 = 2^2 * 7
++        (DihedralGroup(22), 2, 4),   # D_22: order 44 = 2^2 * 11
++        (DihedralGroup(26), 2, 4),   # D_26: order 52 = 2^2 * 13
++        (DihedralGroup(18), 3, 9),   # D_18: order 36 = 2^2 * 3^2
++    ]
++    for G, p, expected_order in test_cases:
++        S = G.sylow_subgroup(p=p)
++        assert S.order() == expected_order, \
++            f"Expected order {expected_order} for {p}-Sylow of group order {G.order()}, got {S.order()}"

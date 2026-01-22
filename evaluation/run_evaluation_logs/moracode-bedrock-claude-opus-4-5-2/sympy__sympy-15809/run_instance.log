@@ -1,0 +1,115 @@
+2026-01-09 06:32:19,877 - INFO - Creating container for sympy__sympy-15809...
+2026-01-09 06:32:19,926 - INFO - Container for sympy__sympy-15809 created: 483e96f16e03fbb2e2ae7f241e3dec7e5ef2f069474a4c4f562faf63fab6b555
+2026-01-09 06:32:20,044 - INFO - Container for sympy__sympy-15809 started: 483e96f16e03fbb2e2ae7f241e3dec7e5ef2f069474a4c4f562faf63fab6b555
+2026-01-09 06:32:20,044 - INFO - Intermediate patch for sympy__sympy-15809 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-15809/patch.diff, now applying to container...
+2026-01-09 06:32:20,149 - INFO - >>>>> Applied Patch:
+Checking patch sympy/functions/elementary/miscellaneous.py...
+Checking patch sympy/functions/elementary/tests/test_miscellaneous.py...
+Applied patch sympy/functions/elementary/miscellaneous.py cleanly.
+Applied patch sympy/functions/elementary/tests/test_miscellaneous.py cleanly.
+
+2026-01-09 06:32:21,586 - INFO - Git diff before:
+diff --git a/sympy/functions/elementary/miscellaneous.py b/sympy/functions/elementary/miscellaneous.py
+index 5f9fe73c5..f4294571f 100644
+--- a/sympy/functions/elementary/miscellaneous.py
++++ b/sympy/functions/elementary/miscellaneous.py
+@@ -340,7 +340,7 @@ def real_root(arg, n=None, evaluate=None):
+ class MinMaxBase(Expr, LatticeOp):
+     def __new__(cls, *args, **assumptions):
+         if not args:
+-            raise ValueError("The Max/Min functions must have arguments.")
++            return cls.identity
+ 
+         args = (sympify(arg) for arg in args)
+ 
+diff --git a/sympy/functions/elementary/tests/test_miscellaneous.py b/sympy/functions/elementary/tests/test_miscellaneous.py
+index 00dc94600..5a0095ced 100644
+--- a/sympy/functions/elementary/tests/test_miscellaneous.py
++++ b/sympy/functions/elementary/tests/test_miscellaneous.py
+@@ -85,7 +85,7 @@ def test_Min():
+     assert Min(p, p_).func is Min
+ 
+     # lists
+-    raises(ValueError, lambda: Min())
++    assert Min() == oo  # Min of empty set is oo (identity)
+     assert Min(x, y) == Min(y, x)
+     assert Min(x, y, z) == Min(z, y, x)
+     assert Min(x, Min(y, z)) == Min(z, y, x)
+@@ -155,8 +155,7 @@ def test_Max():
+     assert Max(5, 4) == 5
+ 
+     # lists
+-
+-    raises(ValueError, lambda: Max())
++    assert Max() == -oo  # Max of empty set is -oo (identity)
+     assert Max(x, y) == Max(y, x)
+     assert Max(x, y, z) == Max(z, y, x)
+     assert Max(x, Max(y, z)) == Max(z, y, x)
+@@ -456,3 +455,44 @@ def test_issue_14000():
+ 
+     assert root(16, 4, 2, evaluate=False).has(Pow) == True
+     assert real_root(-8, 3, evaluate=False).has(Pow) == True
++
++
++class TestZeroArgumentMinMax:
++    """Test that Min() and Max() with no arguments return identity values.
++
++    According to mathematical convention for extended real numbers:
++    - Min() (minimum of empty set) returns oo (positive infinity)
++    - Max() (maximum of empty set) returns -oo (negative infinity)
++
++    See: https://en.wikipedia.org/wiki/Empty_set#Extended_real_numbers
++    """
++
++    def test_min_no_args(self):
++        """Min with no arguments should return oo (positive infinity)."""
++        assert Min() == oo
++        assert Min() is S.Infinity
++
++    def test_max_no_args(self):
++        """Max with no arguments should return -oo (negative infinity)."""
++        assert Max() == -oo
++        assert Max() is S.NegativeInfinity
++
++    def test_min_max_identity_property(self):
++        """Test that identity values work correctly with other arguments."""
++        from sympy.abc import x
++        # Adding oo to Min should not change the result
++        assert Min(x, oo) == x
++        assert Min(1, 2, oo) == 1
++        # Adding -oo to Max should not change the result
++        assert Max(x, -oo) == x
++        assert Max(1, 2, -oo) == 2
++
++    def test_min_max_zero_property(self):
++        """Test zero values (absorbing elements) for Min and Max."""
++        from sympy.abc import x
++        # -oo is the zero for Min (absorbing element)
++        assert Min(x, -oo) == -oo
++        assert Min(1, 2, -oo) == -oo
++        # oo is the zero for Max (absorbing element)
++        assert Max(x, oo) == oo
++        assert Max(1, 2, oo) == oo
+2026-01-09 06:32:21,586 - INFO - Eval script for sympy__sympy-15809 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-15809/eval.sh; copying to container...
+2026-01-09 06:32:30,878 - INFO - Test runtime: 9.24 seconds
+2026-01-09 06:32:30,878 - INFO - Test output for sympy__sympy-15809 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-15809/test_output.txt
+2026-01-09 06:32:30,924 - INFO - Git diff after:
+diff --git a/sympy/functions/elementary/miscellaneous.py b/sympy/functions/elementary/miscellaneous.py
+index 5f9fe73c5..f4294571f 100644
+--- a/sympy/functions/elementary/miscellaneous.py
++++ b/sympy/functions/elementary/miscellaneous.py
+@@ -340,7 +340,7 @@ def real_root(arg, n=None, evaluate=None):
+ class MinMaxBase(Expr, LatticeOp):
+     def __new__(cls, *args, **assumptions):
+         if not args:
+-            raise ValueError("The Max/Min functions must have arguments.")
++            return cls.identity
+ 
+         args = (sympify(arg) for arg in args)
+2026-01-09 06:32:30,924 - INFO - Git diff changed after running eval script
+2026-01-09 06:32:30,924 - INFO - Grading answer for sympy__sympy-15809...
+2026-01-09 06:32:30,924 - INFO - report: {'sympy__sympy-15809': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_Min', 'test_Max'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_minmax_assumptions', 'test_issue_8413', 'test_root', 'test_real_root', 'test_rewrite_MaxMin_as_Heaviside', 'test_rewrite_MaxMin_as_Piecewise', 'test_issue_11099', 'test_issue_12638', 'test_instantiation_evaluation', 'test_rewrite_as_Abs'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-15809: resolved: True
+2026-01-09 06:32:30,924 - INFO - Attempting to stop container sweb.eval.sympy__sympy-15809.moracode-run-007...
+2026-01-09 06:32:46,062 - INFO - Attempting to remove container sweb.eval.sympy__sympy-15809.moracode-run-007...
+2026-01-09 06:32:46,086 - INFO - Container sweb.eval.sympy__sympy-15809.moracode-run-007 removed.

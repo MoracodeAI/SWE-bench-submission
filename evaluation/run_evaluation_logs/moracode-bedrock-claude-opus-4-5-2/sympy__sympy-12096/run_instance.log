@@ -1,0 +1,57 @@
+2026-01-09 06:30:21,108 - INFO - Creating container for sympy__sympy-12096...
+2026-01-09 06:30:21,158 - INFO - Container for sympy__sympy-12096 created: f000c2fdf61b186d0d68c5065c32ca3d6030e7bd7e8e59aca92cdfd73e37b10c
+2026-01-09 06:30:21,261 - INFO - Container for sympy__sympy-12096 started: f000c2fdf61b186d0d68c5065c32ca3d6030e7bd7e8e59aca92cdfd73e37b10c
+2026-01-09 06:30:21,261 - INFO - Intermediate patch for sympy__sympy-12096 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-12096/patch.diff, now applying to container...
+2026-01-09 06:30:21,353 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:34: trailing whitespace.
+        
+/tmp/patch.diff:37: trailing whitespace.
+        
+/tmp/patch.diff:42: trailing whitespace.
+        
+/tmp/patch.diff:46: trailing whitespace.
+        
+/tmp/patch.diff:57: trailing whitespace.
+        
+Checking patch sympy/core/function.py...
+Checking patch sympy/core/tests/test_evalf_implemented_function.py...
+Applied patch sympy/core/function.py cleanly.
+Applied patch sympy/core/tests/test_evalf_implemented_function.py cleanly.
+warning: squelched 4 whitespace errors
+warning: 9 lines add whitespace errors.
+
+2026-01-09 06:30:22,531 - INFO - Git diff before:
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index 1b8005e1d..b62a9103a 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -507,7 +507,7 @@ def _eval_evalf(self, prec):
+             func = getattr(mpmath, fname)
+         except (AttributeError, KeyError):
+             try:
+-                return Float(self._imp_(*self.args), prec)
++                return Float(self._imp_(*[i.evalf(mlib.libmpf.prec_to_dps(prec)) for i in self.args]), prec)
+             except (AttributeError, TypeError, ValueError):
+                 return
+2026-01-09 06:30:22,531 - INFO - Eval script for sympy__sympy-12096 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-12096/eval.sh; copying to container...
+2026-01-09 06:30:26,272 - INFO - Test runtime: 3.70 seconds
+2026-01-09 06:30:26,272 - INFO - Test output for sympy__sympy-12096 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-12096/test_output.txt
+2026-01-09 06:30:26,318 - INFO - Git diff after:
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index 1b8005e1d..b62a9103a 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -507,7 +507,7 @@ def _eval_evalf(self, prec):
+             func = getattr(mpmath, fname)
+         except (AttributeError, KeyError):
+             try:
+-                return Float(self._imp_(*self.args), prec)
++                return Float(self._imp_(*[i.evalf(mlib.libmpf.prec_to_dps(prec)) for i in self.args]), prec)
+             except (AttributeError, TypeError, ValueError):
+                 return
+2026-01-09 06:30:26,318 - INFO - Grading answer for sympy__sympy-12096...
+2026-01-09 06:30:26,323 - INFO - report: {'sympy__sympy-12096': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_12092'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_no_args', 'test_single_arg', 'test_list_args', 'test_str_args', 'test_own_namespace', 'test_own_module', 'test_bad_args', 'test_atoms', 'test_sympy_lambda', 'test_math_lambda', 'test_mpmath_lambda', 'test_number_precision', 'test_mpmath_precision', 'test_math_transl', 'test_mpmath_transl', 'test_exponentiation', 'test_sqrt', 'test_trig', 'test_vector_simple', 'test_vector_discontinuous', 'test_trig_symbolic', 'test_trig_float', 'test_docs', 'test_math', 'test_sin', 'test_matrix', 'test_issue9474', 'test_integral', 'test_sym_single_arg', 'test_sym_list_args', 'test_namespace_order', 'test_imps', 'test_imps_errors', 'test_imps_wrong_args', 'test_lambdify_imps', 'test_dummification', 'test_python_keywords', 'test_lambdify_docstring', 'test_special_printers', 'test_true_false', 'test_issue_2790', 'test_ITE', 'test_Min_Max'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-12096: resolved: True
+2026-01-09 06:30:26,324 - INFO - Attempting to stop container sweb.eval.sympy__sympy-12096.moracode-run-007...
+2026-01-09 06:30:41,439 - INFO - Attempting to remove container sweb.eval.sympy__sympy-12096.moracode-run-007...
+2026-01-09 06:30:41,471 - INFO - Container sweb.eval.sympy__sympy-12096.moracode-run-007 removed.

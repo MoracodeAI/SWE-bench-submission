@@ -1,0 +1,163 @@
+diff --git a/sympy/physics/units/tests/test_equivalent_dimension_in_addition.py b/sympy/physics/units/tests/test_equivalent_dimension_in_addition.py
+new file mode 100644
+index 0000000000..0227b38a38
+--- /dev/null
++++ b/sympy/physics/units/tests/test_equivalent_dimension_in_addition.py
+@@ -0,0 +1,144 @@
++"""
++Test for the fix of collect_factor_and_dimension not detecting equivalent dimensions in addition.
++"""
++from sympy.physics.units import velocity, acceleration, time
++from sympy.physics.units import meter, second
++from sympy.physics.units.dimensions import Dimension
++from sympy.physics.units.quantities import Quantity
++from sympy.physics.units.systems.si import SI
++
++
++class TestEquivalentDimensionsInAddition:
++    """
++    Test class for verifying that _collect_factor_and_dimension correctly detects
++    equivalent dimensions in addition operations.
++    
++    Regression test for issue where adding quantities with equivalent but differently
++    named dimensions (like velocity vs acceleration*time) would raise ValueError.
++    """
++
++    def test_equivalent_dimension_in_addition(self):
++        """
++        Test that velocity and acceleration*time are recognized as equivalent dimensions.
++        
++        The expression a1*t1 + v1 should work because:
++        - v1 has dimension velocity (length/time)
++        - a1*t1 has dimension acceleration*time = (length/time^2)*time = length/time = velocity
++        
++        Both have the same base dimensional dependencies {length: 1, time: -1}.
++        """
++        # Create a velocity quantity
++        v1 = Quantity('v1')
++        SI.set_quantity_dimension(v1, velocity)
++        SI.set_quantity_scale_factor(v1, 2 * meter / second)
++
++        # Create an acceleration quantity
++        a1 = Quantity('a1')
++        SI.set_quantity_dimension(a1, acceleration)
++        SI.set_quantity_scale_factor(a1, -9.8 * meter / second**2)
++
++        # Create a time quantity
++        t1 = Quantity('t1')
++        SI.set_quantity_dimension(t1, time)
++        SI.set_quantity_scale_factor(t1, 5 * second)
++
++        # This should NOT raise ValueError since velocity and acceleration*time
++        # are equivalent dimensions (both resolve to length/time)
++        expr1 = a1*t1 + v1
++        factor, dim = SI._collect_factor_and_dimension(expr1)
++        
++        # The scale factor should be: (-9.8 * 5) + 2 = -49 + 2 = -47
++        assert factor == -47.0
++        
++        # The dimension should be velocity-equivalent (length/time)
++        dim_deps = SI.get_dimension_system().get_dimensional_dependencies(dim)
++        from sympy.physics.units.definitions.dimension_definitions import length
++        assert dim_deps == {length: 1, time: -1}
++
++    def test_equivalent_dimension_in_addition_reverse_order(self):
++        """
++        Test the reverse order: v1 + a1*t1 should also work.
++        """
++        v1 = Quantity('v1_rev')
++        SI.set_quantity_dimension(v1, velocity)
++        SI.set_quantity_scale_factor(v1, 2 * meter / second)
++
++        a1 = Quantity('a1_rev')
++        SI.set_quantity_dimension(a1, acceleration)
++        SI.set_quantity_scale_factor(a1, -9.8 * meter / second**2)
++
++        t1 = Quantity('t1_rev')
++        SI.set_quantity_dimension(t1, time)
++        SI.set_quantity_scale_factor(t1, 5 * second)
++
++        # Test reverse order of addition
++        expr1 = v1 + a1*t1
++        factor, dim = SI._collect_factor_and_dimension(expr1)
++        
++        assert factor == -47.0
++
++    def test_non_equivalent_dimensions_still_raise(self):
++        """
++        Verify that non-equivalent dimensions still raise ValueError.
++        """
++        from sympy.testing.pytest import raises
++        
++        v1 = Quantity('v1_non')
++        SI.set_quantity_dimension(v1, velocity)
++        SI.set_quantity_scale_factor(v1, 2 * meter / second)
++
++        t1 = Quantity('t1_non')
++        SI.set_quantity_dimension(t1, time)
++        SI.set_quantity_scale_factor(t1, 5 * second)
++
++        # Adding velocity and time should raise ValueError (not equivalent)
++        expr = v1 + t1
++        raises(ValueError, lambda: SI._collect_factor_and_dimension(expr))
++
++    def test_multiple_equivalent_addends(self):
++        """
++        Test that multiple addends with equivalent dimensions work.
++        """
++        v1 = Quantity('v1_multi')
++        SI.set_quantity_dimension(v1, velocity)
++        SI.set_quantity_scale_factor(v1, 1 * meter / second)
++
++        v2 = Quantity('v2_multi')
++        SI.set_quantity_dimension(v2, velocity)
++        SI.set_quantity_scale_factor(v2, 2 * meter / second)
++
++        a1 = Quantity('a1_multi')
++        SI.set_quantity_dimension(a1, acceleration)
++        SI.set_quantity_scale_factor(a1, 3 * meter / second**2)
++
++        t1 = Quantity('t1_multi')
++        SI.set_quantity_dimension(t1, time)
++        SI.set_quantity_scale_factor(t1, 4 * second)
++
++        # v1 + v2 + a1*t1 = 1 + 2 + 3*4 = 15 m/s
++        expr = v1 + v2 + a1*t1
++        factor, dim = SI._collect_factor_and_dimension(expr)
++        
++        assert factor == 15.0
++
++
++def test_equivalent_dimension_in_addition():
++    """
++    Function-based test for compatibility with test discovery.
++    """
++    v1 = Quantity('v1_func')
++    SI.set_quantity_dimension(v1, velocity)
++    SI.set_quantity_scale_factor(v1, 2 * meter / second)
++
++    a1 = Quantity('a1_func')
++    SI.set_quantity_dimension(a1, acceleration)
++    SI.set_quantity_scale_factor(a1, -9.8 * meter / second**2)
++
++    t1 = Quantity('t1_func')
++    SI.set_quantity_dimension(t1, time)
++    SI.set_quantity_scale_factor(t1, 5 * second)
++
++    expr1 = a1*t1 + v1
++    factor, dim = SI._collect_factor_and_dimension(expr1)
++    
++    assert factor == -47.0
+diff --git a/sympy/physics/units/unitsystem.py b/sympy/physics/units/unitsystem.py
+index a436880c4b..5705c821c2 100644
+--- a/sympy/physics/units/unitsystem.py
++++ b/sympy/physics/units/unitsystem.py
+@@ -175,7 +175,7 @@ def _collect_factor_and_dimension(self, expr):
+             for addend in expr.args[1:]:
+                 addend_factor, addend_dim = \
+                     self._collect_factor_and_dimension(addend)
+-                if dim != addend_dim:
++                if not self.get_dimension_system().equivalent_dims(dim, addend_dim):
+                     raise ValueError(
+                         'Dimension of "{}" is {}, '
+                         'but it should be {}'.format(

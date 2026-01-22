@@ -1,0 +1,110 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index c1a76584f0..6bd1471692 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -863,6 +863,9 @@ class ExpressionWrapper(Expression):
+     def get_source_expressions(self):
+         return [self.expression]
+ 
++    def get_group_by_cols(self, alias=None):
++        return self.expression.get_group_by_cols(alias=alias)
++
+     def as_sql(self, compiler, connection):
+         return self.expression.as_sql(compiler, connection)
+ 
+diff --git a/tests/expressions/tests_expression_wrapper_group_by.py b/tests/expressions/tests_expression_wrapper_group_by.py
+new file mode 100644
+index 0000000000..2567188dee
+--- /dev/null
++++ b/tests/expressions/tests_expression_wrapper_group_by.py
+@@ -0,0 +1,90 @@
++"""
++Tests for ExpressionWrapper get_group_by_cols fix.
++
++Regression test for:
++- Constant expressions of an ExpressionWrapper object are incorrectly placed at
++  the GROUP BY clause.
++"""
++from django.db.models import Count, ExpressionWrapper, F, IntegerField, Sum, Value
++from django.test import TestCase
++
++from .models import Company, Employee
++
++
++class ExpressionWrapperGroupByTests(TestCase):
++    """
++    Tests for ExpressionWrapper.get_group_by_cols() correctly delegating
++    to the wrapped expression.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.ceo = Employee.objects.create(firstname='Joe', lastname='Smith', salary=10)
++        cls.company1 = Company.objects.create(
++            name='Example Inc.', num_employees=100, num_chairs=50, ceo=cls.ceo
++        )
++        cls.company2 = Company.objects.create(
++            name='Foobar Ltd.', num_employees=200, num_chairs=80, ceo=cls.ceo
++        )
++
++    def test_expression_wrapper_with_value_not_in_group_by(self):
++        """
++        ExpressionWrapper wrapping a Value should not add the constant
++        to GROUP BY clause.
++        """
++        # When Value is wrapped by ExpressionWrapper, it should still
++        # correctly be excluded from GROUP BY (like Value itself)
++        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
++        qs = Company.objects.annotate(
++            expr_res=expr
++        ).values('expr_res', 'ceo').annotate(
++            total_employees=Sum('num_employees')
++        )
++        # This query should execute without error - previously it would fail
++        # on PostgreSQL with "aggregate functions are not allowed in GROUP BY"
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0]['expr_res'], 3)
++        self.assertEqual(result[0]['total_employees'], 300)  # 100 + 200
++
++    def test_expression_wrapper_with_f_expression_in_group_by(self):
++        """
++        ExpressionWrapper wrapping an F expression should include
++        the field reference in GROUP BY.
++        """
++        expr = ExpressionWrapper(F('num_chairs'), output_field=IntegerField())
++        qs = Company.objects.annotate(
++            expr_res=expr
++        ).values('expr_res').annotate(
++            total_employees=Sum('num_employees')
++        ).order_by('expr_res')
++        result = list(qs)
++        # Should group by num_chairs values (50 and 80)
++        self.assertEqual(len(result), 2)
++        self.assertEqual(result[0]['expr_res'], 50)
++        self.assertEqual(result[0]['total_employees'], 100)
++        self.assertEqual(result[1]['expr_res'], 80)
++        self.assertEqual(result[1]['total_employees'], 200)
++
++    def test_expression_wrapper_get_group_by_cols_empty_for_value(self):
++        """
++        Test that ExpressionWrapper.get_group_by_cols() returns empty list
++        when wrapping a Value (constant expression).
++        """
++        expr = ExpressionWrapper(Value(3), output_field=IntegerField())
++        # Resolve the expression to ensure it's in a proper state
++        resolved = expr.resolve_expression(Company.objects.all().query)
++        cols = resolved.get_group_by_cols()
++        self.assertEqual(cols, [])
++
++    def test_expression_wrapper_get_group_by_cols_for_f_expression(self):
++        """
++        Test that ExpressionWrapper.get_group_by_cols() delegates to wrapped
++        F expression.
++        """
++        expr = ExpressionWrapper(F('num_chairs'), output_field=IntegerField())
++        # Resolve the expression
++        resolved = expr.resolve_expression(Company.objects.all().query)
++        cols = resolved.get_group_by_cols()
++        # F expression resolves to a Col, which should be in group by
++        self.assertEqual(len(cols), 1)

@@ -1,0 +1,222 @@
+2026-01-09 06:00:37,197 - INFO - Creating container for django__django-13568...
+2026-01-09 06:00:37,251 - INFO - Container for django__django-13568 created: d7ce26bba14dc65ca1ad102f939b20699e8958a2c31b32a718093d578d7c033a
+2026-01-09 06:00:37,395 - INFO - Container for django__django-13568 started: d7ce26bba14dc65ca1ad102f939b20699e8958a2c31b32a718093d578d7c033a
+2026-01-09 06:00:37,396 - INFO - Intermediate patch for django__django-13568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13568/patch.diff, now applying to container...
+2026-01-09 06:00:37,510 - INFO - >>>>> Applied Patch:
+Checking patch django/contrib/auth/checks.py...
+Checking patch tests/auth_tests/test_checks.py...
+Applied patch django/contrib/auth/checks.py cleanly.
+Applied patch tests/auth_tests/test_checks.py cleanly.
+
+2026-01-09 06:00:43,672 - INFO - Git diff before:
+diff --git a/django/contrib/auth/checks.py b/django/contrib/auth/checks.py
+index 65fc266f7e..b611004d08 100644
+--- a/django/contrib/auth/checks.py
++++ b/django/contrib/auth/checks.py
+@@ -53,28 +53,33 @@ def check_user_model(app_configs=None, **kwargs):
+ 
+     # Check that the username field is unique
+     if not cls._meta.get_field(cls.USERNAME_FIELD).unique:
+-        if (settings.AUTHENTICATION_BACKENDS ==
+-                ['django.contrib.auth.backends.ModelBackend']):
+-            errors.append(
+-                checks.Error(
+-                    "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    obj=cls,
+-                    id='auth.E003',
++        # Also check for a UniqueConstraint without a condition on the USERNAME_FIELD.
++        if not any(
++            constraint.fields == (cls.USERNAME_FIELD,)
++            for constraint in cls._meta.total_unique_constraints
++        ):
++            if (settings.AUTHENTICATION_BACKENDS ==
++                    ['django.contrib.auth.backends.ModelBackend']):
++                errors.append(
++                    checks.Error(
++                        "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        obj=cls,
++                        id='auth.E003',
++                    )
+                 )
+-            )
+-        else:
+-            errors.append(
+-                checks.Warning(
+-                    "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
+-                    obj=cls,
+-                    id='auth.W004',
++            else:
++                errors.append(
++                    checks.Warning(
++                        "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
++                        obj=cls,
++                        id='auth.W004',
++                    )
+                 )
+-            )
+ 
+     if isinstance(cls().is_anonymous, MethodType):
+         errors.append(
+diff --git a/tests/auth_tests/test_checks.py b/tests/auth_tests/test_checks.py
+index cfaa4063f8..8afef0bf1b 100644
+--- a/tests/auth_tests/test_checks.py
++++ b/tests/auth_tests/test_checks.py
+@@ -237,3 +237,79 @@ class ModelsPermissionsChecksTests(SimpleTestCase):
+                 default_permissions = ()
+ 
+         self.assertEqual(checks.run_checks(self.apps.get_app_configs()), [])
++
++
++@isolate_apps('auth_tests', attr_name='apps')
++@override_system_checks([check_user_model])
++class UserModelUniqueConstraintTests(SimpleTestCase):
++    """
++    Test that auth.E003/auth.W004 checks are skipped when USERNAME_FIELD
++    has a UniqueConstraint instead of unique=True.
++    """
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithUniqueConstraint')
++    def test_username_unique_with_unique_constraint(self):
++        """
++        A USERNAME_FIELD with a UniqueConstraint (without condition) should
++        not raise auth.E003.
++        """
++        class CustomUserWithUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(fields=['username'], name='user_username_unq'),
++                ]
++
++        errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++        self.assertEqual(errors, [])
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithUniqueConstraint')
++    def test_username_unique_with_unique_constraint_non_default_backend(self):
++        """
++        A USERNAME_FIELD with a UniqueConstraint (without condition) should
++        not raise auth.W004 when using a custom authentication backend.
++        """
++        class CustomUserWithUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(fields=['username'], name='user_username_unq'),
++                ]
++
++        with self.settings(AUTHENTICATION_BACKENDS=['my.custom.backend']):
++            errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++            self.assertEqual(errors, [])
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomUserWithConditionalUniqueConstraint')
++    def test_username_unique_with_conditional_unique_constraint(self):
++        """
++        A USERNAME_FIELD with a conditional UniqueConstraint should still
++        raise auth.E003 because the uniqueness is not total.
++        """
++        class CustomUserWithConditionalUniqueConstraint(AbstractBaseUser):
++            username = models.CharField(max_length=30)
++            is_active = models.BooleanField(default=True)
++            USERNAME_FIELD = 'username'
++
++            class Meta:
++                constraints = [
++                    models.UniqueConstraint(
++                        fields=['username'],
++                        name='user_username_unq',
++                        condition=models.Q(is_active=True),
++                    ),
++                ]
++
++        errors = checks.run_checks(app_configs=self.apps.get_app_configs())
++        self.assertEqual(errors, [
++            checks.Error(
++                "'CustomUserWithConditionalUniqueConstraint.username' must be "
++                "unique because it is named as the 'USERNAME_FIELD'.",
++                obj=CustomUserWithConditionalUniqueConstraint,
++                id='auth.E003',
++            ),
++        ])
+2026-01-09 06:00:43,672 - INFO - Eval script for django__django-13568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13568/eval.sh; copying to container...
+2026-01-09 06:00:50,748 - INFO - Test runtime: 7.04 seconds
+2026-01-09 06:00:50,749 - INFO - Test output for django__django-13568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13568/test_output.txt
+2026-01-09 06:00:50,797 - INFO - Git diff after:
+diff --git a/django/contrib/auth/checks.py b/django/contrib/auth/checks.py
+index 65fc266f7e..b611004d08 100644
+--- a/django/contrib/auth/checks.py
++++ b/django/contrib/auth/checks.py
+@@ -53,28 +53,33 @@ def check_user_model(app_configs=None, **kwargs):
+ 
+     # Check that the username field is unique
+     if not cls._meta.get_field(cls.USERNAME_FIELD).unique:
+-        if (settings.AUTHENTICATION_BACKENDS ==
+-                ['django.contrib.auth.backends.ModelBackend']):
+-            errors.append(
+-                checks.Error(
+-                    "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    obj=cls,
+-                    id='auth.E003',
++        # Also check for a UniqueConstraint without a condition on the USERNAME_FIELD.
++        if not any(
++            constraint.fields == (cls.USERNAME_FIELD,)
++            for constraint in cls._meta.total_unique_constraints
++        ):
++            if (settings.AUTHENTICATION_BACKENDS ==
++                    ['django.contrib.auth.backends.ModelBackend']):
++                errors.append(
++                    checks.Error(
++                        "'%s.%s' must be unique because it is named as the 'USERNAME_FIELD'." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        obj=cls,
++                        id='auth.E003',
++                    )
+                 )
+-            )
+-        else:
+-            errors.append(
+-                checks.Warning(
+-                    "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
+-                        cls._meta.object_name, cls.USERNAME_FIELD
+-                    ),
+-                    hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
+-                    obj=cls,
+-                    id='auth.W004',
++            else:
++                errors.append(
++                    checks.Warning(
++                        "'%s.%s' is named as the 'USERNAME_FIELD', but it is not unique." % (
++                            cls._meta.object_name, cls.USERNAME_FIELD
++                        ),
++                        hint='Ensure that your authentication backend(s) can handle non-unique usernames.',
++                        obj=cls,
++                        id='auth.W004',
++                    )
+                 )
+-            )
+ 
+     if isinstance(cls().is_anonymous, MethodType):
+         errors.append(
+2026-01-09 06:00:50,797 - INFO - Git diff changed after running eval script
+2026-01-09 06:00:50,797 - INFO - Grading answer for django__django-13568...
+2026-01-09 06:00:50,797 - INFO - report: {'django__django-13568': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_username_unique_with_model_constraint (auth_tests.test_checks.UserModelChecksTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_clashing_custom_permissions (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_clashing_default_permissions (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_custom_permission_codename_max_length (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_custom_permission_name_max_length (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_empty_default_permissions (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_model_name_max_length (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_non_clashing_custom_permissions (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_verbose_name_max_length (auth_tests.test_checks.ModelsPermissionsChecksTests)', 'test_is_anonymous_authenticated_methods (auth_tests.test_checks.UserModelChecksTests)', 'REQUIRED_FIELDS should be a list.', 'test_username_non_unique (auth_tests.test_checks.UserModelChecksTests)', 'USERNAME_FIELD should not appear in REQUIRED_FIELDS.', 'test_username_partially_unique (auth_tests.test_checks.UserModelChecksTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13568: resolved: True
+2026-01-09 06:00:50,798 - INFO - Attempting to stop container sweb.eval.django__django-13568.moracode-run-007...
+2026-01-09 06:01:06,024 - INFO - Attempting to remove container sweb.eval.django__django-13568.moracode-run-007...
+2026-01-09 06:01:06,093 - INFO - Container sweb.eval.django__django-13568.moracode-run-007 removed.

@@ -1,0 +1,58 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 85cd8311a7..c4ada8ffd7 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -1225,6 +1225,9 @@ class QuerySet:
+         if self.query.extra_order_by or self.query.order_by:
+             return True
+         elif self.query.default_ordering and self.query.get_meta().ordering:
++            # When there's a GROUP BY clause, Meta.ordering is cleared.
++            if self.query.group_by is not None:
++                return False
+             return True
+         else:
+             return False
+diff --git a/tests/queries/tests.py b/tests/queries/tests.py
+index f9a57b088a..89a7f72a33 100644
+--- a/tests/queries/tests.py
++++ b/tests/queries/tests.py
+@@ -2085,6 +2085,39 @@ class QuerysetOrderedTests(unittest.TestCase):
+         self.assertIs(qs.order_by('num_notes').ordered, True)
+ 
+ 
++class QuerySetOrderedWithGroupByTests(TestCase):
++    """
++    Tests for the QuerySet.ordered property with GROUP BY queries.
++    When a query has a GROUP BY clause, Meta.ordering is cleared, so
++    the ordered property should return False unless an explicit order_by()
++    is used.
++    """
++
++    def test_group_by_clears_meta_ordering(self):
++        # Tag has Meta.ordering, so Tag.objects.all() is ordered.
++        self.assertIs(Tag.objects.all().ordered, True)
++        # When using annotate with an aggregate, a GROUP BY is added.
++        # Meta.ordering is cleared for GROUP BY queries, so ordered should
++        # be False.
++        qs = Tag.objects.annotate(num_notes=Count('annotation__notes'))
++        self.assertIs(qs.ordered, False)
++
++    def test_group_by_with_explicit_ordering(self):
++        # Even with GROUP BY, explicit order_by() should make the qs ordered.
++        qs = Tag.objects.annotate(num_notes=Count('annotation__notes')).order_by('name')
++        self.assertIs(qs.ordered, True)
++
++    def test_values_with_aggregate_clears_ordering(self):
++        # Using values() with annotate() creates a GROUP BY.
++        qs = Tag.objects.values('name').annotate(cnt=Count('id'))
++        self.assertIs(qs.ordered, False)
++
++    def test_values_with_aggregate_explicit_ordering(self):
++        # With explicit ordering, it should be ordered.
++        qs = Tag.objects.values('name').annotate(cnt=Count('id')).order_by('name')
++        self.assertIs(qs.ordered, True)
++
++
+ @skipUnlessDBFeature('allow_sliced_subqueries_with_in')
+ class SubqueryTests(TestCase):
+     @classmethod

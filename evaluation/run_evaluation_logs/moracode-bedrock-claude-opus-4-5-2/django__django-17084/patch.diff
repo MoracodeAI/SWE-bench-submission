@@ -1,0 +1,116 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 13a6809dd8..18aa8b77f3 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -417,6 +417,7 @@ class Query(BaseExpression):
+             self.append_annotation_mask([alias])
+             refs_subquery |= any(
+                 getattr(self.annotations[ref], "subquery", False)
++                or getattr(self.annotations[ref], "contains_over_clause", False)
+                 for ref in aggregate.get_refs()
+             )
+             aggregate = aggregate.replace_expressions(replacements)
+diff --git a/tests/expressions_window/tests.py b/tests/expressions_window/tests.py
+index 3a02a36707..72cb641945 100644
+--- a/tests/expressions_window/tests.py
++++ b/tests/expressions_window/tests.py
+@@ -1664,3 +1664,99 @@ class NonQueryWindowTests(SimpleTestCase):
+         msg = "Expression 'Upper' isn't compatible with OVER clauses."
+         with self.assertRaisesMessage(ValueError, msg):
+             Window(expression=Upper("name"))
++
++
++@skipUnlessDBFeature("supports_over_clause")
++class WindowFunctionAggregateTests(TestCase):
++    """
++    Tests for aggregating over window function annotations.
++    Regression tests for https://code.djangoproject.com/ticket/XXXXX
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        Employee.objects.bulk_create(
++            [
++                Employee(
++                    name="Jones",
++                    salary=45000,
++                    department="Accounting",
++                    hire_date=datetime.date(2005, 11, 1),
++                    age=20,
++                ),
++                Employee(
++                    name="Williams",
++                    salary=37000,
++                    department="Accounting",
++                    hire_date=datetime.date(2009, 6, 1),
++                    age=20,
++                ),
++                Employee(
++                    name="Smith",
++                    salary=55000,
++                    department="Sales",
++                    hire_date=datetime.date(2007, 6, 1),
++                    age=30,
++                ),
++            ]
++        )
++
++    def test_aggregate_over_window_function(self):
++        """
++        Test that aggregating over a window function annotation works.
++        This was broken in Django 4.2+ where the window function was incorrectly
++        inlined into the aggregate, causing a database error.
++        """
++        qs = Employee.objects.annotate(
++            cumulative_salary=Window(
++                expression=Sum("salary"),
++                order_by=F("hire_date").asc(),
++            )
++        )
++        result = qs.aggregate(
++            total_salary=Sum("salary"),
++            max_cumulative=Max("cumulative_salary"),
++        )
++        self.assertEqual(result["total_salary"], 45000 + 37000 + 55000)
++        # The max cumulative salary is the sum of all salaries (last row in ordering)
++        self.assertEqual(result["max_cumulative"], 45000 + 37000 + 55000)
++
++    def test_aggregate_over_window_function_with_partition(self):
++        """
++        Test aggregating over a window function with PARTITION BY.
++        """
++        qs = Employee.objects.annotate(
++            department_cumulative=Window(
++                expression=Sum("salary"),
++                partition_by=F("department"),
++                order_by=F("hire_date").asc(),
++            )
++        )
++        result = qs.aggregate(
++            max_dept_cumulative=Max("department_cumulative"),
++        )
++        # Accounting: 45000, then 45000+37000=82000
++        # Sales: 55000
++        # Max should be 82000
++        self.assertEqual(result["max_dept_cumulative"], 82000)
++
++    def test_aggregate_over_window_function_mixed(self):
++        """
++        Test aggregating over both a window function and a regular field.
++        """
++        qs = Employee.objects.annotate(
++            running_total=Window(
++                expression=Sum("salary"),
++                order_by=F("hire_date").asc(),
++            )
++        )
++        result = qs.aggregate(
++            avg_salary=Avg("salary"),
++            sum_running_total=Sum("running_total"),
++        )
++        # avg_salary = (45000 + 37000 + 55000) / 3 = 45666.67
++        expected_avg = (45000 + 37000 + 55000) / 3
++        self.assertAlmostEqual(float(result["avg_salary"]), expected_avg, places=2)
++        # Running totals (by hire_date): 45000, 100000 (45000+55000), 137000 (all)
++        # Sum = 45000 + 100000 + 137000 = 282000
++        self.assertEqual(result["sum_running_total"], 45000 + 100000 + 137000)

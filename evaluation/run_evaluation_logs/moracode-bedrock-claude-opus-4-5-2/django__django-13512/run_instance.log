@@ -1,0 +1,160 @@
+2026-01-09 06:00:14,003 - INFO - Creating container for django__django-13512...
+2026-01-09 06:00:14,059 - INFO - Container for django__django-13512 created: cbdb14f00a0342bd7699c83813bea93aac69c0a3b6aa5f431a17e7b2a9b223f2
+2026-01-09 06:00:14,179 - INFO - Container for django__django-13512 started: cbdb14f00a0342bd7699c83813bea93aac69c0a3b6aa5f431a17e7b2a9b223f2
+2026-01-09 06:00:14,179 - INFO - Intermediate patch for django__django-13512 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13512/patch.diff, now applying to container...
+2026-01-09 06:00:14,302 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/fields/json.py...
+Checking patch django/forms/fields.py...
+Checking patch tests/admin_utils/tests.py...
+Checking patch tests/forms_tests/field_tests/test_jsonfield.py...
+Applied patch django/db/models/fields/json.py cleanly.
+Applied patch django/forms/fields.py cleanly.
+Applied patch tests/admin_utils/tests.py cleanly.
+Applied patch tests/forms_tests/field_tests/test_jsonfield.py cleanly.
+
+2026-01-09 06:00:24,365 - INFO - Git diff before:
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index a249f4cdbf..faa976d2d2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -81,7 +81,7 @@ class JSONField(CheckFieldDefaultMixin, Field):
+     def get_prep_value(self, value):
+         if value is None:
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def get_transform(self, name):
+         transform = super().get_transform(name)
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 9de2c60b35..17c7956b53 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1258,7 +1258,7 @@ class JSONField(CharField):
+     def prepare_value(self, value):
+         if isinstance(value, InvalidJSONInput):
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def has_changed(self, initial, data):
+         if super().has_changed(initial, data):
+diff --git a/tests/admin_utils/tests.py b/tests/admin_utils/tests.py
+index a7594deda8..b2aefbf51d 100644
+--- a/tests/admin_utils/tests.py
++++ b/tests/admin_utils/tests.py
+@@ -416,3 +416,34 @@ class UtilsTests(SimpleTestCase):
+ 
+     def test_quote(self):
+         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
++
++
++class JSONFieldUnicodeDisplayTests(SimpleTestCase):
++    """
++    Tests for proper unicode handling in display_for_field for JSONField.
++    Regression tests for the issue where unicode characters were displayed
++    as ASCII escape sequences (e.g., \u4e2d\u56fd instead of 中国).
++    """
++
++    empty_value = '-empty-'
++
++    def test_json_display_for_field_unicode(self):
++        """display_for_field should preserve unicode characters in JSONField."""
++        tests = [
++            # Chinese characters
++            ({'name': '中国'}, '{"name": "中国"}'),
++            # Polish characters
++            ({'name': 'łóżko'}, '{"name": "łóżko"}'),
++            # Hebrew characters
++            ({'name': 'יוניקוד'}, '{"name": "יוניקוד"}'),
++            # Emoji
++            ({'emoji': '😀'}, '{"emoji": "😀"}'),
++            # Multiple unicode values
++            (['中国', 'łóżko'], '["中国", "łóżko"]'),
++        ]
++        for value, expected_display in tests:
++            with self.subTest(value=value):
++                display_value = display_for_field(value, models.JSONField(), self.empty_value)
++                self.assertEqual(display_value, expected_display)
++                # Ensure no ASCII escape sequences are present
++                self.assertNotIn(r'\u', display_value)
+diff --git a/tests/forms_tests/field_tests/test_jsonfield.py b/tests/forms_tests/field_tests/test_jsonfield.py
+index 915b180d0c..dd2c73fa24 100644
+--- a/tests/forms_tests/field_tests/test_jsonfield.py
++++ b/tests/forms_tests/field_tests/test_jsonfield.py
+@@ -108,3 +108,38 @@ class JSONFieldTest(SimpleTestCase):
+         form = JSONForm({'name': 'xy', 'json_field': '{"foo"}'})
+         self.assertEqual(form.errors['json_field'], ['Enter a valid JSON.'])
+         self.assertIn('{&quot;foo&quot;}</textarea>', form.as_p())
++
++
++class JSONFieldUnicodeTest(SimpleTestCase):
++    """
++    Tests for proper unicode handling in JSONField.
++    Regression tests for the issue where unicode characters were displayed
++    as ASCII escape sequences (e.g., \u4e2d\u56fd instead of 中国).
++    """
++
++    def test_prepare_value_with_unicode(self):
++        """JSONField.prepare_value() should preserve unicode characters."""
++        field = JSONField()
++        # Chinese characters
++        self.assertEqual(field.prepare_value({'name': '中国'}), '{"name": "中国"}')
++        # Polish characters
++        self.assertEqual(field.prepare_value({'name': 'łóżko'}), '{"name": "łóżko"}')
++        # Hebrew characters
++        self.assertEqual(field.prepare_value({'name': 'יוניקוד'}), '{"name": "יוניקוד"}')
++        # Emoji
++        self.assertEqual(field.prepare_value({'emoji': '😀'}), '{"emoji": "😀"}')
++
++    def test_prepare_value_unicode_in_list(self):
++        """JSONField.prepare_value() should preserve unicode in lists."""
++        field = JSONField()
++        self.assertEqual(field.prepare_value(['中国', 'łóżko']), '["中国", "łóżko"]')
++
++    def test_form_display_with_unicode(self):
++        """Unicode characters should be displayed properly in form rendering."""
++        class JSONForm(Form):
++            json_field = JSONField()
++
++        form = JSONForm(initial={'json_field': {'name': '中国'}})
++        # The form should render the unicode characters, not ASCII escapes
++        self.assertIn('中国', form.as_p())
++        self.assertNotIn(r'\u4e2d', form.as_p())
+2026-01-09 06:00:24,365 - INFO - Eval script for django__django-13512 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13512/eval.sh; copying to container...
+2026-01-09 06:00:38,280 - INFO - Test runtime: 13.87 seconds
+2026-01-09 06:00:38,280 - INFO - Test output for django__django-13512 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13512/test_output.txt
+2026-01-09 06:00:38,330 - INFO - Git diff after:
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index a249f4cdbf..faa976d2d2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -81,7 +81,7 @@ class JSONField(CheckFieldDefaultMixin, Field):
+     def get_prep_value(self, value):
+         if value is None:
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def get_transform(self, name):
+         transform = super().get_transform(name)
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 9de2c60b35..17c7956b53 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1258,7 +1258,7 @@ class JSONField(CharField):
+     def prepare_value(self, value):
+         if isinstance(value, InvalidJSONInput):
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def has_changed(self, initial, data):
+         if super().has_changed(initial, data):
+2026-01-09 06:00:38,330 - INFO - Git diff changed after running eval script
+2026-01-09 06:00:38,330 - INFO - Grading answer for django__django-13512...
+2026-01-09 06:00:38,331 - INFO - report: {'django__django-13512': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_prepare_value (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_json_display_for_field (admin_utils.tests.UtilsTests)', 'test_label_for_field (admin_utils.tests.UtilsTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_cyclic (admin_utils.tests.NestedObjectsTests)', 'test_non_added_parent (admin_utils.tests.NestedObjectsTests)', 'test_on_delete_do_nothing (admin_utils.tests.NestedObjectsTests)', 'test_queries (admin_utils.tests.NestedObjectsTests)', 'test_relation_on_abstract (admin_utils.tests.NestedObjectsTests)', 'test_siblings (admin_utils.tests.NestedObjectsTests)', 'test_unrelated_roots (admin_utils.tests.NestedObjectsTests)', 'test_converted_value (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_custom_encoder_decoder (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'The widget can be overridden with an attribute.', 'test_custom_widget_kwarg (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_formfield_disabled (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_has_changed (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_invalid (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_redisplay_wrong_input (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_valid (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_valid_empty (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_widget (forms_tests.field_tests.test_jsonfield.JSONFieldTest)', 'test_flatten (admin_utils.tests.UtilsTests)', 'test_flatten_fieldsets (admin_utils.tests.UtilsTests)', 'test_help_text_for_field (admin_utils.tests.UtilsTests)', 'test_label_for_field_form_argument (admin_utils.tests.UtilsTests)', 'test_label_for_property (admin_utils.tests.UtilsTests)', 'test_list_display_for_value (admin_utils.tests.UtilsTests)', 'test_list_display_for_value_boolean (admin_utils.tests.UtilsTests)', 'test_null_display_for_field (admin_utils.tests.UtilsTests)', 'test_number_formats_display_for_field (admin_utils.tests.UtilsTests)', 'test_number_formats_with_thousand_separator_display_for_field (admin_utils.tests.UtilsTests)', 'test_quote (admin_utils.tests.UtilsTests)', 'test_related_name (admin_utils.tests.UtilsTests)', 'test_safestring_in_field_label (admin_utils.tests.UtilsTests)', 'test_values_from_lookup_field (admin_utils.tests.UtilsTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13512: resolved: True
+2026-01-09 06:00:38,331 - INFO - Attempting to stop container sweb.eval.django__django-13512.moracode-run-007...
+2026-01-09 06:00:53,497 - INFO - Attempting to remove container sweb.eval.django__django-13512.moracode-run-007...
+2026-01-09 06:00:53,556 - INFO - Container sweb.eval.django__django-13512.moracode-run-007 removed.

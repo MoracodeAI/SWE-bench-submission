@@ -1,0 +1,54 @@
+diff --git a/django/db/models/fields/related.py b/django/db/models/fields/related.py
+index c2aea9c730..e0fda7adb3 100644
+--- a/django/db/models/fields/related.py
++++ b/django/db/models/fields/related.py
+@@ -582,7 +582,12 @@ class ForeignObject(RelatedField):
+         if self.remote_field.parent_link:
+             kwargs['parent_link'] = self.remote_field.parent_link
+         if isinstance(self.remote_field.model, str):
+-            kwargs['to'] = self.remote_field.model.lower()
++            if '.' in self.remote_field.model:
++                # If app_label is present, preserve it and only lowercase the model name
++                app_label, model_name = self.remote_field.model.split('.', 1)
++                kwargs['to'] = '%s.%s' % (app_label, model_name.lower())
++            else:
++                kwargs['to'] = self.remote_field.model.lower()
+         else:
+             kwargs['to'] = self.remote_field.model._meta.label_lower
+         # If swappable is True, then see if we're actually pointing to the target
+diff --git a/tests/model_fields/test_foreignkey.py b/tests/model_fields/test_foreignkey.py
+index d30cca9b5c..2df985ae40 100644
+--- a/tests/model_fields/test_foreignkey.py
++++ b/tests/model_fields/test_foreignkey.py
+@@ -147,3 +147,31 @@ class ForeignKeyTests(TestCase):
+         )
+         with self.assertRaisesMessage(FieldError, msg):
+             Related._meta.get_field('child').related_fields
++
++
++class ForeignKeyDeconstructTests(TestCase):
++    """
++    Tests for ForeignKey.deconstruct() method.
++    """
++
++    def test_deconstruct_with_mixed_case_app_label(self):
++        """
++        ForeignKey.deconstruct() should preserve the app_label case when the
++        'to' argument is a string reference with a mixed-case app label.
++        """
++        # Test with a string reference containing a mixed-case app label.
++        # This simulates the scenario where a ForeignKey is declared with a
++        # string like 'DJ_RegLogin.Category' before the target model is loaded.
++        field = models.ForeignKey('DJ_RegLogin.Category', models.CASCADE)
++        name, path, args, kwargs = field.deconstruct()
++        # The app_label 'DJ_RegLogin' should be preserved, only the model name
++        # should be lowercased.
++        self.assertEqual(kwargs['to'], 'DJ_RegLogin.category')
++
++    def test_deconstruct_with_lowercase_app_label(self):
++        """
++        ForeignKey.deconstruct() should handle lowercase app labels correctly.
++        """
++        field = models.ForeignKey('myapp.MyModel', models.CASCADE)
++        name, path, args, kwargs = field.deconstruct()
++        self.assertEqual(kwargs['to'], 'myapp.mymodel')

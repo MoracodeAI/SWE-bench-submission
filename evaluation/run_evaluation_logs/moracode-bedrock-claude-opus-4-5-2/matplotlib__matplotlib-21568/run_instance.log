@@ -1,0 +1,159 @@
+2026-01-09 06:12:10,396 - INFO - Creating container for matplotlib__matplotlib-21568...
+2026-01-09 06:12:10,452 - INFO - Container for matplotlib__matplotlib-21568 created: 30e80e1ecdf2e1aff9ea9ef30bd945f599473f3f8fab17e134b1e0b38bb2b81e
+2026-01-09 06:12:10,595 - INFO - Container for matplotlib__matplotlib-21568 started: 30e80e1ecdf2e1aff9ea9ef30bd945f599473f3f8fab17e134b1e0b38bb2b81e
+2026-01-09 06:12:10,595 - INFO - Intermediate patch for matplotlib__matplotlib-21568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-21568/patch.diff, now applying to container...
+2026-01-09 06:12:10,726 - INFO - >>>>> Applied Patch:
+Checking patch lib/matplotlib/dates.py...
+Checking patch lib/matplotlib/tests/test_dates.py...
+Applied patch lib/matplotlib/dates.py cleanly.
+Applied patch lib/matplotlib/tests/test_dates.py cleanly.
+
+2026-01-09 06:12:14,695 - INFO - Git diff before:
+diff --git a/lib/matplotlib/dates.py b/lib/matplotlib/dates.py
+index 0766156d64..5be357c8e3 100644
+--- a/lib/matplotlib/dates.py
++++ b/lib/matplotlib/dates.py
+@@ -595,8 +595,8 @@ def _wrap_in_tex(text):
+     p = r'([a-zA-Z]+)'
+     ret_text = re.sub(p, r'}$\1$\\mathdefault{', text)
+ 
+-    # Braces ensure dashes are not spaced like binary operators.
+-    ret_text = '$\\mathdefault{'+ret_text.replace('-', '{-}')+'}$'
++    # Braces ensure dashes and colons are not spaced like binary operators.
++    ret_text = '$\\mathdefault{'+ret_text.replace('-', '{-}').replace(':', '{:}')+'}$'
+     ret_text = ret_text.replace('$\\mathdefault{}$', '')
+     return ret_text
+ 
+diff --git a/lib/matplotlib/tests/test_dates.py b/lib/matplotlib/tests/test_dates.py
+index 96a3db1730..4cff2f8190 100644
+--- a/lib/matplotlib/tests/test_dates.py
++++ b/lib/matplotlib/tests/test_dates.py
+@@ -327,7 +327,7 @@ def test_date_formatter_callable():
+     (datetime.timedelta(days=30),
+      [r'Jan$\mathdefault{ %02d 1990}$' % (day,) for day in range(1, 32, 3)]),
+     (datetime.timedelta(hours=20),
+-     [r'$\mathdefault{%02d:00:00}$' % (hour,) for hour in range(0, 21, 2)]),
++     [r'$\mathdefault{%02d{:}00{:}00}$' % (hour,) for hour in range(0, 21, 2)]),
+ ])
+ def test_date_formatter_usetex(delta, expected):
+     d1 = datetime.datetime(1990, 1, 1)
+@@ -609,14 +609,14 @@ def test_concise_formatter_show_offset(t_delta, expected):
+       '$\\mathdefault{25}$', '$\\mathdefault{29}$', 'Feb',
+       '$\\mathdefault{05}$', '$\\mathdefault{09}$']),
+     (datetime.timedelta(hours=40),
+-     ['Jan$\\mathdefault{{-}01}$', '$\\mathdefault{04:00}$',
+-      '$\\mathdefault{08:00}$', '$\\mathdefault{12:00}$',
+-      '$\\mathdefault{16:00}$', '$\\mathdefault{20:00}$',
+-      'Jan$\\mathdefault{{-}02}$', '$\\mathdefault{04:00}$',
+-      '$\\mathdefault{08:00}$', '$\\mathdefault{12:00}$',
+-      '$\\mathdefault{16:00}$']),
++     ['Jan$\\mathdefault{{-}01}$', '$\\mathdefault{04{:}00}$',
++      '$\\mathdefault{08{:}00}$', '$\\mathdefault{12{:}00}$',
++      '$\\mathdefault{16{:}00}$', '$\\mathdefault{20{:}00}$',
++      'Jan$\\mathdefault{{-}02}$', '$\\mathdefault{04{:}00}$',
++      '$\\mathdefault{08{:}00}$', '$\\mathdefault{12{:}00}$',
++      '$\\mathdefault{16{:}00}$']),
+     (datetime.timedelta(seconds=2),
+-     ['$\\mathdefault{59.5}$', '$\\mathdefault{00:00}$',
++     ['$\\mathdefault{59.5}$', '$\\mathdefault{00{:}00}$',
+       '$\\mathdefault{00.5}$', '$\\mathdefault{01.0}$',
+       '$\\mathdefault{01.5}$', '$\\mathdefault{02.0}$',
+       '$\\mathdefault{02.5}$']),
+@@ -1200,3 +1200,72 @@ def test_julian2num():
+     mdates.set_epoch('1970-01-01T00:00:00')
+     assert mdates.julian2num(2440588.5) == 1.0
+     assert mdates.num2julian(2.0) == 2440589.5
++
++
++class TestWrapInTexUsetexSpacing:
++    """
++    Test class for _wrap_in_tex function to ensure proper handling of
++    colons and dashes in usetex mode. This addresses the bug where
++    datetime axis with usetex=True had unclear spacing due to colons
++    being treated as relation operators in LaTeX math mode.
++    """
++
++    def test_wrap_in_tex_colon_handling(self):
++        """Test that colons are wrapped in braces to avoid relation spacing."""
++        # Test time format with colons
++        result = mdates._wrap_in_tex('12:30:45')
++        assert '{:}' in result
++        assert result == r'$\mathdefault{12{:}30{:}45}$'
++
++    def test_wrap_in_tex_dash_handling(self):
++        """Test that dashes are wrapped in braces to avoid binary op spacing."""
++        # Test date format with dashes
++        result = mdates._wrap_in_tex('2020-01-15')
++        assert '{-}' in result
++        assert result == r'$\mathdefault{2020{-}01{-}15}$'
++
++    def test_wrap_in_tex_mixed_format(self):
++        """Test datetime format with both dashes and colons."""
++        result = mdates._wrap_in_tex('2020-01-15 12:30')
++        assert '{-}' in result
++        assert '{:}' in result
++        assert result == r'$\mathdefault{2020{-}01{-}15 12{:}30}$'
++
++    def test_wrap_in_tex_with_letters(self):
++        """Test format with letters (month names)."""
++        result = mdates._wrap_in_tex('Jan-01')
++        assert '{-}' in result
++        # Letters should be outside mathdefault
++        assert 'Jan' in result
++        assert result == r'Jan$\mathdefault{{-}01}$'
++
++    def test_wrap_in_tex_time_only(self):
++        """Test simple time format."""
++        result = mdates._wrap_in_tex('04:00')
++        assert '{:}' in result
++        assert result == r'$\mathdefault{04{:}00}$'
++
++    def test_date_formatter_usetex_colon_spacing(self):
++        """Test DateFormatter with usetex produces correct colon formatting."""
++        formatter = mdates.DateFormatter('%H:%M:%S', usetex=True)
++        # Create a dummy value corresponding to 12:30:45
++        d = datetime.datetime(2020, 1, 1, 12, 30, 45)
++        result = formatter(mdates.date2num(d))
++        assert '{:}' in result
++
++    def test_concise_date_formatter_usetex_colon_spacing(self):
++        """Test ConciseDateFormatter with usetex produces correct colon formatting."""
++        d1 = datetime.datetime(1997, 1, 1)
++        d2 = d1 + datetime.timedelta(hours=40)
++
++        locator = mdates.AutoDateLocator(interval_multiples=True)
++        locator.create_dummy_axis()
++        locator.axis.set_view_interval(mdates.date2num(d1), mdates.date2num(d2))
++
++        formatter = mdates.ConciseDateFormatter(locator, usetex=True)
++        labels = formatter.format_ticks(locator())
++
++        # Check that time labels with colons have braces
++        for label in labels:
++            if ':' in label and 'mathdefault' in label:
++                assert '{:}' in label, f"Colon not braced in: {label}"
+2026-01-09 06:12:14,696 - INFO - Eval script for matplotlib__matplotlib-21568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-21568/eval.sh; copying to container...
+2026-01-09 06:12:24,913 - INFO - Test runtime: 10.17 seconds
+2026-01-09 06:12:24,913 - INFO - Test output for matplotlib__matplotlib-21568 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/matplotlib__matplotlib-21568/test_output.txt
+2026-01-09 06:12:24,964 - INFO - Git diff after:
+diff --git a/lib/matplotlib/dates.py b/lib/matplotlib/dates.py
+index 0766156d64..5be357c8e3 100644
+--- a/lib/matplotlib/dates.py
++++ b/lib/matplotlib/dates.py
+@@ -595,8 +595,8 @@ def _wrap_in_tex(text):
+     p = r'([a-zA-Z]+)'
+     ret_text = re.sub(p, r'}$\1$\\mathdefault{', text)
+ 
+-    # Braces ensure dashes are not spaced like binary operators.
+-    ret_text = '$\\mathdefault{'+ret_text.replace('-', '{-}')+'}$'
++    # Braces ensure dashes and colons are not spaced like binary operators.
++    ret_text = '$\\mathdefault{'+ret_text.replace('-', '{-}').replace(':', '{:}')+'}$'
+     ret_text = ret_text.replace('$\\mathdefault{}$', '')
+     return ret_text
+2026-01-09 06:12:24,964 - INFO - Git diff changed after running eval script
+2026-01-09 06:12:24,964 - INFO - Grading answer for matplotlib__matplotlib-21568...
+2026-01-09 06:12:24,965 - INFO - report: {'matplotlib__matplotlib-21568': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['lib/matplotlib/tests/test_dates.py::test_concise_formatter_usetex[t_delta2-expected2]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_usetex[t_delta3-expected3]'], 'failure': ['lib/matplotlib/tests/test_dates.py::test_date_formatter_usetex[delta2-expected2]', 'lib/matplotlib/tests/test_dates.py::test_date_formatter_usetex[delta3-expected3]']}, 'PASS_TO_PASS': {'success': ['lib/matplotlib/tests/test_dates.py::test_date_numpyx', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[s]-t00]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[s]-t01]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[s]-t02]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[us]-t00]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[us]-t01]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[us]-t02]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ms]-t00]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ms]-t01]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ms]-t02]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ns]-t00]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ns]-t01]', 'lib/matplotlib/tests/test_dates.py::test_date_date2num_numpy[datetime64[ns]-t02]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT[datetime64[s]]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT[datetime64[us]]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT[datetime64[ms]]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT[datetime64[ns]]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT_scalar[s]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT_scalar[ms]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT_scalar[us]', 'lib/matplotlib/tests/test_dates.py::test_date2num_NaT_scalar[ns]', 'lib/matplotlib/tests/test_dates.py::test_date_empty', 'lib/matplotlib/tests/test_dates.py::test_date_not_empty', 'lib/matplotlib/tests/test_dates.py::test_axhline', 'lib/matplotlib/tests/test_dates.py::test_date_axhspan[png]', 'lib/matplotlib/tests/test_dates.py::test_date_axvspan[png]', 'lib/matplotlib/tests/test_dates.py::test_date_axhline[png]', 'lib/matplotlib/tests/test_dates.py::test_date_axvline[png]', 'lib/matplotlib/tests/test_dates.py::test_too_many_date_ticks', 'lib/matplotlib/tests/test_dates.py::test_RRuleLocator[png]', 'lib/matplotlib/tests/test_dates.py::test_RRuleLocator_dayrange', 'lib/matplotlib/tests/test_dates.py::test_RRuleLocator_close_minmax', 'lib/matplotlib/tests/test_dates.py::test_DateFormatter[png]', 'lib/matplotlib/tests/test_dates.py::test_locator_set_formatter', 'lib/matplotlib/tests/test_dates.py::test_date_formatter_callable', 'lib/matplotlib/tests/test_dates.py::test_date_formatter_usetex[delta0-expected0]', 'lib/matplotlib/tests/test_dates.py::test_date_formatter_usetex[delta1-expected1]', 'lib/matplotlib/tests/test_dates.py::test_drange', 'lib/matplotlib/tests/test_dates.py::test_auto_date_locator', 'lib/matplotlib/tests/test_dates.py::test_auto_date_locator_intmult', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_subsecond', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta0-1997-Jan-01', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta1-1997-Jan-01', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta2-1997-Jan-01]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta3-1997-Jan-02]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta4-1997-Jan]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta5-]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_show_offset[t_delta6-]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_usetex[t_delta0-expected0]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_usetex[t_delta1-expected1]', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_formats', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_zformats', 'lib/matplotlib/tests/test_dates.py::test_concise_formatter_tz', 'lib/matplotlib/tests/test_dates.py::test_auto_date_locator_intmult_tz', 'lib/matplotlib/tests/test_dates.py::test_date_inverted_limit[png]', 'lib/matplotlib/tests/test_dates.py::test_date2num_dst', 'lib/matplotlib/tests/test_dates.py::test_date2num_dst_pandas', 'lib/matplotlib/tests/test_dates.py::test_rrulewrapper', 'lib/matplotlib/tests/test_dates.py::test_rrulewrapper_pytz', 'lib/matplotlib/tests/test_dates.py::test_yearlocator_pytz', 'lib/matplotlib/tests/test_dates.py::test_YearLocator', 'lib/matplotlib/tests/test_dates.py::test_DayLocator', 'lib/matplotlib/tests/test_dates.py::test_tz_utc', 'lib/matplotlib/tests/test_dates.py::test_num2timedelta[1-tdelta0]', 'lib/matplotlib/tests/test_dates.py::test_num2timedelta[x1-tdelta1]', 'lib/matplotlib/tests/test_dates.py::test_datetime64_in_list', 'lib/matplotlib/tests/test_dates.py::test_change_epoch', 'lib/matplotlib/tests/test_dates.py::test_warn_notintervals', 'lib/matplotlib/tests/test_dates.py::test_change_converter', 'lib/matplotlib/tests/test_dates.py::test_change_interval_multiples', 'lib/matplotlib/tests/test_dates.py::test_epoch2num', 'lib/matplotlib/tests/test_dates.py::test_julian2num'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for matplotlib__matplotlib-21568: resolved: False
+2026-01-09 06:12:24,965 - INFO - Attempting to stop container sweb.eval.matplotlib__matplotlib-21568.moracode-run-007...
+2026-01-09 06:12:40,121 - INFO - Attempting to remove container sweb.eval.matplotlib__matplotlib-21568.moracode-run-007...
+2026-01-09 06:12:40,140 - INFO - Container sweb.eval.matplotlib__matplotlib-21568.moracode-run-007 removed.

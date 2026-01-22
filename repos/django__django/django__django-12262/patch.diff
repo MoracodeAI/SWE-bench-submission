@@ -1,0 +1,203 @@
+diff --git a/django/template/library.py b/django/template/library.py
+index 20bc86dac8..89645bed73 100644
+--- a/django/template/library.py
++++ b/django/template/library.py
+@@ -261,16 +261,16 @@ def parse_bits(parser, bits, params, varargs, varkw, defaults,
+         if kwarg:
+             # The kwarg was successfully extracted
+             param, value = kwarg.popitem()
+-            if param not in params and param not in unhandled_kwargs and varkw is None:
+-                # An unexpected keyword argument was supplied
+-                raise TemplateSyntaxError(
+-                    "'%s' received unexpected keyword argument '%s'" %
+-                    (name, param))
+-            elif param in kwargs:
++            if param in kwargs:
+                 # The keyword argument has already been supplied once
+                 raise TemplateSyntaxError(
+                     "'%s' received multiple values for keyword argument '%s'" %
+                     (name, param))
++            elif param not in params and param not in kwonly and varkw is None:
++                # An unexpected keyword argument was supplied
++                raise TemplateSyntaxError(
++                    "'%s' received unexpected keyword argument '%s'" %
++                    (name, param))
+             else:
+                 # All good, record the keyword argument
+                 kwargs[str(param)] = value
+diff --git a/tests/template_tests/templatetags/keyword_only_tags.py b/tests/template_tests/templatetags/keyword_only_tags.py
+new file mode 100644
+index 0000000000..8c6125fc59
+--- /dev/null
++++ b/tests/template_tests/templatetags/keyword_only_tags.py
+@@ -0,0 +1,30 @@
++"""
++Template tags for testing keyword-only argument handling.
++"""
++from django import template
++
++register = template.Library()
++
++
++@register.simple_tag
++def kwonly_default_arg(*, greeting='hello'):
++    """Simple tag with a keyword-only argument that has a default."""
++    return f'{greeting} world'
++
++
++@register.simple_tag
++def kwonly_required_arg(*, greeting):
++    """Simple tag with a required keyword-only argument (no default)."""
++    return f'{greeting} world'
++
++
++@register.simple_tag
++def mixed_args_kwonly(positional, *, kwonly):
++    """Simple tag with both positional args and keyword-only args."""
++    return f'{positional} - {kwonly}'
++
++
++@register.simple_tag
++def mixed_args_kwonly_default(positional, *, kwonly='default'):
++    """Simple tag with positional args and keyword-only args with defaults."""
++    return f'{positional} - {kwonly}'
+diff --git a/tests/template_tests/test_keyword_only_args.py b/tests/template_tests/test_keyword_only_args.py
+new file mode 100644
+index 0000000000..e4bd1aa64a
+--- /dev/null
++++ b/tests/template_tests/test_keyword_only_args.py
+@@ -0,0 +1,134 @@
++"""
++Tests for keyword-only arguments in template tags.
++Regression tests for the bug where keyword-only arguments with defaults
++raised TemplateSyntaxError when provided.
++"""
++from django.template import Context, Engine, TemplateSyntaxError
++from django.test import SimpleTestCase
++
++
++class KeywordOnlyArgumentTests(SimpleTestCase):
++    """
++    Tests for template tags with keyword-only arguments.
++    """
++
++    @classmethod
++    def setUpClass(cls):
++        cls.engine = Engine(
++            app_dirs=True,
++            libraries={
++                'custom': 'template_tests.templatetags.custom',
++                'keyword_only_tags': 'template_tests.templatetags.keyword_only_tags',
++            }
++        )
++        super().setUpClass()
++
++    def test_keyword_only_arg_with_default_can_be_provided(self):
++        """
++        Keyword-only arguments with defaults should be able to receive values.
++        This tests the fix for the bug where:
++        @register.simple_tag
++        def hello(*, greeting='hello'):
++            return f'{greeting} world'
++        
++        {% hello greeting='hi' %}
++        
++        Would incorrectly raise "'hello' received unexpected keyword argument 'greeting'"
++        """
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% kwonly_default_arg greeting="hi" %}'
++        )
++        self.assertEqual(t.render(Context({})), 'hi world')
++
++    def test_keyword_only_arg_with_default_uses_default(self):
++        """
++        Keyword-only arguments with defaults should use the default when not provided.
++        """
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% kwonly_default_arg %}'
++        )
++        self.assertEqual(t.render(Context({})), 'hello world')
++
++    def test_keyword_only_arg_without_default_must_be_provided(self):
++        """
++        Keyword-only arguments without defaults must be provided.
++        """
++        msg = "'kwonly_required_arg' did not receive value(s) for the argument(s): 'greeting'"
++        with self.assertRaisesMessage(TemplateSyntaxError, msg):
++            self.engine.from_string(
++                '{% load keyword_only_tags %}{% kwonly_required_arg %}'
++            )
++
++    def test_keyword_only_arg_without_default_can_be_provided(self):
++        """
++        Keyword-only arguments without defaults work when provided.
++        """
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% kwonly_required_arg greeting="hi" %}'
++        )
++        self.assertEqual(t.render(Context({})), 'hi world')
++
++    def test_keyword_only_arg_multiple_values_error(self):
++        """
++        Providing a keyword-only argument multiple times should raise a clear
++        "multiple values" error, not "unexpected keyword argument".
++        """
++        msg = "'kwonly_required_arg' received multiple values for keyword argument 'greeting'"
++        with self.assertRaisesMessage(TemplateSyntaxError, msg):
++            self.engine.from_string(
++                '{% load keyword_only_tags %}{% kwonly_required_arg greeting="hi" greeting="hello" %}'
++            )
++
++    def test_keyword_only_arg_with_default_multiple_values_error(self):
++        """
++        Providing a keyword-only argument (with default) multiple times should
++        raise a "multiple values" error.
++        """
++        msg = "'kwonly_default_arg' received multiple values for keyword argument 'greeting'"
++        with self.assertRaisesMessage(TemplateSyntaxError, msg):
++            self.engine.from_string(
++                '{% load keyword_only_tags %}{% kwonly_default_arg greeting="hi" greeting="hello" %}'
++            )
++
++    def test_unexpected_kwarg_still_raises_error(self):
++        """
++        Unexpected keyword arguments should still raise an error.
++        """
++        msg = "'kwonly_default_arg' received unexpected keyword argument 'unknown'"
++        with self.assertRaisesMessage(TemplateSyntaxError, msg):
++            self.engine.from_string(
++                '{% load keyword_only_tags %}{% kwonly_default_arg unknown="value" %}'
++            )
++
++    def test_mixed_args_and_kwonly_args(self):
++        """
++        Tags with both positional args and keyword-only args should work.
++        """
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% mixed_args_kwonly "pos" kwonly="kw" %}'
++        )
++        self.assertEqual(t.render(Context({})), 'pos - kw')
++
++    def test_mixed_args_and_kwonly_args_with_default(self):
++        """
++        Tags with positional args and keyword-only args with defaults should work.
++        """
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% mixed_args_kwonly_default "pos" %}'
++        )
++        self.assertEqual(t.render(Context({})), 'pos - default')
++
++        t = self.engine.from_string(
++            '{% load keyword_only_tags %}{% mixed_args_kwonly_default "pos" kwonly="custom" %}'
++        )
++        self.assertEqual(t.render(Context({})), 'pos - custom')
++
++    def test_existing_simple_keyword_only_default_works(self):
++        """
++        Test that the existing simple_keyword_only_default tag in custom.py
++        now works correctly with a value provided.
++        """
++        t = self.engine.from_string(
++            '{% load custom %}{% simple_keyword_only_default kwarg=99 %}'
++        )
++        self.assertEqual(t.render(Context({})), 'simple_keyword_only_default - Expected result: 99')

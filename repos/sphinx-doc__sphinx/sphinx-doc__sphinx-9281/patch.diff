@@ -1,0 +1,74 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index a415a7074..95a7d534d 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -432,6 +432,8 @@ def safe_getattr(obj: Any, name: str, *defargs: Any) -> Any:
+ 
+ def object_description(object: Any) -> str:
+     """A repr() implementation that returns text safe to use in reST context."""
++    if isinstance(object, enum.Enum):
++        return "%s.%s" % (object.__class__.__name__, object.name)
+     if isinstance(object, dict):
+         try:
+             sorted_keys = sorted(object)
+diff --git a/tests/test_util_inspect.py b/tests/test_util_inspect.py
+index de4ad9236..af6b1ee4b 100644
+--- a/tests/test_util_inspect.py
++++ b/tests/test_util_inspect.py
+@@ -705,3 +705,56 @@ def test_is_builtin_class_method():
+             self.__mro__ = mro_attr
+ 
+     assert not inspect.is_builtin_class_method(ObjectWithMroAttr([1, 2, 3]), 'still does not crash')
++
++
++class TestObjectDescriptionEnum:
++    """Tests for object_description handling of enum members."""
++
++    def test_enum_member(self):
++        import enum
++
++        class MyEnum(enum.Enum):
++            ValueA = 10
++            ValueB = 20
++
++        # Test that enum members are rendered cleanly without the value
++        description = inspect.object_description(MyEnum.ValueA)
++        assert description == 'MyEnum.ValueA'
++
++        description = inspect.object_description(MyEnum.ValueB)
++        assert description == 'MyEnum.ValueB'
++
++    def test_enum_member_in_signature(self):
++        import enum
++
++        class MyEnum(enum.Enum):
++            ValueA = 10
++
++        def func(e: MyEnum = MyEnum.ValueA) -> None:
++            pass
++
++        sig = inspect.signature(func)
++        sig_str = stringify_signature(sig)
++        # The signature should show the enum as MyEnum.ValueA, not <MyEnum.ValueA: 10>
++        assert 'MyEnum.ValueA' in sig_str
++        assert '<MyEnum.ValueA: 10>' not in sig_str
++
++    def test_int_enum_member(self):
++        import enum
++
++        class MyIntEnum(enum.IntEnum):
++            Value1 = 1
++            Value2 = 2
++
++        description = inspect.object_description(MyIntEnum.Value1)
++        assert description == 'MyIntEnum.Value1'
++
++    def test_flag_enum_member(self):
++        import enum
++
++        class MyFlag(enum.Flag):
++            FlagA = 1
++            FlagB = 2
++
++        description = inspect.object_description(MyFlag.FlagA)
++        assert description == 'MyFlag.FlagA'

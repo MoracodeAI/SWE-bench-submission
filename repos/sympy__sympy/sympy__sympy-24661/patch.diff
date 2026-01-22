@@ -1,0 +1,115 @@
+diff --git a/sympy/parsing/sympy_parser.py b/sympy/parsing/sympy_parser.py
+index 52711d1324..f9ababda1d 100644
+--- a/sympy/parsing/sympy_parser.py
++++ b/sympy/parsing/sympy_parser.py
+@@ -1110,6 +1110,14 @@ class EvaluateFalseTransformer(ast.NodeTransformer):
+         ast.BitAnd: 'And',
+         ast.BitXor: 'Not',
+     }
++    relational_operators = {
++        ast.Lt: 'Lt',
++        ast.LtE: 'Le',
++        ast.Gt: 'Gt',
++        ast.GtE: 'Ge',
++        ast.Eq: 'Eq',
++        ast.NotEq: 'Ne',
++    }
+     functions = (
+         'Abs', 'im', 're', 'sign', 'arg', 'conjugate',
+         'acos', 'acot', 'acsc', 'asec', 'asin', 'atan',
+@@ -1192,6 +1200,24 @@ def visit_Call(self, node):
+             new_node.keywords.append(ast.keyword(arg='evaluate', value=ast.NameConstant(value=False, ctx=ast.Load())))
+         return new_node
+ 
++    def visit_Compare(self, node):
++        # Handle comparison operators (e.g., <, >, <=, >=, ==, !=)
++        # Only handle simple comparisons (single operator)
++        if len(node.ops) == 1 and node.ops[0].__class__ in self.relational_operators:
++            sympy_class = self.relational_operators[node.ops[0].__class__]
++            left = self.visit(node.left)
++            right = self.visit(node.comparators[0])
++
++            new_node = ast.Call(
++                func=ast.Name(id=sympy_class, ctx=ast.Load()),
++                args=[left, right],
++                keywords=[ast.keyword(arg='evaluate', value=ast.NameConstant(value=False, ctx=ast.Load()))],
++                starargs=None,
++                kwargs=None
++            )
++            return new_node
++        return self.generic_visit(node)
++
+ 
+ _transformation = {  # items can be added but never re-ordered
+ 0: lambda_notation,
+diff --git a/sympy/parsing/tests/test_sympy_parser.py b/sympy/parsing/tests/test_sympy_parser.py
+index 7c43e1fce3..ba3cde7d61 100644
+--- a/sympy/parsing/tests/test_sympy_parser.py
++++ b/sympy/parsing/tests/test_sympy_parser.py
+@@ -359,3 +359,66 @@ def test_issue_22822():
+     raises(ValueError, lambda: parse_expr('x', {'': 1}))
+     data = {'some_parameter': None}
+     assert parse_expr('some_parameter is None', data) is True
++
++
++class TestEvaluateFalseRelationals:
++    """Test that evaluate=False works for relational operators."""
++
++    def test_evaluate_false_relational_lt(self):
++        # Test from the issue: parse_expr('1 < 2', evaluate=False) should return Lt(1, 2)
++        from sympy import Lt, StrictLessThan
++        result = parse_expr('1 < 2', evaluate=False)
++        expected = Lt(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, StrictLessThan)
++
++    def test_evaluate_false_relational_gt(self):
++        from sympy import Gt, StrictGreaterThan
++        result = parse_expr('1 > 2', evaluate=False)
++        expected = Gt(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, StrictGreaterThan)
++
++    def test_evaluate_false_relational_le(self):
++        from sympy import Le, LessThan
++        result = parse_expr('1 <= 2', evaluate=False)
++        expected = Le(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, LessThan)
++
++    def test_evaluate_false_relational_ge(self):
++        from sympy import Ge, GreaterThan
++        result = parse_expr('1 >= 2', evaluate=False)
++        expected = Ge(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, GreaterThan)
++
++    def test_evaluate_false_relational_eq(self):
++        from sympy import Equality
++        result = parse_expr('1 == 2', evaluate=False)
++        expected = Eq(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, Equality)
++
++    def test_evaluate_false_relational_ne(self):
++        from sympy import Ne, Unequality
++        result = parse_expr('1 != 2', evaluate=False)
++        expected = Ne(1, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, Unequality)
++
++    def test_evaluate_false_relational_with_symbols(self):
++        from sympy import Lt, StrictLessThan
++        x = Symbol('x')
++        result = parse_expr('x < 2', evaluate=False)
++        expected = Lt(x, 2, evaluate=False)
++        assert result == expected
++        assert isinstance(result, StrictLessThan)
++
++    def test_evaluate_false_relational_complex(self):
++        # Test with more complex expressions
++        from sympy import StrictLessThan
++        x = Symbol('x')
++        result = parse_expr('x + 1 < 2 * x', evaluate=False)
++        # The args should contain unevaluated expressions
++        assert isinstance(result, StrictLessThan)

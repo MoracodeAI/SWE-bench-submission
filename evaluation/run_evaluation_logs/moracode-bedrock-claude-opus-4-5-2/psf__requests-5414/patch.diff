@@ -1,0 +1,76 @@
+diff --git a/requests/models.py b/requests/models.py
+index e7d292d5..1694a6b6 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -406,6 +406,21 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         elif host.startswith(u'*'):
+             raise InvalidURL('URL has an invalid label.')
+ 
++        # Validate host with IDNA encoding to catch invalid labels like empty labels
++        # (e.g., http://.example.com, http://example..com). We skip this validation for:
++        # - IPv6 addresses (bracketed)
++        # - Hosts containing percent-encoded characters (e.g., unix sockets)
++        # - Already punycode-encoded hosts (containing xn-- labels)
++        # These would fail IDNA encoding but are valid in their respective contexts.
++        host_is_punycode = host and any(
++            label.lower().startswith('xn--') for label in host.split('.')
++        )
++        if host and not host.startswith('[') and '%' not in host and not host_is_punycode:
++            try:
++                self._get_idna_encoded_host(host)
++            except UnicodeError:
++                raise InvalidURL('URL has an invalid label.')
++
+         # Carefully reconstruct the network location
+         netloc = auth or ''
+         if netloc:
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index 463e8bf4..472ec0e5 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -2585,3 +2585,45 @@ class TestPreparingURLs(object):
+         r = requests.get(httpbin('bytes/20'))
+         with pytest.raises(requests.exceptions.JSONDecodeError):
+             r.json()
++
++
++class TestInvalidURLLabel:
++    """Tests for URLs with invalid labels that should raise InvalidURL.
++    
++    Related issue: Getting http://.example.com raises UnicodeError instead
++    of InvalidURL. These tests ensure that URLs with invalid IDNA labels
++    (such as empty labels) raise InvalidURL instead of leaking UnicodeError.
++    """
++
++    @pytest.mark.parametrize(
++        'url',
++        (
++            # Empty label at the beginning
++            'http://.example.com',
++            # Empty label in the middle
++            'http://example..com',
++            # Multiple empty labels
++            'http://..example.com',
++            # Label too long (more than 63 characters)
++            'http://{}.com'.format('a' * 64),
++        )
++    )
++    def test_invalid_url_label_raises_invalid_url(self, url):
++        """URLs with invalid IDNA labels should raise InvalidURL, not UnicodeError."""
++        with pytest.raises(InvalidURL) as exc_info:
++            requests.get(url)
++        assert 'URL has an invalid label.' in str(exc_info.value)
++
++    @pytest.mark.parametrize(
++        'url',
++        (
++            'http://.example.com',
++            'http://example..com',
++        )
++    )
++    def test_invalid_url_label_on_prepare(self, url):
++        """URLs with invalid IDNA labels should raise InvalidURL during prepare()."""
++        r = requests.Request('GET', url=url)
++        with pytest.raises(InvalidURL) as exc_info:
++            r.prepare()
++        assert 'URL has an invalid label.' in str(exc_info.value)

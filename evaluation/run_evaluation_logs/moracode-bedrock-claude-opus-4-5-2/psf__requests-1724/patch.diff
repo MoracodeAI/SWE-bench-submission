@@ -1,0 +1,89 @@
+diff --git a/requests/models.py b/requests/models.py
+index f82f56a3..2d49061f 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -307,7 +307,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         """Prepares the given HTTP method."""
+         self.method = method
+         if self.method is not None:
+-            self.method = self.method.upper()
++            self.method = to_native_string(self.method.upper())
+ 
+     def prepare_url(self, url, params):
+         """Prepares the given HTTP URL."""
+diff --git a/test_unicode_method.py b/test_unicode_method.py
+new file mode 100644
+index 00000000..89673839
+--- /dev/null
++++ b/test_unicode_method.py
+@@ -0,0 +1,70 @@
++#!/usr/bin/env python
++# -*- coding: utf-8 -*-
++
++"""Tests for unicode method names fix."""
++
++import unittest
++
++import requests
++from requests.compat import builtin_str
++
++
++class TestUnicodeMethodNames(unittest.TestCase):
++    """Test class to verify that unicode method names are properly handled.
++    
++    This addresses the issue where passing a unicode method name like u'POST'
++    instead of 'POST' would cause UnicodeDecodeError in Python 2 when 
++    combined with binary body data (e.g., file uploads).
++    """
++
++    def test_unicode_method_name_converted_to_native_string(self):
++        """Test that unicode method names are converted to native strings."""
++        # Create a request with a unicode method name
++        req = requests.Request(u'POST', 'http://httpbin.org/post')
++        prepared = req.prepare()
++        
++        # The method should be a native string (builtin_str)
++        assert isinstance(prepared.method, builtin_str)
++        assert prepared.method == 'POST'
++
++    def test_native_method_name_stays_native(self):
++        """Test that native string method names remain native strings."""
++        req = requests.Request('GET', 'http://httpbin.org/get')
++        prepared = req.prepare()
++        
++        assert isinstance(prepared.method, builtin_str)
++        assert prepared.method == 'GET'
++
++    def test_unicode_method_name_uppercase(self):
++        """Test that unicode method names are uppercased correctly."""
++        req = requests.Request(u'get', 'http://httpbin.org/get')
++        prepared = req.prepare()
++        
++        assert isinstance(prepared.method, builtin_str)
++        assert prepared.method == 'GET'
++
++    def test_prepared_request_method_is_native_string(self):
++        """Test PreparedRequest.prepare_method produces native string."""
++        from requests.models import PreparedRequest
++        
++        prep = PreparedRequest()
++        prep.prepare_method(u'PUT')
++        
++        assert isinstance(prep.method, builtin_str)
++        assert prep.method == 'PUT'
++
++    def test_various_unicode_http_methods(self):
++        """Test various HTTP methods passed as unicode strings."""
++        methods = [u'GET', u'POST', u'PUT', u'DELETE', u'PATCH', u'HEAD', u'OPTIONS']
++        
++        for method in methods:
++            req = requests.Request(method, 'http://httpbin.org/')
++            prepared = req.prepare()
++            
++            assert isinstance(prepared.method, builtin_str), \
++                'Method %s is not a native string' % method
++            assert prepared.method == method.upper()
++
++
++if __name__ == '__main__':
++    unittest.main()

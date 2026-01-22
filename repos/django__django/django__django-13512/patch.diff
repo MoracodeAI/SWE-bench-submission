@@ -1,0 +1,108 @@
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index a249f4cdbf..faa976d2d2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -81,7 +81,7 @@ class JSONField(CheckFieldDefaultMixin, Field):
+     def get_prep_value(self, value):
+         if value is None:
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def get_transform(self, name):
+         transform = super().get_transform(name)
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 9de2c60b35..17c7956b53 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1258,7 +1258,7 @@ class JSONField(CharField):
+     def prepare_value(self, value):
+         if isinstance(value, InvalidJSONInput):
+             return value
+-        return json.dumps(value, cls=self.encoder)
++        return json.dumps(value, ensure_ascii=False, cls=self.encoder)
+ 
+     def has_changed(self, initial, data):
+         if super().has_changed(initial, data):
+diff --git a/tests/admin_utils/tests.py b/tests/admin_utils/tests.py
+index a7594deda8..b2aefbf51d 100644
+--- a/tests/admin_utils/tests.py
++++ b/tests/admin_utils/tests.py
+@@ -416,3 +416,34 @@ class UtilsTests(SimpleTestCase):
+ 
+     def test_quote(self):
+         self.assertEqual(quote('something\nor\nother'), 'something_0Aor_0Aother')
++
++
++class JSONFieldUnicodeDisplayTests(SimpleTestCase):
++    """
++    Tests for proper unicode handling in display_for_field for JSONField.
++    Regression tests for the issue where unicode characters were displayed
++    as ASCII escape sequences (e.g., \u4e2d\u56fd instead of 中国).
++    """
++
++    empty_value = '-empty-'
++
++    def test_json_display_for_field_unicode(self):
++        """display_for_field should preserve unicode characters in JSONField."""
++        tests = [
++            # Chinese characters
++            ({'name': '中国'}, '{"name": "中国"}'),
++            # Polish characters
++            ({'name': 'łóżko'}, '{"name": "łóżko"}'),
++            # Hebrew characters
++            ({'name': 'יוניקוד'}, '{"name": "יוניקוד"}'),
++            # Emoji
++            ({'emoji': '😀'}, '{"emoji": "😀"}'),
++            # Multiple unicode values
++            (['中国', 'łóżko'], '["中国", "łóżko"]'),
++        ]
++        for value, expected_display in tests:
++            with self.subTest(value=value):
++                display_value = display_for_field(value, models.JSONField(), self.empty_value)
++                self.assertEqual(display_value, expected_display)
++                # Ensure no ASCII escape sequences are present
++                self.assertNotIn(r'\u', display_value)
+diff --git a/tests/forms_tests/field_tests/test_jsonfield.py b/tests/forms_tests/field_tests/test_jsonfield.py
+index 915b180d0c..dd2c73fa24 100644
+--- a/tests/forms_tests/field_tests/test_jsonfield.py
++++ b/tests/forms_tests/field_tests/test_jsonfield.py
+@@ -108,3 +108,38 @@ class JSONFieldTest(SimpleTestCase):
+         form = JSONForm({'name': 'xy', 'json_field': '{"foo"}'})
+         self.assertEqual(form.errors['json_field'], ['Enter a valid JSON.'])
+         self.assertIn('{&quot;foo&quot;}</textarea>', form.as_p())
++
++
++class JSONFieldUnicodeTest(SimpleTestCase):
++    """
++    Tests for proper unicode handling in JSONField.
++    Regression tests for the issue where unicode characters were displayed
++    as ASCII escape sequences (e.g., \u4e2d\u56fd instead of 中国).
++    """
++
++    def test_prepare_value_with_unicode(self):
++        """JSONField.prepare_value() should preserve unicode characters."""
++        field = JSONField()
++        # Chinese characters
++        self.assertEqual(field.prepare_value({'name': '中国'}), '{"name": "中国"}')
++        # Polish characters
++        self.assertEqual(field.prepare_value({'name': 'łóżko'}), '{"name": "łóżko"}')
++        # Hebrew characters
++        self.assertEqual(field.prepare_value({'name': 'יוניקוד'}), '{"name": "יוניקוד"}')
++        # Emoji
++        self.assertEqual(field.prepare_value({'emoji': '😀'}), '{"emoji": "😀"}')
++
++    def test_prepare_value_unicode_in_list(self):
++        """JSONField.prepare_value() should preserve unicode in lists."""
++        field = JSONField()
++        self.assertEqual(field.prepare_value(['中国', 'łóżko']), '["中国", "łóżko"]')
++
++    def test_form_display_with_unicode(self):
++        """Unicode characters should be displayed properly in form rendering."""
++        class JSONForm(Form):
++            json_field = JSONField()
++
++        form = JSONForm(initial={'json_field': {'name': '中国'}})
++        # The form should render the unicode characters, not ASCII escapes
++        self.assertIn('中国', form.as_p())
++        self.assertNotIn(r'\u4e2d', form.as_p())

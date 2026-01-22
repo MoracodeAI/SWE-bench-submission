@@ -1,0 +1,78 @@
+diff --git a/django/utils/dateformat.py b/django/utils/dateformat.py
+index afd36d79e0..fe5ae11624 100644
+--- a/django/utils/dateformat.py
++++ b/django/utils/dateformat.py
+@@ -325,8 +325,8 @@ class DateFormat(TimeFormat):
+         return self.data.isocalendar()[1]
+ 
+     def y(self):
+-        "Year, 2 digits; e.g. '99'"
+-        return str(self.data.year)[2:]
++        "Year, 2 digits with leading zeros; e.g. '99'."
++        return '%02d' % (self.data.year % 100)
+ 
+     def Y(self):
+         "Year, 4 digits; e.g. '1999'"
+diff --git a/tests/utils_tests/test_dateformat.py b/tests/utils_tests/test_dateformat.py
+index d050ac4352..91267807c4 100644
+--- a/tests/utils_tests/test_dateformat.py
++++ b/tests/utils_tests/test_dateformat.py
+@@ -165,3 +165,58 @@ class DateFormatTests(SimpleTestCase):
+                 dateformat.format(dt, 'r'),
+                 'Sun, 08 Jul 1979 22:00:00 +0100',
+             )
++
++
++class DateFormatYearTests(SimpleTestCase):
++    """
++    Tests for the 'y' format character to ensure years < 1000 are properly
++    formatted with leading zeros.
++    """
++
++    def test_y_format_year_under_10(self):
++        """Year with single digit (0-9) should be formatted with leading zero."""
++        dt = datetime(1, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '01')
++        dt = datetime(9, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '09')
++
++    def test_y_format_year_under_100(self):
++        """Year with two digits (10-99) should be formatted as-is."""
++        dt = datetime(99, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '99')
++        dt = datetime(10, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '10')
++
++    def test_y_format_year_under_1000(self):
++        """
++        Year with three digits (100-999) should return last two digits with
++        leading zero if necessary.
++        """
++        # Year 123 should return '23' (last two digits)
++        dt = datetime(123, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '23')
++        # Year 999 should return '99'
++        dt = datetime(999, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '99')
++        # Year 100 should return '00'
++        dt = datetime(100, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '00')
++        # Year 101 should return '01'
++        dt = datetime(101, 4, 5, 6, 7)
++        self.assertEqual(dateformat.format(dt, 'y'), '01')
++
++    def test_y_format_year_1000_and_above(self):
++        """Years >= 1000 should return last two digits."""
++        dt = datetime(1979, 7, 8, 22, 00)
++        self.assertEqual(dateformat.format(dt, 'y'), '79')
++        dt = datetime(2000, 1, 1)
++        self.assertEqual(dateformat.format(dt, 'y'), '00')
++        dt = datetime(2099, 12, 31)
++        self.assertEqual(dateformat.format(dt, 'y'), '99')
++
++    def test_y_format_date_object(self):
++        """Test 'y' format with date objects (not datetime)."""
++        d = date(123, 4, 5)
++        self.assertEqual(dateformat.format(d, 'y'), '23')
++        d = date(1, 1, 1)
++        self.assertEqual(dateformat.format(d, 'y'), '01')

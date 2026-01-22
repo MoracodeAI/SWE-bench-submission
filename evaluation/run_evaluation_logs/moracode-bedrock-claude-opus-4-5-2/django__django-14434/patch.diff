@@ -1,0 +1,109 @@
+diff --git a/django/db/backends/base/schema.py b/django/db/backends/base/schema.py
+index ad2f5a7da1..4c018624fb 100644
+--- a/django/db/backends/base/schema.py
++++ b/django/db/backends/base/schema.py
+@@ -1251,7 +1251,7 @@ class BaseDatabaseSchemaEditor:
+         else:
+             sql = self.sql_create_unique
+         if columns:
+-            columns = self._index_columns(table, columns, col_suffixes=(), opclasses=opclasses)
++            columns = self._index_columns(model._meta.db_table, columns, col_suffixes=(), opclasses=opclasses)
+         else:
+             columns = Expressions(model._meta.db_table, expressions, compiler, self.quote_value)
+         return Statement(
+diff --git a/tests/backends/test_create_unique_sql.py b/tests/backends/test_create_unique_sql.py
+new file mode 100644
+index 0000000000..a15af1571e
+--- /dev/null
++++ b/tests/backends/test_create_unique_sql.py
+@@ -0,0 +1,90 @@
++"""
++Tests for the fix of _create_unique_sql passing Table object instead of
++string to Columns, causing references_column to always return False.
++"""
++from django.db import connection
++from django.test import TransactionTestCase
++
++from .models import Person
++
++
++class CreateUniqueSqlTests(TransactionTestCase):
++    """
++    Test that Statement created by _create_unique_sql correctly implements
++    references_column and references_table.
++
++    Regression test for the bug where a Table instance was passed to Columns
++    instead of a string, causing references_column to always return False.
++    """
++    available_apps = []
++
++    def test_references_column(self):
++        """
++        Test that the Statement returned by _create_unique_sql correctly
++        identifies column references.
++        """
++        table = Person._meta.db_table
++        with connection.schema_editor() as editor:
++            statement = editor._create_unique_sql(
++                Person,
++                ['first_name', 'last_name'],
++            )
++            # The statement should reference the columns that are part of the
++            # unique constraint.
++            self.assertIs(statement.references_column(table, 'first_name'), True)
++            self.assertIs(statement.references_column(table, 'last_name'), True)
++            # The statement should not reference columns not in the constraint.
++            self.assertIs(statement.references_column(table, 'other'), False)
++            # The statement should not reference columns from other tables.
++            self.assertIs(statement.references_column('other_table', 'first_name'), False)
++
++    def test_references_table(self):
++        """
++        Test that the Statement returned by _create_unique_sql correctly
++        identifies table references.
++        """
++        table = Person._meta.db_table
++        with connection.schema_editor() as editor:
++            statement = editor._create_unique_sql(
++                Person,
++                ['first_name', 'last_name'],
++            )
++            # The statement should reference the table.
++            self.assertIs(statement.references_table(table), True)
++            # The statement should not reference other tables.
++            self.assertIs(statement.references_table('other_table'), False)
++
++    def test_rename_column_references(self):
++        """
++        Test that the Statement returned by _create_unique_sql correctly
++        handles column renaming.
++        """
++        table = Person._meta.db_table
++        with connection.schema_editor() as editor:
++            statement = editor._create_unique_sql(
++                Person,
++                ['first_name', 'last_name'],
++            )
++            # Rename a column and verify the reference is updated.
++            statement.rename_column_references(table, 'first_name', 'given_name')
++            self.assertIs(statement.references_column(table, 'first_name'), False)
++            self.assertIs(statement.references_column(table, 'given_name'), True)
++            self.assertIs(statement.references_column(table, 'last_name'), True)
++
++    def test_rename_table_references(self):
++        """
++        Test that the Statement returned by _create_unique_sql correctly
++        handles table renaming.
++        """
++        table = Person._meta.db_table
++        with connection.schema_editor() as editor:
++            statement = editor._create_unique_sql(
++                Person,
++                ['first_name', 'last_name'],
++            )
++            # Rename the table and verify the reference is updated.
++            statement.rename_table_references(table, 'new_table')
++            self.assertIs(statement.references_table(table), False)
++            self.assertIs(statement.references_table('new_table'), True)
++            # Column references should now use the new table name.
++            self.assertIs(statement.references_column('new_table', 'first_name'), True)

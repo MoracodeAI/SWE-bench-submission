@@ -1,0 +1,56 @@
+diff --git a/sympy/core/relational.py b/sympy/core/relational.py
+index f581bfa3c4..9e54266d56 100644
+--- a/sympy/core/relational.py
++++ b/sympy/core/relational.py
+@@ -389,10 +389,14 @@ def __nonzero__(self):
+     def _eval_as_set(self):
+         # self is univariate and periodicity(self, x) in (0, None)
+         from sympy.solvers.inequalities import solve_univariate_inequality
++        from sympy.sets.conditionset import ConditionSet
+         syms = self.free_symbols
+         assert len(syms) == 1
+         x = syms.pop()
+-        return solve_univariate_inequality(self, x, relational=False)
++        try:
++            return solve_univariate_inequality(self, x, relational=False)
++        except NotImplementedError:
++            return ConditionSet(x, self, S.Reals)
+ 
+     @property
+     def binary_symbols(self):
+diff --git a/sympy/core/tests/test_relational.py b/sympy/core/tests/test_relational.py
+index 63a8705c62..7bf45ab2de 100644
+--- a/sympy/core/tests/test_relational.py
++++ b/sympy/core/tests/test_relational.py
+@@ -1106,3 +1106,31 @@ def test_multivariate_linear_function_simplification():
+ 
+ def test_nonpolymonial_relations():
+     assert Eq(cos(x), 0).simplify() == Eq(cos(x), 0)
++
++
++def test_as_set_returns_conditionset_on_unsolvable():
++    """Test that as_set returns ConditionSet instead of raising NotImplementedError.
++    
++    This addresses the issue where Eq(n*cos(n) - 3*sin(n), 0).as_set() was raising
++    NotImplementedError instead of returning a ConditionSet.
++    """
++    from sympy.sets.conditionset import ConditionSet
++    
++    n = Symbol('n')
++    
++    # The equation n*cos(n) - 3*sin(n) = 0 is transcendental and cannot be solved
++    # analytically, so solveset raises NotImplementedError internally.
++    # The as_set method should catch this and return a ConditionSet.
++    result = Eq(n*cos(n) - 3*sin(n), 0).as_set()
++    expected = ConditionSet(n, Eq(n*cos(n) - 3*sin(n), 0), S.Reals)
++    assert result == expected
++    assert isinstance(result, ConditionSet)
++    
++    # Test that other solvable equations still work normally
++    assert Eq(x, 0).as_set() == FiniteSet(0)
++    assert Eq(x**2 - 1, 0).as_set() == FiniteSet(-1, 1)
++    
++    # Test with another unsolvable transcendental equation
++    result2 = Eq(x*sin(x) - 1, 0).as_set()
++    expected2 = ConditionSet(x, Eq(x*sin(x) - 1, 0), S.Reals)
++    assert result2 == expected2

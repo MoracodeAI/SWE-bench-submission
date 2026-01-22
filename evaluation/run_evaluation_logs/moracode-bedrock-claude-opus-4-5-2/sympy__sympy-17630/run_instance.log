@@ -1,0 +1,191 @@
+2026-01-09 06:33:13,163 - INFO - Creating container for sympy__sympy-17630...
+2026-01-09 06:33:13,213 - INFO - Container for sympy__sympy-17630 created: 10f890c6bb4c81d29324854bb66593ba650d1e22b31e4d1a98032ed919ffe6d6
+2026-01-09 06:33:13,332 - INFO - Container for sympy__sympy-17630 started: 10f890c6bb4c81d29324854bb66593ba650d1e22b31e4d1a98032ed919ffe6d6
+2026-01-09 06:33:13,333 - INFO - Intermediate patch for sympy__sympy-17630 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17630/patch.diff, now applying to container...
+2026-01-09 06:33:13,426 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:16: trailing whitespace.
+        
+/tmp/patch.diff:50: trailing whitespace.
+    
+/tmp/patch.diff:56: trailing whitespace.
+    
+/tmp/patch.diff:63: trailing whitespace.
+        
+/tmp/patch.diff:66: trailing whitespace.
+        
+Checking patch sympy/matrices/expressions/blockmatrix.py...
+Checking patch sympy/matrices/expressions/tests/test_blockmatrix.py...
+Applied patch sympy/matrices/expressions/blockmatrix.py cleanly.
+Applied patch sympy/matrices/expressions/tests/test_blockmatrix.py cleanly.
+warning: squelched 9 whitespace errors
+warning: 14 lines add whitespace errors.
+
+2026-01-09 06:33:14,935 - INFO - Git diff before:
+diff --git a/sympy/matrices/expressions/blockmatrix.py b/sympy/matrices/expressions/blockmatrix.py
+index 95302a05ca..8737371270 100644
+--- a/sympy/matrices/expressions/blockmatrix.py
++++ b/sympy/matrices/expressions/blockmatrix.py
+@@ -164,10 +164,31 @@ def structurally_equal(self, other):
+     def _blockmul(self, other):
+         if (isinstance(other, BlockMatrix) and
+                 self.colblocksizes == other.rowblocksizes):
+-            return BlockMatrix(self.blocks*other.blocks)
++            return self._eval_matrix_mul_block(other)
+ 
+         return self * other
+ 
++    def _eval_matrix_mul_block(self, other):
++        """Helper to perform block matrix multiplication.
++        
++        Converts any Zero entries in the result to ZeroMatrix of the
++        appropriate dimensions to maintain proper block structure.
++        """
++        from sympy.core.numbers import Zero
++        rows = self.rowblocksizes
++        cols = other.colblocksizes
++        new_blocks = self.blocks*other.blocks
++        new_data = []
++        for i in range(new_blocks.rows):
++            row_data = []
++            for j in range(new_blocks.cols):
++                elem = new_blocks[i, j]
++                if isinstance(elem, Zero):
++                    elem = ZeroMatrix(rows[i], cols[j])
++                row_data.append(elem)
++            new_data.append(row_data)
++        return BlockMatrix(new_data)
++
+     def _blockadd(self, other):
+         if (isinstance(other, BlockMatrix)
+                 and self.structurally_equal(other)):
+diff --git a/sympy/matrices/expressions/tests/test_blockmatrix.py b/sympy/matrices/expressions/tests/test_blockmatrix.py
+index 1e1033affc..080f295ce4 100644
+--- a/sympy/matrices/expressions/tests/test_blockmatrix.py
++++ b/sympy/matrices/expressions/tests/test_blockmatrix.py
+@@ -222,3 +222,78 @@ def test_block_collapse_type():
+     assert block_collapse(Transpose(bm1)).__class__ == BlockDiagMatrix
+     assert bc_transpose(Transpose(bm1)).__class__ == BlockDiagMatrix
+     assert bc_inverse(Inverse(bm1)).__class__ == BlockDiagMatrix
++
++
++class TestBlockMatrixWithZeroMatrix:
++    """Tests for BlockMatrix multiplication with ZeroMatrix blocks.
++    
++    This test class addresses the issue where multiplying a BlockMatrix
++    containing ZeroMatrix blocks multiple times would throw an exception
++    because Zero (scalar) objects replaced ZeroMatrix and lacked .rows/.cols
++    attributes.
++    """
++    
++    def test_blockmul_with_zeromatrix_preserves_type(self):
++        """Test that _blockmul preserves ZeroMatrix type in results."""
++        from sympy.matrices.expressions import ZeroMatrix
++        a = MatrixSymbol("a", 2, 2)
++        z = ZeroMatrix(2, 2)
++        b = BlockMatrix([[a, z], [z, z]])
++        
++        # First multiplication
++        result1 = b._blockmul(b)
++        
++        # Verify the result blocks have proper matrix types (not scalar Zero)
++        for i in range(result1.blockshape[0]):
++            for j in range(result1.blockshape[1]):
++                block = result1.blocks[i, j]
++                assert hasattr(block, 'rows'), \
++                    f"Block at ({i}, {j}) should have 'rows' attribute"
++                assert hasattr(block, 'cols'), \
++                    f"Block at ({i}, {j}) should have 'cols' attribute"
++    
++    def test_blockmul_twice_no_exception(self):
++        """Test that block-multiplying twice doesn't throw an exception."""
++        from sympy.matrices.expressions import ZeroMatrix
++        a = MatrixSymbol("a", 2, 2)
++        z = ZeroMatrix(2, 2)
++        b = BlockMatrix([[a, z], [z, z]])
++        
++        # This used to raise AttributeError: 'Zero' object has no attribute 'cols'
++        result = b._blockmul(b)._blockmul(b)
++        
++        # Verify result is a valid BlockMatrix
++        assert isinstance(result, BlockMatrix)
++        assert result.blockshape == (2, 2)
++    
++    def test_block_collapse_triple_product(self):
++        """Test block_collapse with triple product of BlockMatrix with ZeroMatrix."""
++        from sympy.matrices.expressions import ZeroMatrix
++        a = MatrixSymbol("a", 2, 2)
++        z = ZeroMatrix(2, 2)
++        b = BlockMatrix([[a, z], [z, z]])
++        
++        # This used to raise AttributeError
++        result = block_collapse(b * b * b)
++        
++        # Verify the result
++        assert isinstance(result, BlockMatrix)
++        # The result should have a**3 in the (0, 0) position
++        assert result.blocks[0, 0] == a**3
++    
++    def test_blockmul_result_dimensions(self):
++        """Test that ZeroMatrix blocks in result have correct dimensions."""
++        from sympy.matrices.expressions import ZeroMatrix
++        a = MatrixSymbol("a", 3, 3)
++        z = ZeroMatrix(3, 3)
++        b = BlockMatrix([[a, z], [z, z]])
++        
++        result = b._blockmul(b)
++        
++        # Check that zero blocks have correct dimensions
++        for i in range(result.blockshape[0]):
++            for j in range(result.blockshape[1]):
++                block = result.blocks[i, j]
++                if block.is_ZeroMatrix:
++                    assert block.rows == 3
++                    assert block.cols == 3
+2026-01-09 06:33:14,935 - INFO - Eval script for sympy__sympy-17630 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17630/eval.sh; copying to container...
+2026-01-09 06:33:18,113 - INFO - Test runtime: 3.14 seconds
+2026-01-09 06:33:18,114 - INFO - Test output for sympy__sympy-17630 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17630/test_output.txt
+2026-01-09 06:33:18,156 - INFO - Git diff after:
+diff --git a/sympy/matrices/expressions/blockmatrix.py b/sympy/matrices/expressions/blockmatrix.py
+index 95302a05ca..8737371270 100644
+--- a/sympy/matrices/expressions/blockmatrix.py
++++ b/sympy/matrices/expressions/blockmatrix.py
+@@ -164,10 +164,31 @@ def structurally_equal(self, other):
+     def _blockmul(self, other):
+         if (isinstance(other, BlockMatrix) and
+                 self.colblocksizes == other.rowblocksizes):
+-            return BlockMatrix(self.blocks*other.blocks)
++            return self._eval_matrix_mul_block(other)
+ 
+         return self * other
+ 
++    def _eval_matrix_mul_block(self, other):
++        """Helper to perform block matrix multiplication.
++        
++        Converts any Zero entries in the result to ZeroMatrix of the
++        appropriate dimensions to maintain proper block structure.
++        """
++        from sympy.core.numbers import Zero
++        rows = self.rowblocksizes
++        cols = other.colblocksizes
++        new_blocks = self.blocks*other.blocks
++        new_data = []
++        for i in range(new_blocks.rows):
++            row_data = []
++            for j in range(new_blocks.cols):
++                elem = new_blocks[i, j]
++                if isinstance(elem, Zero):
++                    elem = ZeroMatrix(rows[i], cols[j])
++                row_data.append(elem)
++            new_data.append(row_data)
++        return BlockMatrix(new_data)
++
+     def _blockadd(self, other):
+         if (isinstance(other, BlockMatrix)
+                 and self.structurally_equal(other)):
+2026-01-09 06:33:18,157 - INFO - Git diff changed after running eval script
+2026-01-09 06:33:18,157 - INFO - Grading answer for sympy__sympy-17630...
+2026-01-09 06:33:18,157 - INFO - report: {'sympy__sympy-17630': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_17624'], 'failure': ['test_zero_matrix_add']}, 'PASS_TO_PASS': {'success': ['test_bc_matmul', 'test_bc_matadd', 'test_bc_transpose', 'test_bc_dist_diag', 'test_block_plus_ident', 'test_BlockMatrix', 'test_block_collapse_explicit_matrices', 'test_BlockMatrix_trace', 'test_BlockMatrix_Determinant', 'test_squareBlockMatrix', 'test_BlockDiagMatrix', 'test_blockcut', 'test_reblock_2x2', 'test_deblock', 'test_sort_key', 'test_matadd_sympify', 'test_matadd_of_matrices', 'test_doit_args', 'test_generic_identity'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-17630: resolved: False
+2026-01-09 06:33:18,158 - INFO - Attempting to stop container sweb.eval.sympy__sympy-17630.moracode-run-007...
+2026-01-09 06:33:33,306 - INFO - Attempting to remove container sweb.eval.sympy__sympy-17630.moracode-run-007...
+2026-01-09 06:33:33,331 - INFO - Container sweb.eval.sympy__sympy-17630.moracode-run-007 removed.

@@ -1,0 +1,160 @@
+2026-01-09 06:07:50,843 - INFO - Creating container for django__django-15863...
+2026-01-09 06:07:50,893 - INFO - Container for django__django-15863 created: 2e7c046c6bba9ccc1ad87d5e10d8f1fe5c23e7eb86577a5bc0b852edaf3263de
+2026-01-09 06:07:51,012 - INFO - Container for django__django-15863 started: 2e7c046c6bba9ccc1ad87d5e10d8f1fe5c23e7eb86577a5bc0b852edaf3263de
+2026-01-09 06:07:51,012 - INFO - Intermediate patch for django__django-15863 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15863/patch.diff, now applying to container...
+2026-01-09 06:07:51,132 - INFO - >>>>> Applied Patch:
+Checking patch django/template/defaultfilters.py...
+Checking patch tests/template_tests/filter_tests/test_floatformat.py...
+Applied patch django/template/defaultfilters.py cleanly.
+Applied patch tests/template_tests/filter_tests/test_floatformat.py cleanly.
+
+2026-01-09 06:07:57,493 - INFO - Git diff before:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 7a5b28d159..83db438756 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -151,22 +151,30 @@ def floatformat(text, arg=-1):
+             use_l10n = False
+             arg = arg[:-1] or -1
+     try:
+-        input_val = repr(text)
+-        d = Decimal(input_val)
++        if isinstance(text, Decimal):
++            d = text
++        else:
++            input_val = repr(text)
++            d = Decimal(input_val)
+     except InvalidOperation:
+         try:
+             d = Decimal(str(float(text)))
+         except (ValueError, InvalidOperation, TypeError):
+             return ""
++    except TypeError:
++        try:
++            d = Decimal(str(float(text)))
++        except (ValueError, InvalidOperation, TypeError):
++            return ""
+     try:
+         p = int(arg)
+     except ValueError:
+-        return input_val
++        return repr(text)
+ 
+     try:
+         m = int(d) - d
+     except (ValueError, OverflowError, InvalidOperation):
+-        return input_val
++        return repr(text)
+ 
+     if not m and p < 0:
+         return mark_safe(
+diff --git a/tests/template_tests/filter_tests/test_floatformat.py b/tests/template_tests/filter_tests/test_floatformat.py
+index 8dc69b2437..45a2014604 100644
+--- a/tests/template_tests/filter_tests/test_floatformat.py
++++ b/tests/template_tests/filter_tests/test_floatformat.py
+@@ -147,3 +147,55 @@ class FunctionTests(SimpleTestCase):
+             self.assertEqual(floatformat(15.2042, "-3"), "15.204")
+             self.assertEqual(floatformat(Decimal("1.2345"), 2), "1.23")
+             self.assertEqual(floatformat(Decimal("15.2042"), -3), "15.204")
++
++
++class FloatformatDecimalPrecisionTests(SimpleTestCase):
++    """
++    Tests for preserving Decimal precision in floatformat filter.
++    Regression tests for the issue where Decimal numbers were incorrectly
++    converted to float, causing precision loss.
++    """
++
++    def test_decimal_high_precision(self):
++        """
++        Decimal numbers with high precision should not lose precision
++        when passed through floatformat.
++        """
++        # This was the original bug: Decimal('42.12345678901234567890') with
++        # floatformat:20 would output '42.12345678901234400000' instead of
++        # preserving the full precision.
++        self.assertEqual(
++            floatformat(Decimal("42.12345678901234567890"), 20),
++            "42.12345678901234567890",
++        )
++
++    def test_decimal_very_high_precision(self):
++        """Test Decimals with very high precision (more than float can handle)."""
++        # Float can only handle ~15-17 significant digits, so this tests
++        # that we're not going through float conversion.
++        self.assertEqual(
++            floatformat(Decimal("1.123456789012345678901234567890"), 30),
++            "1.123456789012345678901234567890",
++        )
++
++    def test_decimal_negative_high_precision(self):
++        """Test negative Decimals with high precision."""
++        self.assertEqual(
++            floatformat(Decimal("-42.12345678901234567890"), 20),
++            "-42.12345678901234567890",
++        )
++
++    def test_decimal_small_number_high_precision(self):
++        """Test small Decimals with high precision."""
++        self.assertEqual(
++            floatformat(Decimal("0.00000000000000000001"), 20),
++            "0.00000000000000000001",
++        )
++
++    def test_decimal_rounding_preserved(self):
++        """Test that rounding works correctly with high precision Decimals."""
++        # Should round up the last digit
++        self.assertEqual(
++            floatformat(Decimal("1.23456789012345678905"), 19),
++            "1.2345678901234567891",
++        )
+2026-01-09 06:07:57,493 - INFO - Eval script for django__django-15863 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15863/eval.sh; copying to container...
+2026-01-09 06:08:02,131 - INFO - Test runtime: 4.60 seconds
+2026-01-09 06:08:02,131 - INFO - Test output for django__django-15863 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-15863/test_output.txt
+2026-01-09 06:08:02,179 - INFO - Git diff after:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 7a5b28d159..83db438756 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -151,22 +151,30 @@ def floatformat(text, arg=-1):
+             use_l10n = False
+             arg = arg[:-1] or -1
+     try:
+-        input_val = repr(text)
+-        d = Decimal(input_val)
++        if isinstance(text, Decimal):
++            d = text
++        else:
++            input_val = repr(text)
++            d = Decimal(input_val)
+     except InvalidOperation:
+         try:
+             d = Decimal(str(float(text)))
+         except (ValueError, InvalidOperation, TypeError):
+             return ""
++    except TypeError:
++        try:
++            d = Decimal(str(float(text)))
++        except (ValueError, InvalidOperation, TypeError):
++            return ""
+     try:
+         p = int(arg)
+     except ValueError:
+-        return input_val
++        return repr(text)
+ 
+     try:
+         m = int(d) - d
+     except (ValueError, OverflowError, InvalidOperation):
+-        return input_val
++        return repr(text)
+ 
+     if not m and p < 0:
+         return mark_safe(
+2026-01-09 06:08:02,179 - INFO - Git diff changed after running eval script
+2026-01-09 06:08:02,179 - INFO - Grading answer for django__django-15863...
+2026-01-09 06:08:02,180 - INFO - report: {'django__django-15863': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_inputs (template_tests.filter_tests.test_floatformat.FunctionTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_floatformat01 (template_tests.filter_tests.test_floatformat.FloatformatTests)', 'test_floatformat02 (template_tests.filter_tests.test_floatformat.FloatformatTests)', 'test_float_dunder_method (template_tests.filter_tests.test_floatformat.FunctionTests)', 'test_force_grouping (template_tests.filter_tests.test_floatformat.FunctionTests)', 'test_infinity (template_tests.filter_tests.test_floatformat.FunctionTests)', '#15789', 'test_negative_zero_values (template_tests.filter_tests.test_floatformat.FunctionTests)', 'test_unlocalize (template_tests.filter_tests.test_floatformat.FunctionTests)', 'test_zero_values (template_tests.filter_tests.test_floatformat.FunctionTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-15863: resolved: True
+2026-01-09 06:08:02,180 - INFO - Attempting to stop container sweb.eval.django__django-15863.moracode-run-007...
+2026-01-09 06:08:17,370 - INFO - Attempting to remove container sweb.eval.django__django-15863.moracode-run-007...
+2026-01-09 06:08:17,396 - INFO - Container sweb.eval.django__django-15863.moracode-run-007 removed.

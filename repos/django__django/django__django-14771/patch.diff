@@ -1,0 +1,139 @@
+diff --git a/django/utils/autoreload.py b/django/utils/autoreload.py
+index cc65c043ab..4012ae685f 100644
+--- a/django/utils/autoreload.py
++++ b/django/utils/autoreload.py
+@@ -220,6 +220,14 @@ def get_child_arguments():
+     py_script = Path(sys.argv[0])
+ 
+     args = [sys.executable] + ['-W%s' % o for o in sys.warnoptions]
++    # sys._xoptions is a dictionary of implementation-specific flags passed
++    # through the -X command-line option.
++    # https://docs.python.org/3/library/sys.html#sys._xoptions
++    for key, value in sys._xoptions.items():
++        if value is True:
++            args.append('-X%s' % key)
++        else:
++            args.append('-X%s=%s' % (key, value))
+     # __spec__ is set when the server was started with the `-m` option,
+     # see https://docs.python.org/3/reference/import.html#main-spec
+     # __spec__ may not exist, e.g. when running in a Conda env.
+diff --git a/tests/utils_tests/test_autoreload.py b/tests/utils_tests/test_autoreload.py
+index 7c28a9d4d0..0a5450a386 100644
+--- a/tests/utils_tests/test_autoreload.py
++++ b/tests/utils_tests/test_autoreload.py
+@@ -170,6 +170,7 @@ class TestChildArguments(SimpleTestCase):
+     @mock.patch.dict(sys.modules, {'__main__': django.__main__})
+     @mock.patch('sys.argv', [django.__main__.__file__, 'runserver'])
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_run_as_module(self):
+         self.assertEqual(
+             autoreload.get_child_arguments(),
+@@ -179,6 +180,7 @@ class TestChildArguments(SimpleTestCase):
+     @mock.patch.dict(sys.modules, {'__main__': test_main})
+     @mock.patch('sys.argv', [test_main.__file__, 'runserver'])
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_run_as_non_django_module(self):
+         self.assertEqual(
+             autoreload.get_child_arguments(),
+@@ -188,6 +190,7 @@ class TestChildArguments(SimpleTestCase):
+     @mock.patch.dict(sys.modules, {'__main__': test_main_module})
+     @mock.patch('sys.argv', [test_main.__file__, 'runserver'])
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_run_as_non_django_module_non_package(self):
+         self.assertEqual(
+             autoreload.get_child_arguments(),
+@@ -197,6 +200,7 @@ class TestChildArguments(SimpleTestCase):
+     @mock.patch('__main__.__spec__', None)
+     @mock.patch('sys.argv', [__file__, 'runserver'])
+     @mock.patch('sys.warnoptions', ['error'])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_warnoptions(self):
+         self.assertEqual(
+             autoreload.get_child_arguments(),
+@@ -205,6 +209,7 @@ class TestChildArguments(SimpleTestCase):
+ 
+     @mock.patch('__main__.__spec__', None)
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_exe_fallback(self):
+         with tempfile.TemporaryDirectory() as tmpdir:
+             exe_path = Path(tmpdir) / 'django-admin.exe'
+@@ -217,6 +222,7 @@ class TestChildArguments(SimpleTestCase):
+ 
+     @mock.patch('__main__.__spec__', None)
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_entrypoint_fallback(self):
+         with tempfile.TemporaryDirectory() as tmpdir:
+             script_path = Path(tmpdir) / 'django-admin-script.py'
+@@ -230,6 +236,7 @@ class TestChildArguments(SimpleTestCase):
+     @mock.patch('__main__.__spec__', None)
+     @mock.patch('sys.argv', ['does-not-exist', 'runserver'])
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_raises_runtimeerror(self):
+         msg = 'Script does-not-exist does not exist.'
+         with self.assertRaisesMessage(RuntimeError, msg):
+@@ -237,6 +244,7 @@ class TestChildArguments(SimpleTestCase):
+ 
+     @mock.patch('sys.argv', [__file__, 'runserver'])
+     @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {})
+     def test_module_no_spec(self):
+         module = types.ModuleType('test_module')
+         del module.__spec__
+@@ -247,6 +255,43 @@ class TestChildArguments(SimpleTestCase):
+             )
+ 
+ 
++class TestChildArgumentsXOptions(SimpleTestCase):
++    """Tests for passing -X options to the child process."""
++
++    @mock.patch('__main__.__spec__', None)
++    @mock.patch('sys.argv', [__file__, 'runserver'])
++    @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {'utf8': True})
++    def test_xoptions_simple(self):
++        """Test that -X options with value True are passed correctly."""
++        self.assertEqual(
++            autoreload.get_child_arguments(),
++            [sys.executable, '-Xutf8', __file__, 'runserver']
++        )
++
++    @mock.patch('__main__.__spec__', None)
++    @mock.patch('sys.argv', [__file__, 'runserver'])
++    @mock.patch('sys.warnoptions', [])
++    @mock.patch.object(sys, '_xoptions', {'tracemalloc': '5'})
++    def test_xoptions_with_value(self):
++        """Test that -X options with non-True values are passed as key=value."""
++        self.assertEqual(
++            autoreload.get_child_arguments(),
++            [sys.executable, '-Xtracemalloc=5', __file__, 'runserver']
++        )
++
++    @mock.patch('__main__.__spec__', None)
++    @mock.patch('sys.argv', [__file__, 'runserver'])
++    @mock.patch('sys.warnoptions', ['error'])
++    @mock.patch.object(sys, '_xoptions', {'utf8': True})
++    def test_xoptions_with_warnoptions(self):
++        """Test that both -W and -X options are passed correctly."""
++        self.assertEqual(
++            autoreload.get_child_arguments(),
++            [sys.executable, '-Werror', '-Xutf8', __file__, 'runserver']
++        )
++
++
+ class TestUtilities(SimpleTestCase):
+     def test_is_django_module(self):
+         for module, expected in (
+@@ -468,6 +513,7 @@ class RestartWithReloaderTests(SimpleTestCase):
+             mock.patch('django.utils.autoreload.sys.argv', argv),
+             mock.patch('django.utils.autoreload.sys.executable', self.executable),
+             mock.patch('django.utils.autoreload.sys.warnoptions', ['all']),
++            mock.patch.object(sys, '_xoptions', {}),
+         ]
+         for p in patches:
+             p.start()

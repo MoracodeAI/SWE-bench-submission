@@ -1,0 +1,107 @@
+diff --git a/sklearn/linear_model/ridge.py b/sklearn/linear_model/ridge.py
+index 911c74ae3b..6469cdbcfc 100644
+--- a/sklearn/linear_model/ridge.py
++++ b/sklearn/linear_model/ridge.py
+@@ -1301,6 +1301,12 @@ class RidgeClassifierCV(LinearClassifierMixin, _BaseRidgeCV):
+         weights inversely proportional to class frequencies in the input data
+         as ``n_samples / (n_classes * np.bincount(y))``
+ 
++    store_cv_values : boolean, default=False
++        Flag indicating if the cross-validation values corresponding to
++        each alpha should be stored in the `cv_values_` attribute (see
++        below). This flag is only compatible with `cv=None` (i.e. using
++        Generalized Cross-Validation).
++
+     Attributes
+     ----------
+     cv_values_ : array, shape = [n_samples, n_alphas] or \
+@@ -1333,10 +1339,11 @@ class RidgeClassifierCV(LinearClassifierMixin, _BaseRidgeCV):
+     advantage of the multi-variate response support in Ridge.
+     """
+     def __init__(self, alphas=(0.1, 1.0, 10.0), fit_intercept=True,
+-                 normalize=False, scoring=None, cv=None, class_weight=None):
++                 normalize=False, scoring=None, cv=None, class_weight=None,
++                 store_cv_values=False):
+         super(RidgeClassifierCV, self).__init__(
+             alphas=alphas, fit_intercept=fit_intercept, normalize=normalize,
+-            scoring=scoring, cv=cv)
++            scoring=scoring, cv=cv, store_cv_values=store_cv_values)
+         self.class_weight = class_weight
+ 
+     def fit(self, X, y, sample_weight=None):
+diff --git a/sklearn/linear_model/tests/test_ridge.py b/sklearn/linear_model/tests/test_ridge.py
+index ee44da5d56..f58fcb4197 100644
+--- a/sklearn/linear_model/tests/test_ridge.py
++++ b/sklearn/linear_model/tests/test_ridge.py
+@@ -860,3 +860,71 @@ def test_dtype_match_cholesky():
+     assert ridge_32.predict(X_32).dtype == X_32.dtype
+     assert ridge_64.predict(X_64).dtype == X_64.dtype
+     assert_almost_equal(ridge_32.coef_, ridge_64.coef_, decimal=5)
++
++
++class TestRidgeClassifierCVStoreValues:
++    """Tests for RidgeClassifierCV's store_cv_values parameter."""
++
++    def test_store_cv_values_true(self):
++        """Test that cv_values_ is stored when store_cv_values=True."""
++        rng = np.random.RandomState(42)
++        n_samples = 10
++        n_features = 5
++        X = rng.randn(n_samples, n_features)
++        y = np.array([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
++        alphas = [1e-1, 1e0, 1e1]
++        n_alphas = len(alphas)
++
++        # Test with store_cv_values=True (cv=None uses GCV)
++        clf = RidgeClassifierCV(alphas=alphas, store_cv_values=True)
++        clf.fit(X, y)
++
++        # cv_values_ should be present
++        assert_true(hasattr(clf, 'cv_values_'))
++        # For binary classification, Y is transformed to shape (n_samples, 1)
++        # so cv_values_ should have shape (n_samples, 1, n_alphas)
++        # or (n_samples, n_alphas) depending on implementation
++        assert_true(clf.cv_values_.shape[0] == n_samples)
++        assert_true(clf.cv_values_.shape[-1] == n_alphas)
++
++    def test_store_cv_values_false(self):
++        """Test that cv_values_ is not stored when store_cv_values=False."""
++        rng = np.random.RandomState(42)
++        n_samples = 10
++        n_features = 5
++        X = rng.randn(n_samples, n_features)
++        y = np.array([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
++        alphas = [1e-1, 1e0, 1e1]
++
++        # Test with store_cv_values=False (default)
++        clf = RidgeClassifierCV(alphas=alphas, store_cv_values=False)
++        clf.fit(X, y)
++
++        # cv_values_ should not be present
++        assert_true(not hasattr(clf, 'cv_values_'))
++
++    def test_store_cv_values_default(self):
++        """Test that the default behavior is store_cv_values=False."""
++        rng = np.random.RandomState(42)
++        n_samples = 10
++        n_features = 5
++        X = rng.randn(n_samples, n_features)
++        y = np.array([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
++
++        # Test with default (store_cv_values should be False)
++        clf = RidgeClassifierCV()
++        clf.fit(X, y)
++
++        # cv_values_ should not be present
++        assert_true(not hasattr(clf, 'cv_values_'))
++
++    def test_store_cv_values_cv_incompatible(self):
++        """Test that store_cv_values=True with cv!=None raises ValueError."""
++        rng = np.random.RandomState(42)
++        n_samples = 10
++        n_features = 5
++        X = rng.randn(n_samples, n_features)
++        y = np.array([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
++
++        clf = RidgeClassifierCV(store_cv_values=True, cv=3)
++        assert_raises(ValueError, clf.fit, X, y)

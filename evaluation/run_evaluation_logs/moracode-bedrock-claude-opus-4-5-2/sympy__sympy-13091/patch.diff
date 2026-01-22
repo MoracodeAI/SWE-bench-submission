@@ -1,0 +1,452 @@
+diff --git a/sympy/core/basic.py b/sympy/core/basic.py
+index db4e971848..750528a27a 100644
+--- a/sympy/core/basic.py
++++ b/sympy/core/basic.py
+@@ -313,7 +313,7 @@ def __eq__(self, other):
+             try:
+                 other = _sympify(other)
+             except SympifyError:
+-                return False    # sympy != other
++                return NotImplemented    # sympy != other
+ 
+             if type(self) != type(other):
+                 return False
+@@ -329,7 +329,10 @@ def __ne__(self, other):
+ 
+            but faster
+         """
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
+ 
+     def dummy_eq(self, other, symbol=None):
+         """
+diff --git a/sympy/core/numbers.py b/sympy/core/numbers.py
+index 864d055087..b6f71357ab 100644
+--- a/sympy/core/numbers.py
++++ b/sympy/core/numbers.py
+@@ -1258,7 +1258,7 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if isinstance(other, NumberSymbol):
+             if other.is_irrational:
+                 return False
+@@ -1276,9 +1276,12 @@ def __eq__(self, other):
+         return False    # Float != non-Number
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
+ 
+-    def __gt__(self, other):
++    def __lt__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+@@ -1719,7 +1722,7 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if isinstance(other, NumberSymbol):
+             if other.is_irrational:
+                 return False
+@@ -1734,7 +1737,10 @@ def __eq__(self, other):
+         return False
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
+ 
+     def __gt__(self, other):
+         try:
+@@ -2112,7 +2118,10 @@ def __eq__(self, other):
+         return Rational.__eq__(self, other)
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
+ 
+     def __gt__(self, other):
+         try:
+@@ -3339,7 +3348,7 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if self is other:
+             return True
+         if isinstance(other, Number) and self.is_irrational:
+@@ -3348,7 +3357,10 @@ def __eq__(self, other):
+         return False    # NumberSymbol != non-(Number|self)
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
+ 
+     def __lt__(self, other):
+         try:
+diff --git a/sympy/core/tests/test_notimplemented_eq.py b/sympy/core/tests/test_notimplemented_eq.py
+new file mode 100644
+index 0000000000..39e27f1f85
+--- /dev/null
++++ b/sympy/core/tests/test_notimplemented_eq.py
+@@ -0,0 +1,151 @@
++"""Tests for returning NotImplemented upon rich comparison with unknown type.
++
++This module tests that sympy objects properly return NotImplemented
++when unable to make sense of arguments in comparison methods. This allows
++the comparison to be delegated to the reflected method on the other object.
++
++See https://docs.python.org/3/reference/datamodel.html#object.__lt__
++"""
++
++from sympy import Symbol, S, Basic, Integer
++from sympy.core.sympify import CantSympify
++
++
++def test_eq_delegation_to_custom_class():
++    """Test that s == f delegates to Foo.__eq__ when Basic.__eq__ returns NotImplemented."""
++
++    class Foo:
++        """Custom class that knows how to compare with sympy objects."""
++
++        def __init__(self, value):
++            self._value = value
++
++        def __eq__(self, other):
++            if isinstance(other, Basic):
++                return self._value == other
++            return NotImplemented
++
++        def __ne__(self, other):
++            result = self.__eq__(other)
++            if result is NotImplemented:
++                return result
++            return not result
++
++    x = Symbol('x')
++    f = Foo(x)
++
++    # Both directions should give the same result
++    assert (f == x) == True
++    assert (x == f) == True
++
++    # Test inequality
++    assert (f != x) == False
++    assert (x != f) == False
++
++    # Test with a different symbol
++    y = Symbol('y')
++    assert (f == y) == False
++    assert (y == f) == False
++
++    # Test with integer
++    f2 = Foo(Integer(2))
++    assert (f2 == S(2)) == True
++    assert (S(2) == f2) == True
++    assert (f2 == S(3)) == False
++    assert (S(3) == f2) == False
++
++
++def test_eq_both_return_notimplemented():
++    """Test that when both sides return NotImplemented, the result is False."""
++
++    class Bar:
++        """Custom class that always returns NotImplemented for __eq__."""
++
++        def __eq__(self, other):
++            return NotImplemented
++
++        def __ne__(self, other):
++            return NotImplemented
++
++    x = Symbol('x')
++    b = Bar()
++
++    # When both return NotImplemented, Python's default behavior is to
++    # compare by identity, which should be False for different objects
++    assert (x == b) == False
++    assert (b == x) == False
++
++
++def test_eq_with_cantsympify():
++    """Test comparison with objects that can't be sympified."""
++
++    class Unsympifiable(CantSympify):
++        """A class that can't be sympified and implements its own comparison."""
++
++        def __init__(self, value):
++            self.value = value
++
++        def __eq__(self, other):
++            if isinstance(other, Basic):
++                # Custom comparison logic
++                if isinstance(other, Integer):
++                    return self.value == int(other)
++            return NotImplemented
++
++        def __ne__(self, other):
++            result = self.__eq__(other)
++            if result is NotImplemented:
++                return result
++            return not result
++
++    x = Symbol('x')
++    u = Unsympifiable(5)
++
++    # Symbol comparison - both should delegate and result in False
++    assert (x == u) == False
++    assert (u == x) == False
++
++    # Integer comparison - custom __eq__ should handle it
++    u5 = Unsympifiable(5)
++    assert (u5 == S(5)) == True
++    assert (S(5) == u5) == True
++
++    u3 = Unsympifiable(3)
++    assert (u3 == S(5)) == False
++    assert (S(5) == u3) == False
++
++
++def test_ne_delegation():
++    """Test that != also properly delegates."""
++
++    class Baz:
++        """Custom class with __ne__ that compares with sympy."""
++
++        def __init__(self, value):
++            self._value = value
++
++        def __eq__(self, other):
++            if isinstance(other, Basic):
++                return self._value == other
++            return NotImplemented
++
++        def __ne__(self, other):
++            if isinstance(other, Basic):
++                return self._value != other
++            return NotImplemented
++
++    x = Symbol('x')
++    y = Symbol('y')
++    b = Baz(x)
++
++    # x == x should be True, x != x should be False
++    assert (b == x) == True
++    assert (x == b) == True
++    assert (b != x) == False
++    assert (x != b) == False
++
++    # x != y should be True
++    assert (b != y) == True
++    assert (y != b) == True
++    assert (b == y) == False
++    assert (y == b) == False
+diff --git a/sympy/core/tests/test_notimplemented_rich_comparison.py b/sympy/core/tests/test_notimplemented_rich_comparison.py
+new file mode 100644
+index 0000000000..c6cb8f26f6
+--- /dev/null
++++ b/sympy/core/tests/test_notimplemented_rich_comparison.py
+@@ -0,0 +1,182 @@
++"""Tests for NotImplemented return from rich comparison with unknown types.
++
++Comparison methods should return NotImplemented when unable to make sense
++of the arguments. This way, the comparison is delegated to the reflected
++method on the other object, which might support the comparison.
++
++See: https://docs.python.org/3/reference/datamodel.html#object.__lt__
++"""
++
++from sympy import Symbol, Integer, Float, Rational, pi, S
++from sympy.core.basic import Basic
++
++
++class CustomComparable:
++    """A custom class that implements comparison with sympy objects."""
++    
++    def __init__(self, value):
++        self._value = value
++    
++    def __eq__(self, other):
++        if isinstance(other, Basic):
++            # Compare with the underlying value if sympy object is a number
++            if hasattr(other, 'is_Number') and other.is_Number:
++                return self._value == float(other)
++        if isinstance(other, CustomComparable):
++            return self._value == other._value
++        return NotImplemented
++    
++    def __ne__(self, other):
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return result
++        return not result
++
++
++class TestNotImplementedRichComparison:
++    """Test that rich comparison returns NotImplemented for unknown types."""
++    
++    def test_basic_eq_returns_not_implemented_for_unknown_type(self):
++        """Basic.__eq__ should return NotImplemented for non-sympifiable objects."""
++        x = Symbol('x')
++        
++        class Foo:
++            pass
++        
++        f = Foo()
++        # This should not raise and should use Foo's default comparison
++        # When Basic returns NotImplemented, Python falls back to the other
++        # object's __eq__ (which returns NotImplemented for Symbol), 
++        # and then to identity comparison (False)
++        assert (x == f) is False
++        assert (f == x) is False
++        assert (x != f) is True
++        assert (f != x) is True
++    
++    def test_symmetric_equality_with_custom_class(self):
++        """Equality should be symmetric when custom class implements __eq__."""
++        f = CustomComparable(5)
++        s = Integer(5)
++        
++        # Both directions should give the same result
++        assert (f == s) == (s == f)
++        
++        f2 = CustomComparable(3.14)
++        s2 = Float(3.14)
++        assert (f2 == s2) == (s2 == f2)
++    
++    def test_symmetric_inequality_with_custom_class(self):
++        """Inequality should be symmetric when custom class implements __ne__."""
++        f = CustomComparable(5)
++        s = Integer(6)
++        
++        # Both directions should give the same result
++        assert (f != s) == (s != f)
++        
++        f2 = CustomComparable(3.14)
++        s2 = Float(2.71)
++        assert (f2 != s2) == (s2 != f2)
++    
++    def test_number_symbol_eq_returns_not_implemented(self):
++        """NumberSymbol (like pi) should return NotImplemented for unknown types."""
++        class Foo:
++            pass
++        
++        f = Foo()
++        # pi is a NumberSymbol
++        assert (pi == f) is False
++        assert (f == pi) is False
++        assert (pi != f) is True
++        assert (f != pi) is True
++    
++    def test_float_eq_returns_not_implemented(self):
++        """Float.__eq__ should return NotImplemented for unknown types."""
++        class Foo:
++            pass
++        
++        f = Foo()
++        s = Float(3.14)
++        assert (s == f) is False
++        assert (f == s) is False
++        assert (s != f) is True
++        assert (f != s) is True
++    
++    def test_rational_eq_returns_not_implemented(self):
++        """Rational.__eq__ should return NotImplemented for unknown types."""
++        class Foo:
++            pass
++        
++        f = Foo()
++        s = Rational(1, 2)
++        assert (s == f) is False
++        assert (f == s) is False
++        assert (s != f) is True
++        assert (f != s) is True
++    
++    def test_integer_eq_returns_not_implemented(self):
++        """Integer.__eq__ should return NotImplemented for unknown types."""
++        class Foo:
++            pass
++        
++        f = Foo()
++        s = Integer(42)
++        assert (s == f) is False
++        assert (f == s) is False
++        assert (s != f) is True
++        assert (f != s) is True
++    
++    def test_eq_both_return_not_implemented_gives_false(self):
++        """When both sides return NotImplemented, == returns False."""
++        class Foo:
++            def __eq__(self, other):
++                return NotImplemented
++        
++        f = Foo()
++        x = Symbol('x')
++        # When both return NotImplemented, Python falls back to identity comparison
++        assert (f == x) is False
++        assert (x == f) is False
++    
++    def test_ne_both_return_not_implemented_gives_true(self):
++        """When both sides return NotImplemented for !=, it returns True."""
++        class Foo:
++            def __eq__(self, other):
++                return NotImplemented
++            def __ne__(self, other):
++                return NotImplemented
++        
++        f = Foo()
++        x = Symbol('x')
++        # When both return NotImplemented, Python falls back to negation of ==
++        # which is not (f is x) = not False = True
++        assert (f != x) is True
++        assert (x != f) is True
++
++
++# For running with pytest
++def test_basic_eq_returns_not_implemented_for_unknown_type():
++    TestNotImplementedRichComparison().test_basic_eq_returns_not_implemented_for_unknown_type()
++
++def test_symmetric_equality_with_custom_class():
++    TestNotImplementedRichComparison().test_symmetric_equality_with_custom_class()
++
++def test_symmetric_inequality_with_custom_class():
++    TestNotImplementedRichComparison().test_symmetric_inequality_with_custom_class()
++
++def test_number_symbol_eq_returns_not_implemented():
++    TestNotImplementedRichComparison().test_number_symbol_eq_returns_not_implemented()
++
++def test_float_eq_returns_not_implemented():
++    TestNotImplementedRichComparison().test_float_eq_returns_not_implemented()
++
++def test_rational_eq_returns_not_implemented():
++    TestNotImplementedRichComparison().test_rational_eq_returns_not_implemented()
++
++def test_integer_eq_returns_not_implemented():
++    TestNotImplementedRichComparison().test_integer_eq_returns_not_implemented()
++
++def test_eq_both_return_not_implemented_gives_false():
++    TestNotImplementedRichComparison().test_eq_both_return_not_implemented_gives_false()
++
++def test_ne_both_return_not_implemented_gives_true():
++    TestNotImplementedRichComparison().test_ne_both_return_not_implemented_gives_true()

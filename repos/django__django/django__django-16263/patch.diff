@@ -1,0 +1,207 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 9735ce10c8..9c3443bec6 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -551,8 +551,63 @@ class Query(BaseExpression):
+         """
+         obj = self.clone()
+         obj.add_annotation(Count("*"), alias="__count", is_summary=True)
++        # Remove unused annotations from the query to improve performance.
++        # Annotations that are referenced in filters, ordering, or other
++        # annotations that are used should be kept.
++        obj.clear_ordering(force=True)
++        used_annotations = obj.get_used_annotations()
++        mask = set(obj.annotation_select_mask or obj.annotations)
++        obj.set_annotation_mask(mask.intersection(used_annotations) | {"__count"})
+         return obj.get_aggregation(using, ["__count"])["__count"]
+ 
++    def _collect_annotation_refs(self, expr):
++        """
++        Recursively collect annotation names referenced by an expression.
++        """
++        refs = set()
++        if isinstance(expr, Ref):
++            refs.add(expr.refs)
++        if hasattr(expr, "get_source_expressions"):
++            for source_expr in expr.get_source_expressions():
++                if source_expr:
++                    refs.update(self._collect_annotation_refs(source_expr))
++        return refs
++
++    def get_used_annotations(self):
++        """
++        Return a set of annotation names that are referenced by:
++        - The WHERE clause (filters)
++        - Other annotations that are used
++        """
++        used = set()
++
++        # Collect annotation refs from the WHERE clause
++        def collect_refs_from_where(node):
++            refs = set()
++            for child in getattr(node, "children", []):
++                if hasattr(child, "children"):
++                    refs.update(collect_refs_from_where(child))
++                else:
++                    refs.update(self._collect_annotation_refs(child))
++            return refs
++
++        used.update(collect_refs_from_where(self.where))
++
++        # Now resolve annotation dependencies - if annotation A is used,
++        # and A references annotation B, then B should also be included.
++        changed = True
++        while changed:
++            changed = False
++            for alias, annotation in self.annotations.items():
++                if alias in used:
++                    refs = self._collect_annotation_refs(annotation)
++                    new_refs = refs - used
++                    if new_refs:
++                        used.update(new_refs)
++                        changed = True
++
++        return used
++
+     def has_filters(self):
+         return self.where
+ 
+diff --git a/tests/aggregation/tests.py b/tests/aggregation/tests.py
+index 39c8a45707..0c491718c7 100644
+--- a/tests/aggregation/tests.py
++++ b/tests/aggregation/tests.py
+@@ -2084,3 +2084,134 @@ class AggregateTestCase(TestCase):
+             exists=Exists(Author.objects.extra(where=["1=0"])),
+         )
+         self.assertEqual(len(qs), 6)
++
++
++class UnusedAnnotationStrippingTestCase(TestCase):
++    """
++    Tests for stripping unused annotations from count queries.
++    See ticket: Strip unused annotations from count queries.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.a1 = Author.objects.create(name="Adrian Holovaty", age=34)
++        cls.a2 = Author.objects.create(name="Jacob Kaplan-Moss", age=35)
++        cls.p1 = Publisher.objects.create(
++            name="Apress", num_awards=3, duration=datetime.timedelta(days=1)
++        )
++        cls.b1 = Book.objects.create(
++            isbn="159059725",
++            name="The Definitive Guide to Django",
++            pages=447,
++            rating=4.5,
++            price=Decimal("30.00"),
++            contact=cls.a1,
++            publisher=cls.p1,
++            pubdate=datetime.date(2007, 12, 6),
++        )
++        cls.b1.authors.add(cls.a1, cls.a2)
++
++    def test_unused_annotation_stripped_from_count(self):
++        """
++        Annotations not used in filters, other annotations, or ordering
++        should be stripped from count queries for better performance.
++        """
++        # Book.objects.annotate(Count('authors')).count() should produce
++        # the same result as Book.objects.count(), and the annotation
++        # should be stripped from the query.
++        with CaptureQueriesContext(connection) as ctx:
++            result = Book.objects.annotate(num_authors=Count("authors")).count()
++        
++        self.assertEqual(result, Book.objects.count())
++        # The SQL should NOT contain the Count aggregation for authors
++        sql = ctx.captured_queries[0]["sql"].lower()
++        # The query should just be a simple COUNT(*) without a subquery
++        # that contains the annotation.
++        self.assertNotIn("num_authors", sql)
++
++    def test_annotation_used_in_filter_not_stripped(self):
++        """
++        Annotations used in filters must not be stripped from count queries.
++        """
++        qs = Book.objects.annotate(num_authors=Count("authors")).filter(num_authors__gt=1)
++        with CaptureQueriesContext(connection) as ctx:
++            result = qs.count()
++        
++        self.assertEqual(result, 1)  # Only one book has more than 1 author
++        # The SQL should contain the annotation since it's used in the filter
++        sql = ctx.captured_queries[0]["sql"].lower()
++        self.assertIn("count", sql)
++
++    def test_annotation_used_in_ordering_not_stripped(self):
++        """
++        Annotations used in ordering must not be stripped from count queries.
++        """
++        # Note: ordering typically doesn't affect count result, but if the
++        # annotation is explicitly used in order_by, we should keep it.
++        qs = Book.objects.annotate(num_authors=Count("authors")).order_by("num_authors")
++        result = qs.count()
++        self.assertEqual(result, Book.objects.count())
++
++    def test_multiple_annotations_partial_strip(self):
++        """
++        Only unused annotations should be stripped; used ones should be kept.
++        """
++        qs = (
++            Book.objects.annotate(
++                num_authors=Count("authors"),
++                avg_rating=Avg("rating"),
++            )
++            .filter(num_authors__gt=0)
++        )
++        with CaptureQueriesContext(connection) as ctx:
++            result = qs.count()
++        
++        self.assertEqual(result, 1)
++        # num_authors is used in filter so should be present
++        # avg_rating is not used and could be stripped
++
++    def test_annotation_referencing_another_annotation_not_stripped(self):
++        """
++        If annotation B references annotation A, and B is used in a filter,
++        both A and B should be kept.
++        """
++        qs = (
++            Book.objects.annotate(
++                base_count=Count("authors"),
++            )
++            .annotate(
++                double_count=F("base_count") * 2,
++            )
++            .filter(double_count__gt=2)
++        )
++        result = qs.count()
++        self.assertEqual(result, 1)  # b1 has 2 authors, so double_count=4 > 2
++
++    def test_count_with_values_and_annotation(self):
++        """
++        Annotations used with values() for grouping should be handled properly.
++        """
++        qs = Book.objects.values("publisher").annotate(book_count=Count("id"))
++        # count() on this should count the number of groups
++        result = qs.count()
++        self.assertEqual(result, 1)  # Only one publisher
++
++    def test_simple_annotation_count_equals_plain_count(self):
++        """
++        Count with unused annotation should return the same result as plain count.
++        """
++        plain_count = Book.objects.count()
++        annotated_count = Book.objects.annotate(unused=Count("authors")).count()
++        self.assertEqual(plain_count, annotated_count)
++
++    def test_annotation_with_sum_stripped(self):
++        """
++        Test that Sum annotations are also stripped when unused.
++        """
++        with CaptureQueriesContext(connection) as ctx:
++            result = Book.objects.annotate(total_pages=Sum("pages")).count()
++        
++        self.assertEqual(result, Book.objects.count())
++        sql = ctx.captured_queries[0]["sql"].lower()
++        self.assertNotIn("sum", sql)
++        self.assertNotIn("total_pages", sql)

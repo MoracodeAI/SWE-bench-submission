@@ -1,0 +1,57 @@
+diff --git a/sphinx/ext/autodoc/mock.py b/sphinx/ext/autodoc/mock.py
+index 98a3a3a96..6cb52581f 100644
+--- a/sphinx/ext/autodoc/mock.py
++++ b/sphinx/ext/autodoc/mock.py
+@@ -70,6 +70,7 @@ class _MockObject:
+ 
+ def _make_subclass(name: str, module: str, superclass: Any = _MockObject,
+                    attributes: Any = None) -> Any:
++    name = str(name)
+     attrs = {'__module__': module, '__display_name__': module + '.' + name}
+     attrs.update(attributes or {})
+ 
+diff --git a/tests/test_ext_autodoc_mock.py b/tests/test_ext_autodoc_mock.py
+index 4760493cf..d69076f7d 100644
+--- a/tests/test_ext_autodoc_mock.py
++++ b/tests/test_ext_autodoc_mock.py
+@@ -117,3 +117,40 @@ def test_mock_decorator():
+     assert func.__doc__ == "docstring"
+     assert Foo.meth.__doc__ == "docstring"
+     assert Bar.__doc__ == "docstring"
++
++
++class TestMockObjectWithTypeVar:
++    """Test _MockObject handles TypeVar and other non-string types in __getitem__."""
++
++    def test_getitem_with_TypeVar(self):
++        from typing import TypeVar
++        T = TypeVar('T')
++        mock = _MockObject()
++        # This should not raise TypeError
++        mock_with_typevar = mock[T]
++        assert isinstance(mock_with_typevar, _MockObject)
++
++    def test_getitem_with_multiple_TypeVars(self):
++        from typing import TypeVar
++        T = TypeVar('T')
++        K = TypeVar('K')
++        V = TypeVar('V')
++        mock = _MockObject()
++        # Simulate Generic[T, K, V] style access
++        assert isinstance(mock[T], _MockObject)
++        assert isinstance(mock[K], _MockObject)
++        assert isinstance(mock[V], _MockObject)
++
++    def test_getitem_with_int(self):
++        mock = _MockObject()
++        # Test with integer key
++        mock_with_int = mock[0]
++        assert isinstance(mock_with_int, _MockObject)
++
++    def test_getitem_with_tuple(self):
++        from typing import TypeVar
++        T = TypeVar('T')
++        mock = _MockObject()
++        # Test with tuple key (simulating Dict[K, V] style)
++        mock_with_tuple = mock[T, T]
++        assert isinstance(mock_with_tuple, _MockObject)

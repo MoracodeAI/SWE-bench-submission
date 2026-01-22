@@ -1,0 +1,96 @@
+2026-01-09 06:34:53,607 - INFO - Creating container for sympy__sympy-20916...
+2026-01-09 06:34:53,653 - INFO - Container for sympy__sympy-20916 created: a22e9f20b97911c73d1beb0cb68cdf4ab6566f1da532209d253aafd3fa6b6add
+2026-01-09 06:34:53,769 - INFO - Container for sympy__sympy-20916 started: a22e9f20b97911c73d1beb0cb68cdf4ab6566f1da532209d253aafd3fa6b6add
+2026-01-09 06:34:53,769 - INFO - Intermediate patch for sympy__sympy-20916 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20916/patch.diff, now applying to container...
+2026-01-09 06:34:53,872 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:64: trailing whitespace.
+        
+/tmp/patch.diff:77: trailing whitespace.
+        
+/tmp/patch.diff:97: trailing whitespace.
+        
+/tmp/patch.diff:126: trailing whitespace.
+        
+Checking patch sympy/printing/pretty/pretty_symbology.py...
+Checking patch sympy/printing/pretty/tests/test_pretty_greek_subscripts.py...
+Applied patch sympy/printing/pretty/pretty_symbology.py cleanly.
+Applied patch sympy/printing/pretty/tests/test_pretty_greek_subscripts.py cleanly.
+warning: 4 lines add whitespace errors.
+
+2026-01-09 06:34:55,664 - INFO - Git diff before:
+diff --git a/sympy/printing/pretty/pretty_symbology.py b/sympy/printing/pretty/pretty_symbology.py
+index 3f7c4a2dc7..42b6aa9d75 100644
+--- a/sympy/printing/pretty/pretty_symbology.py
++++ b/sympy/printing/pretty/pretty_symbology.py
+@@ -184,6 +184,7 @@ def xstr(*args):
+ 
+ for gl in ['beta', 'gamma', 'rho', 'phi', 'chi']:
+     sub[gl] = GSUB(gl)
++    sub[greek_unicode[gl]] = GSUB(gl)
+ 
+ for d in [str(i) for i in range(10)]:
+     sub[d] = DSUB(d)
+@@ -540,10 +541,17 @@ def pretty_list(l, mapping):
+         for s in l:
+             pretty = mapping.get(s)
+             if pretty is None:
+-                try:  # match by separate characters
+-                    pretty = ''.join([mapping[c] for c in s])
+-                except (TypeError, KeyError):
+-                    return None
++                # If s is a Greek letter name, don't try character-by-character
++                # matching on the Latin spelling. Instead, try the unicode char.
++                if s in greek_unicode:
++                    pretty = mapping.get(greek_unicode[s])
++                    if pretty is None:
++                        return None
++                else:
++                    try:  # match by separate characters
++                        pretty = ''.join([mapping[c] for c in s])
++                    except (TypeError, KeyError):
++                        return None
+             result.append(pretty)
+         return result
+2026-01-09 06:34:55,664 - INFO - Eval script for sympy__sympy-20916 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20916/eval.sh; copying to container...
+2026-01-09 06:34:58,522 - INFO - Test runtime: 2.82 seconds
+2026-01-09 06:34:58,522 - INFO - Test output for sympy__sympy-20916 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-20916/test_output.txt
+2026-01-09 06:34:58,571 - INFO - Git diff after:
+diff --git a/sympy/printing/pretty/pretty_symbology.py b/sympy/printing/pretty/pretty_symbology.py
+index 3f7c4a2dc7..42b6aa9d75 100644
+--- a/sympy/printing/pretty/pretty_symbology.py
++++ b/sympy/printing/pretty/pretty_symbology.py
+@@ -184,6 +184,7 @@ def xstr(*args):
+ 
+ for gl in ['beta', 'gamma', 'rho', 'phi', 'chi']:
+     sub[gl] = GSUB(gl)
++    sub[greek_unicode[gl]] = GSUB(gl)
+ 
+ for d in [str(i) for i in range(10)]:
+     sub[d] = DSUB(d)
+@@ -540,10 +541,17 @@ def pretty_list(l, mapping):
+         for s in l:
+             pretty = mapping.get(s)
+             if pretty is None:
+-                try:  # match by separate characters
+-                    pretty = ''.join([mapping[c] for c in s])
+-                except (TypeError, KeyError):
+-                    return None
++                # If s is a Greek letter name, don't try character-by-character
++                # matching on the Latin spelling. Instead, try the unicode char.
++                if s in greek_unicode:
++                    pretty = mapping.get(greek_unicode[s])
++                    if pretty is None:
++                        return None
++                else:
++                    try:  # match by separate characters
++                        pretty = ''.join([mapping[c] for c in s])
++                    except (TypeError, KeyError):
++                        return None
+             result.append(pretty)
+         return result
+2026-01-09 06:34:58,571 - INFO - Grading answer for sympy__sympy-20916...
+2026-01-09 06:34:58,571 - INFO - report: {'sympy__sympy-20916': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_super_sub']}, 'PASS_TO_PASS': {'success': ['test_requires_partial'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-20916: resolved: False
+2026-01-09 06:34:58,571 - INFO - Attempting to stop container sweb.eval.sympy__sympy-20916.moracode-run-007...
+2026-01-09 06:35:13,701 - INFO - Attempting to remove container sweb.eval.sympy__sympy-20916.moracode-run-007...
+2026-01-09 06:35:13,726 - INFO - Container sweb.eval.sympy__sympy-20916.moracode-run-007 removed.

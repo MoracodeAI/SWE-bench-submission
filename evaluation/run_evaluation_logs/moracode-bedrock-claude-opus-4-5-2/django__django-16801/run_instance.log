@@ -1,0 +1,155 @@
+2026-01-09 06:10:30,771 - INFO - Creating container for django__django-16801...
+2026-01-09 06:10:30,832 - INFO - Container for django__django-16801 created: 0fa2d3dc9aafe8813bc39646032e12f41f309f5f6b1e487797e00ca7fe187049
+2026-01-09 06:10:30,952 - INFO - Container for django__django-16801 started: 0fa2d3dc9aafe8813bc39646032e12f41f309f5f6b1e487797e00ca7fe187049
+2026-01-09 06:10:30,952 - INFO - Intermediate patch for django__django-16801 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16801/patch.diff, now applying to container...
+2026-01-09 06:10:31,058 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/fields/files.py...
+Checking patch tests/model_fields/test_imagefield.py...
+Applied patch django/db/models/fields/files.py cleanly.
+Applied patch tests/model_fields/test_imagefield.py cleanly.
+
+2026-01-09 06:10:37,487 - INFO - Git diff before:
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..95985684ee 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -441,7 +441,8 @@ class ImageField(FileField):
+         # after their corresponding image field don't stay cleared by
+         # Model.__init__, see bug #11196.
+         # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        # with width_field/height_field.
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):
+diff --git a/tests/model_fields/test_imagefield.py b/tests/model_fields/test_imagefield.py
+index 6ef46ef200..71edcabaa5 100644
+--- a/tests/model_fields/test_imagefield.py
++++ b/tests/model_fields/test_imagefield.py
+@@ -359,6 +359,100 @@ class ImageFieldUsingFileTests(ImageFieldTwoDimensionsTests):
+     File = File
+ 
+ 
++@skipIf(Image is None, "Pillow is required to test ImageField")
++class ImageFieldPostInitSignalTests(TestCase):
++    """
++    Tests that ImageField only connects to post_init signal when
++    width_field or height_field is set. This avoids unnecessary
++    overhead when dimension fields are not used.
++    """
++
++    def test_post_init_not_connected_without_dimension_fields(self):
++        """
++        When neither width_field nor height_field are set, the post_init
++        signal handler should not be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model without dimension fields
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelNoDim(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(upload_to="tests")
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that no new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count,
++            "post_init signal should not be connected when no dimension fields are set",
++        )
++
++    def test_post_init_connected_with_dimension_fields(self):
++        """
++        When width_field and/or height_field are set, the post_init
++        signal handler should be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model with dimension fields
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelWithDim(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(
++                upload_to="tests",
++                width_field="mugshot_width",
++                height_field="mugshot_height",
++            )
++            mugshot_width = models.PositiveSmallIntegerField(null=True)
++            mugshot_height = models.PositiveSmallIntegerField(null=True)
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that a new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count + 1,
++            "post_init signal should be connected when dimension fields are set",
++        )
++
++    def test_post_init_connected_with_height_field_only(self):
++        """
++        When only height_field is set, the post_init signal handler
++        should be connected.
++        """
++        from django.db import models
++        from django.db.models import signals
++
++        # Count receivers before creating a model with only height field
++        initial_count = len(signals.post_init.receivers)
++
++        class TestModelHeightOnly(models.Model):
++            name = models.CharField(max_length=50)
++            mugshot = models.ImageField(
++                upload_to="tests",
++                height_field="mugshot_height",
++            )
++            mugshot_height = models.PositiveSmallIntegerField(null=True)
++
++            class Meta:
++                app_label = "model_fields"
++
++        # Verify that a new receiver was added
++        self.assertEqual(
++            len(signals.post_init.receivers),
++            initial_count + 1,
++            "post_init signal should be connected when height_field is set",
++        )
++
++
+ @skipIf(Image is None, "Pillow is required to test ImageField")
+ class TwoImageFieldTests(ImageFieldTestMixin, TestCase):
+     """
+2026-01-09 06:10:37,487 - INFO - Eval script for django__django-16801 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16801/eval.sh; copying to container...
+2026-01-09 06:10:42,345 - INFO - Test runtime: 4.82 seconds
+2026-01-09 06:10:42,346 - INFO - Test output for django__django-16801 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16801/test_output.txt
+2026-01-09 06:10:42,395 - INFO - Git diff after:
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..95985684ee 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -441,7 +441,8 @@ class ImageField(FileField):
+         # after their corresponding image field don't stay cleared by
+         # Model.__init__, see bug #11196.
+         # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        # with width_field/height_field.
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):
+2026-01-09 06:10:42,395 - INFO - Git diff changed after running eval script
+2026-01-09 06:10:42,395 - INFO - Grading answer for django__django-16801...
+2026-01-09 06:10:42,396 - INFO - report: {'django__django-16801': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_post_init_not_connected (model_fields.test_imagefield.ImageFieldNoDimensionsTests.test_post_init_not_connected)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Assigning ImageField to None clears dimensions.', "Tests assigning an image field through the model's constructor.", 'Tests assigning an image in Manager.create().', 'The default value for an ImageField is an instance of', 'Dimensions are updated correctly in various situations.', "Tests assignment using the field's save method and deletion using", 'Tests behavior when image is not passed in constructor.', 'test_assignment (model_fields.test_imagefield.TwoImageFieldTests.test_assignment)', 'test_constructor (model_fields.test_imagefield.TwoImageFieldTests.test_constructor)', 'test_create (model_fields.test_imagefield.TwoImageFieldTests.test_create)', 'test_field_save_and_delete_methods (model_fields.test_imagefield.TwoImageFieldTests.test_field_save_and_delete_methods)', 'test_defer (model_fields.test_imagefield.ImageFieldTests.test_defer)', 'Bug #8175: correctly delete an object where the file no longer', "Bug #9786: Ensure '==' and '!=' work correctly.", 'If the underlying file is unavailable, still create instantiate the', 'ImageField can be pickled, unpickled, and that the image of', 'Bug #8534: FileField.size should not leave the file open.'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16801: resolved: True
+2026-01-09 06:10:42,396 - INFO - Attempting to stop container sweb.eval.django__django-16801.moracode-run-007...
+2026-01-09 06:10:57,561 - INFO - Attempting to remove container sweb.eval.django__django-16801.moracode-run-007...
+2026-01-09 06:10:57,595 - INFO - Container sweb.eval.django__django-16801.moracode-run-007 removed.

@@ -1,0 +1,81 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 33cc636b22..5036335bec 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -748,7 +748,7 @@ class Query(BaseExpression):
+                     cur_model = source.related_model
+                 else:
+                     cur_model = source.remote_field.model
+-                opts = cur_model._meta
++                opts = cur_model._meta.concrete_model._meta
+                 # Even if we're "just passing through" this model, we must add
+                 # both the current model's pk and the related reference field
+                 # (if it's not a reverse relation) to the things we select.
+diff --git a/tests/defer_regress/models.py b/tests/defer_regress/models.py
+index dd492993b7..7f39cc2368 100644
+--- a/tests/defer_regress/models.py
++++ b/tests/defer_regress/models.py
+@@ -93,3 +93,21 @@ class Base(models.Model):
+ 
+ class Derived(Base):
+     other_text = models.TextField()
++
++
++class ProxyTarget(models.Model):
++    name = models.CharField(max_length=16)
++
++
++class ProxyTargetProxy(ProxyTarget):
++    class Meta:
++        proxy = True
++
++
++class ProxyFKModel(models.Model):
++    proxy = models.ForeignKey(
++        ProxyTargetProxy,
++        on_delete=models.SET_NULL,
++        null=True,
++        blank=True,
++    )
+diff --git a/tests/defer_regress/tests.py b/tests/defer_regress/tests.py
+index c7a61f53a3..684daa0599 100644
+--- a/tests/defer_regress/tests.py
++++ b/tests/defer_regress/tests.py
+@@ -18,7 +18,9 @@ from .models import (
+     Location,
+     OneToOneItem,
+     Proxy,
++    ProxyFKModel,
+     ProxyRelated,
++    ProxyTargetProxy,
+     RelatedItem,
+     Request,
+     ResolveThis,
+@@ -311,3 +313,27 @@ class DeferDeletionSignalsTests(TestCase):
+         Proxy.objects.only("value").get(pk=self.item_pk).delete()
+         self.assertEqual(self.pre_delete_senders, [Proxy])
+         self.assertEqual(self.post_delete_senders, [Proxy])
++
++
++class SelectRelatedWithOnlyProxyTests(TestCase):
++    """
++    Regression test for QuerySet.only() after select_related() crash on
++    proxy models. See ticket #33249.
++    """
++
++    def test_only_after_select_related_with_proxy_fk(self):
++        """
++        Test that only() with select_related() works correctly when the
++        ForeignKey points to a proxy model.
++        """
++        target = ProxyTargetProxy.objects.create(name="target")
++        ProxyFKModel.objects.create(proxy=target)
++
++        # This previously crashed with:
++        # ValueError: 'id' is not in list
++        objs = list(
++            ProxyFKModel.objects.select_related("proxy").only("proxy__name")
++        )
++        self.assertEqual(len(objs), 1)
++        with self.assertNumQueries(0):
++            self.assertEqual(objs[0].proxy.name, "target")

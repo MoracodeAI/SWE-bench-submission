@@ -1,0 +1,252 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 5edbbd376f..b6f1a66778 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -48,8 +48,13 @@ def construct_instance(form, instance, fields=None, exclude=None):
+             continue
+         # Leave defaults for fields that aren't in POST data, except for
+         # checkbox inputs because they don't appear in POST data if not checked.
+-        if (f.has_default() and
+-                form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
++        # Also skip if the value was not modified in the form's clean() method
++        # (i.e., cleaned_data still contains an empty value).
++        if (
++            f.has_default() and
++            form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name)) and
++            cleaned_data[f.name] in form.fields[f.name].empty_values
++        ):
+             continue
+         # Defer saving file-type fields until after the other fields, so a
+         # callable upload_to can use the values from other fields.
+diff --git a/tests/model_forms/test_cleaned_data_override.py b/tests/model_forms/test_cleaned_data_override.py
+new file mode 100644
+index 0000000000..f2a3dc820e
+--- /dev/null
++++ b/tests/model_forms/test_cleaned_data_override.py
+@@ -0,0 +1,138 @@
++"""
++Tests for allowing cleaned_data to overwrite fields' default values.
++
++Regression test for https://github.com/django/django/pull/7068/files#r289432409
++"""
++from django import forms
++from django.test import TestCase
++
++from .models import PublicationDefaults
++
++
++class CleanedDataOverrideTests(TestCase):
++    """
++    Tests for the fix that allows cleaned_data to override fields' default
++    values when the field's value is derived from another field or set in
++    the form's clean() method.
++    """
++
++    def test_clean_method_can_override_default_value(self):
++        """
++        If a field is not in POST data but has a model default, the form's
++        clean() method should be able to override that default via cleaned_data.
++        """
++        class PubForm(forms.ModelForm):
++            # mode is not required, so empty POST data won't cause validation error
++            mode = forms.CharField(max_length=255, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('mode',)
++
++            def clean(self):
++                # Derive the mode value from some logic (simulating deriving from another field)
++                self.cleaned_data['mode'] = 'de'  # Override to 'delayed'
++                return self.cleaned_data
++
++        # Empty POST data - 'mode' not included
++        form = PubForm({})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # The value set in clean() should be used, not the model default 'di'
++        self.assertEqual(instance.mode, 'de')
++
++    def test_clean_field_method_can_override_default_value(self):
++        """
++        If a field is not in POST data but has a model default, the form's
++        clean_<fieldname>() method should be able to override that default.
++        """
++        class PubForm(forms.ModelForm):
++            mode = forms.CharField(max_length=255, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('mode',)
++
++            def clean_mode(self):
++                # Override to 'delayed' regardless of input
++                return 'de'
++
++        # Empty POST data - 'mode' not included
++        form = PubForm({})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # The value set in clean_mode() should be used, not the model default 'di'
++        self.assertEqual(instance.mode, 'de')
++
++    def test_empty_cleaned_data_still_uses_default(self):
++        """
++        If a field is not in POST data and cleaned_data is not modified,
++        the model default should still be used.
++        """
++        class PubForm(forms.ModelForm):
++            mode = forms.CharField(max_length=255, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('mode',)
++
++        # Empty POST data - 'mode' not included
++        form = PubForm({})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # Model default 'di' should be used
++        self.assertEqual(instance.mode, 'di')
++
++    def test_explicit_blank_value_still_uses_blank(self):
++        """
++        If a field has an explicitly blank value in POST data (not omitted),
++        the blank value should be saved, not the model default.
++        """
++        class PubForm(forms.ModelForm):
++            mode = forms.CharField(max_length=255, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('mode',)
++
++        # Explicit blank value in POST data
++        form = PubForm({'mode': ''})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # Blank value should be saved, not the model default
++        self.assertEqual(instance.mode, '')
++
++    def test_derived_field_value_from_another_field(self):
++        """
++        A common use case: derive a field's value from another field when
++        the derived field is not included in the form.
++        """
++        class PubForm(forms.ModelForm):
++            title = forms.CharField(max_length=30)
++            mode = forms.CharField(max_length=255, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('title', 'mode',)
++
++            def clean(self):
++                cleaned_data = super().clean()
++                # If title starts with 'Delayed:', set mode to 'delayed'
++                title = cleaned_data.get('title', '')
++                if title.startswith('Delayed:'):
++                    cleaned_data['mode'] = 'de'
++                return cleaned_data
++
++        # POST data without mode - should get derived value
++        form = PubForm({'title': 'Delayed: My Publication'})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        self.assertEqual(instance.mode, 'de')
++        self.assertEqual(instance.title, 'Delayed: My Publication')
++
++        # POST data without mode and title doesn't trigger derivation - should get default
++        form = PubForm({'title': 'My Publication'})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        self.assertEqual(instance.mode, 'di')  # Model default
++        self.assertEqual(instance.title, 'My Publication')
+diff --git a/tests/model_forms/tests.py b/tests/model_forms/tests.py
+index 3893eb334c..e405a3e2cb 100644
+--- a/tests/model_forms/tests.py
++++ b/tests/model_forms/tests.py
+@@ -2549,6 +2549,83 @@ class ModelFormCustomErrorTests(SimpleTestCase):
+         self.assertEqual(form.errors['__all__'], ['Global error message.'])
+ 
+ 
++class CleanedDataOverwritesDefaultTests(TestCase):
++    """
++    Tests that cleaned_data can overwrite fields' default values when the
++    field is not included in the form's data payload.
++    """
++
++    def test_clean_overrides_default_field_value(self):
++        """
++        If a field with a default value is omitted from POST data but is in
++        the form's fields, and the value is modified in the form's clean()
++        method, the cleaned_data value should be applied to the model instance.
++        """
++        class PubForm(forms.ModelForm):
++            # Override mode to be not required so form validation passes
++            mode = forms.CharField(max_length=2, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('title', 'mode')
++
++            def clean(self):
++                # Derive 'mode' based on another field
++                self.cleaned_data['mode'] = 'de'  # override default 'di'
++                return self.cleaned_data
++
++        # The form data doesn't include 'mode', so it's omitted from POST
++        form = PubForm({'title': 'Test Title'})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # The default is 'di', but we overrode it to 'de' in clean()
++        self.assertEqual(instance.mode, 'de')
++
++    def test_clean_overrides_default_with_empty_value(self):
++        """
++        If a field with a default value is explicitly set to empty in POST
++        data, and the value is modified in clean(), the cleaned_data value
++        should be applied.
++        """
++        class PubForm(forms.ModelForm):
++            mode = forms.CharField(max_length=2, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('title', 'mode')
++
++            def clean(self):
++                # Override the empty submitted value
++                self.cleaned_data['mode'] = 'de'
++                return self.cleaned_data
++
++        # Explicitly submit empty mode
++        form = PubForm({'title': 'Test Title', 'mode': ''})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # The clean() method should have overridden the empty value
++        self.assertEqual(instance.mode, 'de')
++
++    def test_default_is_preserved_when_not_modified_in_clean(self):
++        """
++        When cleaned_data is NOT modified in clean(), the model's default
++        value should be preserved when the field is omitted from POST data.
++        """
++        class PubForm(forms.ModelForm):
++            mode = forms.CharField(max_length=2, required=False)
++
++            class Meta:
++                model = PublicationDefaults
++                fields = ('title', 'mode')
++
++        # mode is not in data and is not modified in clean()
++        form = PubForm({'title': 'Test Title'})
++        self.assertTrue(form.is_valid())
++        instance = form.save(commit=False)
++        # Should use the model's default value 'di'
++        self.assertEqual(instance.mode, 'di')
++
++
+ class CustomCleanTests(TestCase):
+     def test_override_clean(self):
+         """

@@ -1,0 +1,255 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 000e2e8d3..b7b835833 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -1160,6 +1160,20 @@ class PythonDomain(Domain):
+                         matches = [(oname, self.objects[oname]) for oname in self.objects
+                                    if oname.endswith(searchname) and
+                                    self.objects[oname].objtype in objtypes]
++                        if len(matches) > 1:
++                            # If multiple matches found, filter to avoid linking to
++                            # unrelated objects. See issue sphinx-doc/sphinx#6574.
++                            if classname:
++                                # If we're in a class context, prefer matches in the
++                                # current class (with module prefix if available)
++                                if modname:
++                                    fullclass = modname + '.' + classname
++                                else:
++                                    fullclass = classname
++                                filtered = [(oname, obj) for oname, obj in matches
++                                            if oname.startswith(fullclass + '.')]
++                                if filtered:
++                                    matches = filtered
+         else:
+             # NOTE: searching for exact match, object type is not considered
+             if name in self.objects:
+diff --git a/tests/test_domain_py_find_obj_same_name.py b/tests/test_domain_py_find_obj_same_name.py
+new file mode 100644
+index 000000000..426e0bf5c
+--- /dev/null
++++ b/tests/test_domain_py_find_obj_same_name.py
+@@ -0,0 +1,224 @@
++"""
++    test_domain_py_find_obj_same_name
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Tests for the Python domain's find_obj method to ensure
++    instance variables don't incorrectly link to other variables
++    of the same name in different classes or modules.
++    
++    See: https://github.com/sphinx-doc/sphinx/issues/6574
++
++    :copyright: Copyright 2007-2021 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx.testing import restructuredtext
++
++
++class TestFindObjSameNameFiltering:
++    """Tests to ensure find_obj filters out inappropriate fuzzy matches.
++    
++    This addresses the issue where instance variables could incorrectly
++    link to other variables of the same name in different classes or modules.
++    """
++
++    @pytest.mark.sphinx('dummy', testroot='domain-py')
++    def test_find_obj_filters_by_class_context(self, app, status, warning):
++        """Test that find_obj prefers matches in the current class context.
++        
++        When multiple objects have the same name (e.g., 'limit' attribute
++        in different classes), find_obj should prefer the one in the
++        current class context.
++        """
++        # Create test content with same-named attributes in different classes
++        text = (
++            ".. py:module:: mymodule\n"
++            "\n"
++            ".. py:class:: ClassA\n"
++            "\n"
++            "   .. py:attribute:: limit\n"
++            "      :type: int\n"
++            "\n"
++            "      Limit for ClassA\n"
++            "\n"
++            ".. py:class:: ClassB\n"
++            "\n"
++            "   .. py:attribute:: limit\n"
++            "      :type: str\n"
++            "\n"
++            "      Limit for ClassB\n"
++        )
++        restructuredtext.parse(app, text)
++        
++        domain = app.env.get_domain('py')
++        
++        # Verify both objects exist
++        assert 'mymodule.ClassA.limit' in domain.objects
++        assert 'mymodule.ClassB.limit' in domain.objects
++        
++        # Test find_obj with class context for ClassA
++        # searchmode=1 is fuzzy search mode (refspecific)
++        matches = domain.find_obj(
++            app.env, 'mymodule', 'ClassA', 'limit', 'attr', searchmode=1
++        )
++        # Should find the ClassA.limit, not ClassB.limit
++        assert len(matches) == 1
++        assert matches[0][0] == 'mymodule.ClassA.limit'
++        
++        # Test find_obj with class context for ClassB
++        matches = domain.find_obj(
++            app.env, 'mymodule', 'ClassB', 'limit', 'attr', searchmode=1
++        )
++        # Should find the ClassB.limit, not ClassA.limit
++        assert len(matches) == 1
++        assert matches[0][0] == 'mymodule.ClassB.limit'
++
++    @pytest.mark.sphinx('dummy', testroot='domain-py')
++    def test_find_obj_filters_module_level_vs_class_attr(self, app, status, warning):
++        """Test that find_obj doesn't match module-level data to class attributes.
++        
++        A class attribute named 'somename' should not match a module-level
++        variable also named 'somename'.
++        """
++        text = (
++            ".. py:module:: pkg\n"
++            "\n"
++            ".. py:data:: value\n"
++            "   :type: int\n"
++            "\n"
++            "   Module-level value\n"
++            "\n"
++            ".. py:class:: MyClass\n"
++            "\n"
++            "   .. py:attribute:: value\n"
++            "      :type: str\n"
++            "\n"
++            "      Class attribute value\n"
++        )
++        restructuredtext.parse(app, text)
++        
++        domain = app.env.get_domain('py')
++        
++        # Verify both objects exist
++        assert 'pkg.value' in domain.objects
++        assert 'pkg.MyClass.value' in domain.objects
++        
++        # Test find_obj with class context - should prefer class attribute
++        matches = domain.find_obj(
++            app.env, 'pkg', 'MyClass', 'value', 'attr', searchmode=1
++        )
++        # Should find the class attribute, not the module-level data
++        assert len(matches) == 1
++        assert matches[0][0] == 'pkg.MyClass.value'
++
++    @pytest.mark.sphinx('dummy', testroot='domain-py')
++    def test_find_obj_cross_subpackage_same_name(self, app, status, warning):
++        """Test that attributes in different subpackages don't cross-link.
++        
++        somepackage.subA.Foo.somename should not link to
++        somepackage.subB.Bar.somename.
++        """
++        text = (
++            ".. py:module:: pkg.subA\n"
++            "\n"
++            ".. py:class:: Foo\n"
++            "\n"
++            "   .. py:attribute:: somename\n"
++            "\n"
++            ".. py:module:: pkg.subB\n"
++            "\n"
++            ".. py:class:: Bar\n"
++            "\n"
++            "   .. py:attribute:: somename\n"
++        )
++        restructuredtext.parse(app, text)
++        
++        domain = app.env.get_domain('py')
++        
++        # Verify both objects exist
++        assert 'pkg.subA.Foo.somename' in domain.objects
++        assert 'pkg.subB.Bar.somename' in domain.objects
++        
++        # Test find_obj with context of Foo class in subA module
++        matches = domain.find_obj(
++            app.env, 'pkg.subA', 'Foo', 'somename', 'attr', searchmode=1
++        )
++        # Should find only Foo.somename, not Bar.somename
++        assert len(matches) == 1
++        assert matches[0][0] == 'pkg.subA.Foo.somename'
++        
++        # Test find_obj with context of Bar class in subB module
++        matches = domain.find_obj(
++            app.env, 'pkg.subB', 'Bar', 'somename', 'attr', searchmode=1
++        )
++        # Should find only Bar.somename, not Foo.somename
++        assert len(matches) == 1
++        assert matches[0][0] == 'pkg.subB.Bar.somename'
++
++    @pytest.mark.sphinx('dummy', testroot='domain-py')
++    def test_find_obj_no_class_context_returns_all(self, app, status, warning):
++        """Test that without class context, all matches are returned.
++        
++        If there's no class context (classname is None), fuzzy search
++        should return all matches as before.
++        """
++        text = (
++            ".. py:module:: mymod\n"
++            "\n"
++            ".. py:class:: Class1\n"
++            "\n"
++            "   .. py:attribute:: attr\n"
++            "\n"
++            ".. py:class:: Class2\n"
++            "\n"
++            "   .. py:attribute:: attr\n"
++        )
++        restructuredtext.parse(app, text)
++        
++        domain = app.env.get_domain('py')
++        
++        # Test find_obj without class context (classname=None)
++        # This should return both matches
++        matches = domain.find_obj(
++            app.env, 'mymod', None, 'attr', 'attr', searchmode=1
++        )
++        # Without class context, both should be returned
++        assert len(matches) == 2
++        names = {m[0] for m in matches}
++        assert 'mymod.Class1.attr' in names
++        assert 'mymod.Class2.attr' in names
++
++    @pytest.mark.sphinx('dummy', testroot='domain-py')
++    def test_find_obj_single_match_no_filtering(self, app, status, warning):
++        """Test that single matches are not affected by filtering.
++        
++        When there's only one match, it should be returned regardless
++        of class context.
++        """
++        text = (
++            ".. py:module:: single\n"
++            "\n"
++            ".. py:class:: OnlyClass\n"
++            "\n"
++            "   .. py:attribute:: unique_attr\n"
++        )
++        restructuredtext.parse(app, text)
++        
++        domain = app.env.get_domain('py')
++        
++        # Test find_obj - single match should always be returned
++        matches = domain.find_obj(
++            app.env, 'single', 'OnlyClass', 'unique_attr', 'attr', searchmode=1
++        )
++        assert len(matches) == 1
++        assert matches[0][0] == 'single.OnlyClass.unique_attr'
++        
++        # Even with a different class context, single match should return
++        # (filtering only kicks in when there are multiple matches)
++        matches = domain.find_obj(
++            app.env, 'single', 'NonexistentClass', 'unique_attr', 'attr', searchmode=1
++        )
++        assert len(matches) == 1
++        assert matches[0][0] == 'single.OnlyClass.unique_attr'

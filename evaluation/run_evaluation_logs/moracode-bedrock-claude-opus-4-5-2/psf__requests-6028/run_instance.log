@@ -1,0 +1,233 @@
+2026-01-09 06:19:18,259 - INFO - Creating container for psf__requests-6028...
+2026-01-09 06:19:18,308 - INFO - Container for psf__requests-6028 created: cdcb130ba16c4af37d838b86b9c35b5131bd4400679754ae786b546a98755859
+2026-01-09 06:19:18,428 - INFO - Container for psf__requests-6028 started: cdcb130ba16c4af37d838b86b9c35b5131bd4400679754ae786b546a98755859
+2026-01-09 06:19:18,428 - INFO - Intermediate patch for psf__requests-6028 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-6028/patch.diff, now applying to container...
+2026-01-09 06:19:18,524 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:26: trailing whitespace.
+    
+/tmp/patch.diff:32: trailing whitespace.
+    
+/tmp/patch.diff:38: trailing whitespace.
+        
+/tmp/patch.diff:45: trailing whitespace.
+        
+/tmp/patch.diff:48: trailing whitespace.
+        
+Checking patch requests/adapters.py...
+Checking patch tests/test_requests.py...
+Applied patch requests/adapters.py cleanly.
+Applied patch tests/test_requests.py cleanly.
+warning: squelched 11 whitespace errors
+warning: 16 lines add whitespace errors.
+
+2026-01-09 06:19:18,697 - INFO - Git diff before:
+diff --git a/requests/adapters.py b/requests/adapters.py
+index fe22ff45..4223cb3f 100644
+--- a/requests/adapters.py
++++ b/requests/adapters.py
+@@ -192,7 +192,7 @@ class HTTPAdapter(BaseAdapter):
+         else:
+             proxy_headers = self.proxy_headers(proxy)
+             manager = self.proxy_manager[proxy] = proxy_from_url(
+-                proxy,
++                urldefragauth(proxy),
+                 proxy_headers=proxy_headers,
+                 num_pools=self._pool_connections,
+                 maxsize=self._pool_maxsize,
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index 29b3aca8..634e9478 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -2587,3 +2587,82 @@ class TestPreparingURLs(object):
+         r = requests.get(httpbin('bytes/20'))
+         with pytest.raises(requests.exceptions.JSONDecodeError):
+             r.json()
++
++
++class TestProxyAuthenticationBugFix:
++    """Test for proxy authentication bug fix for Python 3.8.12+.
++    
++    Python 3.8.12 introduced a security change that blocks URLs with
++    embedded credentials (user:password@host) from being used directly
++    with urllib. The fix ensures credentials are stripped from the proxy
++    URL before passing it to urllib3, while still using them for the
++    Proxy-Authorization header.
++    
++    See: https://docs.python.org/3/whatsnew/3.8.html#notable-changes-in-python-3-8-12
++    """
++
++    def test_proxy_manager_strips_credentials_from_url(self):
++        """Test that proxy_manager_for strips credentials from proxy URL.
++        
++        This is the key fix for the 407 error on Python 3.8.12+.
++        The urldefragauth function is used to strip credentials from the
++        proxy URL before passing to urllib3's proxy_from_url.
++        """
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        # Mock proxy_from_url to capture what URL is passed to it
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_from_url was called with URL without credentials
++            call_args = mock_proxy_from_url.call_args
++            url_passed = call_args[0][0]  # First positional argument
++            
++            # The URL should not contain the credentials
++            assert 'user:pass@' not in url_passed
++            assert url_passed == 'http://proxy.example.com:8080'
++
++    def test_proxy_headers_still_contain_auth(self):
++        """Test that proxy_headers still generates correct auth header.
++        
++        Even though credentials are stripped from the URL passed to urllib3,
++        the Proxy-Authorization header should still be generated correctly.
++        """
++        from requests.adapters import HTTPAdapter
++        
++        adapter = HTTPAdapter()
++        proxy_url = "http://user:pass@proxy.example.com:8080"
++        
++        headers = adapter.proxy_headers(proxy_url)
++        
++        # Should contain Proxy-Authorization header
++        assert 'Proxy-Authorization' in headers
++        # Basic auth for user:pass is dXNlcjpwYXNz
++        assert headers['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'
++
++    def test_proxy_manager_called_with_correct_headers(self):
++        """Test that proxy_manager_for passes correct proxy headers."""
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_headers kwarg contains auth
++            call_kwargs = mock_proxy_from_url.call_args[1]
++            assert 'proxy_headers' in call_kwargs
++            assert 'Proxy-Authorization' in call_kwargs['proxy_headers']
++            assert call_kwargs['proxy_headers']['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'
+2026-01-09 06:19:18,697 - INFO - Eval script for psf__requests-6028 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-6028/eval.sh; copying to container...
+2026-01-09 06:19:20,371 - INFO - Test runtime: 1.63 seconds
+2026-01-09 06:19:20,372 - INFO - Test output for psf__requests-6028 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/psf__requests-6028/test_output.txt
+2026-01-09 06:19:20,408 - INFO - Git diff after:
+diff --git a/requests/adapters.py b/requests/adapters.py
+index fe22ff45..4223cb3f 100644
+--- a/requests/adapters.py
++++ b/requests/adapters.py
+@@ -192,7 +192,7 @@ class HTTPAdapter(BaseAdapter):
+         else:
+             proxy_headers = self.proxy_headers(proxy)
+             manager = self.proxy_manager[proxy] = proxy_from_url(
+-                proxy,
++                urldefragauth(proxy),
+                 proxy_headers=proxy_headers,
+                 num_pools=self._pool_connections,
+                 maxsize=self._pool_maxsize,
+diff --git a/tests/test_requests.py b/tests/test_requests.py
+index 29b3aca8..634e9478 100644
+--- a/tests/test_requests.py
++++ b/tests/test_requests.py
+@@ -2587,3 +2587,82 @@ class TestPreparingURLs(object):
+         r = requests.get(httpbin('bytes/20'))
+         with pytest.raises(requests.exceptions.JSONDecodeError):
+             r.json()
++
++
++class TestProxyAuthenticationBugFix:
++    """Test for proxy authentication bug fix for Python 3.8.12+.
++    
++    Python 3.8.12 introduced a security change that blocks URLs with
++    embedded credentials (user:password@host) from being used directly
++    with urllib. The fix ensures credentials are stripped from the proxy
++    URL before passing it to urllib3, while still using them for the
++    Proxy-Authorization header.
++    
++    See: https://docs.python.org/3/whatsnew/3.8.html#notable-changes-in-python-3-8-12
++    """
++
++    def test_proxy_manager_strips_credentials_from_url(self):
++        """Test that proxy_manager_for strips credentials from proxy URL.
++        
++        This is the key fix for the 407 error on Python 3.8.12+.
++        The urldefragauth function is used to strip credentials from the
++        proxy URL before passing to urllib3's proxy_from_url.
++        """
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        # Mock proxy_from_url to capture what URL is passed to it
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_from_url was called with URL without credentials
++            call_args = mock_proxy_from_url.call_args
++            url_passed = call_args[0][0]  # First positional argument
++            
++            # The URL should not contain the credentials
++            assert 'user:pass@' not in url_passed
++            assert url_passed == 'http://proxy.example.com:8080'
++
++    def test_proxy_headers_still_contain_auth(self):
++        """Test that proxy_headers still generates correct auth header.
++        
++        Even though credentials are stripped from the URL passed to urllib3,
++        the Proxy-Authorization header should still be generated correctly.
++        """
++        from requests.adapters import HTTPAdapter
++        
++        adapter = HTTPAdapter()
++        proxy_url = "http://user:pass@proxy.example.com:8080"
++        
++        headers = adapter.proxy_headers(proxy_url)
++        
++        # Should contain Proxy-Authorization header
++        assert 'Proxy-Authorization' in headers
++        # Basic auth for user:pass is dXNlcjpwYXNz
++        assert headers['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'
++
++    def test_proxy_manager_called_with_correct_headers(self):
++        """Test that proxy_manager_for passes correct proxy headers."""
++        from requests.adapters import HTTPAdapter
++        from unittest.mock import patch, MagicMock
++        
++        adapter = HTTPAdapter()
++        proxy_url_with_auth = "http://user:pass@proxy.example.com:8080"
++        
++        with patch('requests.adapters.proxy_from_url') as mock_proxy_from_url:
++            mock_manager = MagicMock()
++            mock_proxy_from_url.return_value = mock_manager
++            
++            adapter.proxy_manager_for(proxy_url_with_auth)
++            
++            # Verify proxy_headers kwarg contains auth
++            call_kwargs = mock_proxy_from_url.call_args[1]
++            assert 'proxy_headers' in call_kwargs
++            assert 'Proxy-Authorization' in call_kwargs['proxy_headers']
++            assert call_kwargs['proxy_headers']['Proxy-Authorization'] == 'Basic dXNlcjpwYXNz'
+2026-01-09 06:19:20,409 - INFO - Grading answer for psf__requests-6028...
+2026-01-09 06:19:20,411 - INFO - report: {'psf__requests-6028': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['tests/test_utils.py::test_prepend_scheme_if_needed[http://user:pass@example.com/path?query-http://user:pass@example.com/path?query]', 'tests/test_utils.py::test_prepend_scheme_if_needed[http://user@example.com/path?query-http://user@example.com/path?query]']}, 'PASS_TO_PASS': {'success': ['tests/test_utils.py::TestSuperLen::test_io_streams[StringIO-Test]', 'tests/test_utils.py::TestSuperLen::test_io_streams[BytesIO-Test]', 'tests/test_utils.py::TestSuperLen::test_super_len_correctly_calculates_len_of_partially_read_file', 'tests/test_utils.py::TestSuperLen::test_super_len_handles_files_raising_weird_errors_in_tell[OSError0]', 'tests/test_utils.py::TestSuperLen::test_super_len_handles_files_raising_weird_errors_in_tell[OSError1]', 'tests/test_utils.py::TestSuperLen::test_super_len_tell_ioerror[OSError0]', 'tests/test_utils.py::TestSuperLen::test_super_len_tell_ioerror[OSError1]', 'tests/test_utils.py::TestSuperLen::test_string', 'tests/test_utils.py::TestSuperLen::test_file[r-1]', 'tests/test_utils.py::TestSuperLen::test_file[rb-0]', 'tests/test_utils.py::TestSuperLen::test_tarfile_member', 'tests/test_utils.py::TestSuperLen::test_super_len_with__len__', 'tests/test_utils.py::TestSuperLen::test_super_len_with_no__len__', 'tests/test_utils.py::TestSuperLen::test_super_len_with_tell', 'tests/test_utils.py::TestSuperLen::test_super_len_with_fileno', 'tests/test_utils.py::TestSuperLen::test_super_len_with_no_matches', 'tests/test_utils.py::TestToKeyValList::test_valid[value0-expected0]', 'tests/test_utils.py::TestToKeyValList::test_valid[value1-expected1]', 'tests/test_utils.py::TestToKeyValList::test_valid[value2-expected2]', 'tests/test_utils.py::TestToKeyValList::test_valid[None-None]', 'tests/test_utils.py::TestToKeyValList::test_invalid', 'tests/test_utils.py::TestUnquoteHeaderValue::test_valid[None-None]', 'tests/test_utils.py::TestUnquoteHeaderValue::test_valid[Test-Test]', 'tests/test_utils.py::TestUnquoteHeaderValue::test_valid["Test"-Test]', 'tests/test_utils.py::TestUnquoteHeaderValue::test_valid["Test\\\\\\\\"-Test\\\\]', 'tests/test_utils.py::TestUnquoteHeaderValue::test_valid["\\\\\\\\Comp\\\\Res"-\\\\Comp\\\\Res]', 'tests/test_utils.py::TestUnquoteHeaderValue::test_is_filename', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[no_proxy-http://192.168.0.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[no_proxy-http://192.168.0.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[no_proxy-http://172.16.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[no_proxy-http://172.16.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[no_proxy-http://localhost.localdomain:5000/v1.0/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[NO_PROXY-http://192.168.0.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[NO_PROXY-http://192.168.0.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[NO_PROXY-http://172.16.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[NO_PROXY-http://172.16.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass[NO_PROXY-http://localhost.localdomain:5000/v1.0/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[no_proxy-http://192.168.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[no_proxy-http://192.168.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[no_proxy-http://www.requests.com/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[NO_PROXY-http://192.168.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[NO_PROXY-http://192.168.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass[NO_PROXY-http://www.requests.com/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[no_proxy-http://192.168.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[no_proxy-http://192.168.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[no_proxy-http://www.requests.com/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[NO_PROXY-http://192.168.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[NO_PROXY-http://192.168.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_bypass_no_proxy_keyword[NO_PROXY-http://www.requests.com/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[no_proxy-http://192.168.0.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[no_proxy-http://192.168.0.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[no_proxy-http://172.16.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[no_proxy-http://172.16.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[no_proxy-http://localhost.localdomain:5000/v1.0/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[NO_PROXY-http://192.168.0.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[NO_PROXY-http://192.168.0.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[NO_PROXY-http://172.16.1.1/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[NO_PROXY-http://172.16.1.1:5000/]', 'tests/test_utils.py::TestGetEnvironProxies::test_not_bypass_no_proxy_keyword[NO_PROXY-http://localhost.localdomain:5000/v1.0/]', 'tests/test_utils.py::TestIsIPv4Address::test_valid', 'tests/test_utils.py::TestIsIPv4Address::test_invalid[8.8.8.8.8]', 'tests/test_utils.py::TestIsIPv4Address::test_invalid[localhost.localdomain]', 'tests/test_utils.py::TestIsValidCIDR::test_valid', 'tests/test_utils.py::TestIsValidCIDR::test_invalid[8.8.8.8]', 'tests/test_utils.py::TestIsValidCIDR::test_invalid[192.168.1.0/a]', 'tests/test_utils.py::TestIsValidCIDR::test_invalid[192.168.1.0/128]', 'tests/test_utils.py::TestIsValidCIDR::test_invalid[192.168.1.0/-1]', 'tests/test_utils.py::TestIsValidCIDR::test_invalid[192.168.1.999/24]', 'tests/test_utils.py::TestAddressInNetwork::test_valid', 'tests/test_utils.py::TestAddressInNetwork::test_invalid', 'tests/test_utils.py::TestGuessFilename::test_guess_filename_invalid[1]', 'tests/test_utils.py::TestGuessFilename::test_guess_filename_invalid[value1]', 'tests/test_utils.py::TestGuessFilename::test_guess_filename_valid[value-bytes]', 'tests/test_utils.py::TestGuessFilename::test_guess_filename_valid[value-str]', 'tests/test_utils.py::TestExtractZippedPaths::test_unzipped_paths_unchanged[/]', 'tests/test_utils.py::TestExtractZippedPaths::test_unzipped_paths_unchanged[/test_utils.py]', 'tests/test_utils.py::TestExtractZippedPaths::test_unzipped_paths_unchanged[/__init__.py]', 'tests/test_utils.py::TestExtractZippedPaths::test_unzipped_paths_unchanged[/location]', 'tests/test_utils.py::TestExtractZippedPaths::test_zipped_paths_extracted', 'tests/test_utils.py::TestExtractZippedPaths::test_invalid_unc_path', 'tests/test_utils.py::TestContentEncodingDetection::test_none', 'tests/test_utils.py::TestContentEncodingDetection::test_pragmas[<meta', 'tests/test_utils.py::TestContentEncodingDetection::test_pragmas[<?xml', 'tests/test_utils.py::TestContentEncodingDetection::test_precedence', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-32]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-8-sig]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-16]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-8]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-16-be]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-16-le]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-32-be]', 'tests/test_utils.py::TestGuessJSONUTF::test_encoded[utf-32-le]', 'tests/test_utils.py::TestGuessJSONUTF::test_bad_utf_like_encoding', 'tests/test_utils.py::TestGuessJSONUTF::test_guess_by_bom[utf-16-be-utf-16]', 'tests/test_utils.py::TestGuessJSONUTF::test_guess_by_bom[utf-16-le-utf-16]', 'tests/test_utils.py::TestGuessJSONUTF::test_guess_by_bom[utf-32-be-utf-32]', 'tests/test_utils.py::TestGuessJSONUTF::test_guess_by_bom[utf-32-le-utf-32]', 'tests/test_utils.py::test_get_auth_from_url[http://%25%21%2A%27%28%29%3B%3A%40%26%3D%2B%24%2C%2F%3F%23%5B%5D%20:%25%21%2A%27%28%29%3B%3A%40%26%3D%2B%24%2C%2F%3F%23%5B%5D%20@request.com/url.html#test-auth0]', 'tests/test_utils.py::test_get_auth_from_url[http://user:pass@complex.url.com/path?query=yes-auth1]', 'tests/test_utils.py::test_get_auth_from_url[http://user:pass%20pass@complex.url.com/path?query=yes-auth2]', 'tests/test_utils.py::test_get_auth_from_url[http://user:pass', 'tests/test_utils.py::test_get_auth_from_url[http://user%25user:pass@complex.url.com/path?query=yes-auth4]', 'tests/test_utils.py::test_get_auth_from_url[http://user:pass%23pass@complex.url.com/path?query=yes-auth5]', 'tests/test_utils.py::test_get_auth_from_url[http://complex.url.com/path?query=yes-auth6]', 'tests/test_utils.py::test_requote_uri_with_unquoted_percents[http://example.com/fiz?buz=%25ppicture-http://example.com/fiz?buz=%25ppicture]', 'tests/test_utils.py::test_requote_uri_with_unquoted_percents[http://example.com/fiz?buz=%ppicture-http://example.com/fiz?buz=%25ppicture]', 'tests/test_utils.py::test_unquote_unreserved[http://example.com/?a=%---http://example.com/?a=%--]', 'tests/test_utils.py::test_unquote_unreserved[http://example.com/?a=%300-http://example.com/?a=00]', 'tests/test_utils.py::test_dotted_netmask[8-255.0.0.0]', 'tests/test_utils.py::test_dotted_netmask[24-255.255.255.0]', 'tests/test_utils.py::test_dotted_netmask[25-255.255.255.128]', 'tests/test_utils.py::test_select_proxies[hTTp://u:p@Some.Host/path-http://some.host.proxy-proxies0]', 'tests/test_utils.py::test_select_proxies[hTTp://u:p@Other.Host/path-http://http.proxy-proxies1]', 'tests/test_utils.py::test_select_proxies[hTTp:///path-http://http.proxy-proxies2]', 'tests/test_utils.py::test_select_proxies[hTTps://Other.Host-None-proxies3]', 'tests/test_utils.py::test_select_proxies[file:///etc/motd-None-proxies4]', 'tests/test_utils.py::test_select_proxies[hTTp://u:p@Some.Host/path-socks5://some.host.proxy-proxies5]', 'tests/test_utils.py::test_select_proxies[hTTp://u:p@Other.Host/path-socks5://http.proxy-proxies6]', 'tests/test_utils.py::test_select_proxies[hTTp:///path-socks5://http.proxy-proxies7]', 'tests/test_utils.py::test_select_proxies[hTTps://Other.Host-socks5://http.proxy-proxies8]', 'tests/test_utils.py::test_select_proxies[http://u:p@other.host/path-http://http.proxy-proxies9]', 'tests/test_utils.py::test_select_proxies[http://u:p@some.host/path-http://some.host.proxy-proxies10]', 'tests/test_utils.py::test_select_proxies[https://u:p@other.host/path-socks5://http.proxy-proxies11]', 'tests/test_utils.py::test_select_proxies[https://u:p@some.host/path-socks5://http.proxy-proxies12]', 'tests/test_utils.py::test_select_proxies[https://-socks5://http.proxy-proxies13]', 'tests/test_utils.py::test_select_proxies[file:///etc/motd-socks5://http.proxy-proxies14]', 'tests/test_utils.py::test_parse_dict_header[foo="is', 'tests/test_utils.py::test_parse_dict_header[key_without_value-expected1]', 'tests/test_utils.py::test__parse_content_type_header[application/xml-expected0]', 'tests/test_utils.py::test__parse_content_type_header[application/json', 'tests/test_utils.py::test__parse_content_type_header[text/plain-expected3]', 'tests/test_utils.py::test__parse_content_type_header[multipart/form-data;', 'tests/test_utils.py::test_get_encoding_from_headers[value0-None]', 'tests/test_utils.py::test_get_encoding_from_headers[value1-utf-8]', 'tests/test_utils.py::test_get_encoding_from_headers[value2-ISO-8859-1]', 'tests/test_utils.py::test_iter_slices[-0]', 'tests/test_utils.py::test_iter_slices[T-1]', 'tests/test_utils.py::test_iter_slices[Test-4]', 'tests/test_utils.py::test_iter_slices[Cont-0]', 'tests/test_utils.py::test_iter_slices[Other--5]', 'tests/test_utils.py::test_iter_slices[Content-None]', 'tests/test_utils.py::test_parse_header_links[<http:/.../front.jpeg>;', 'tests/test_utils.py::test_parse_header_links[<http:/.../front.jpeg>-expected1]', 'tests/test_utils.py::test_parse_header_links[<http:/.../front.jpeg>;-expected2]', 'tests/test_utils.py::test_parse_header_links[-expected4]', 'tests/test_utils.py::test_prepend_scheme_if_needed[example.com/path-http://example.com/path]', 'tests/test_utils.py::test_prepend_scheme_if_needed[//example.com/path-http://example.com/path]', 'tests/test_utils.py::test_prepend_scheme_if_needed[example.com:80-http://example.com:80]', 'tests/test_utils.py::test_to_native_string[T-T0]', 'tests/test_utils.py::test_to_native_string[T-T1]', 'tests/test_utils.py::test_to_native_string[T-T2]', 'tests/test_utils.py::test_urldefragauth[http://u:p@example.com/path?a=1#test-http://example.com/path?a=1]', 'tests/test_utils.py::test_urldefragauth[http://example.com/path-http://example.com/path]', 'tests/test_utils.py::test_urldefragauth[//u:p@example.com/path-//example.com/path]', 'tests/test_utils.py::test_urldefragauth[//example.com/path-//example.com/path]', 'tests/test_utils.py::test_urldefragauth[example.com/path-//example.com/path]', 'tests/test_utils.py::test_urldefragauth[scheme:u:p@example.com/path-scheme://example.com/path]', 'tests/test_utils.py::test_should_bypass_proxies[http://192.168.0.1:5000/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://192.168.0.1/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://172.16.1.1/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://172.16.1.1:5000/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://localhost.localdomain:5000/v1.0/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://google.com:6000/-True]', 'tests/test_utils.py::test_should_bypass_proxies[http://172.16.1.12/-False]', 'tests/test_utils.py::test_should_bypass_proxies[http://172.16.1.12:5000/-False]', 'tests/test_utils.py::test_should_bypass_proxies[http://google.com:5000/v1.0/-False]', 'tests/test_utils.py::test_should_bypass_proxies[file:///some/path/on/disk-True]', 'tests/test_utils.py::test_add_dict_to_cookiejar[cookiejar0]', 'tests/test_utils.py::test_add_dict_to_cookiejar[cookiejar1]', 'tests/test_utils.py::test_unicode_is_ascii[test-True]', 'tests/test_utils.py::test_unicode_is_ascii[\\xe6\\xed\\xf6\\xfb-False]', 'tests/test_utils.py::test_unicode_is_ascii[\\u30b8\\u30a7\\u30fc\\u30d4\\u30fc\\u30cb\\u30c3\\u30af-False]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://192.168.0.1:5000/-True]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://192.168.0.1/-True]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://172.16.1.1/-True]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://172.16.1.1:5000/-True]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://localhost.localdomain:5000/v1.0/-True]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://172.16.1.12/-False]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://172.16.1.12:5000/-False]', 'tests/test_utils.py::test_should_bypass_proxies_no_proxy[http://google.com:5000/v1.0/-False]', 'tests/test_utils.py::test_set_environ[no_proxy-192.168.0.0/24,127.0.0.1,localhost.localdomain]', 'tests/test_utils.py::test_set_environ[no_proxy-None]', 'tests/test_utils.py::test_set_environ[a_new_key-192.168.0.0/24,127.0.0.1,localhost.localdomain]', 'tests/test_utils.py::test_set_environ[a_new_key-None]', 'tests/test_utils.py::test_set_environ_raises_exception'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for psf__requests-6028: resolved: False
+2026-01-09 06:19:20,411 - INFO - Attempting to stop container sweb.eval.psf__requests-6028.moracode-run-007...
+2026-01-09 06:19:35,544 - INFO - Attempting to remove container sweb.eval.psf__requests-6028.moracode-run-007...
+2026-01-09 06:19:35,562 - INFO - Container sweb.eval.psf__requests-6028.moracode-run-007 removed.

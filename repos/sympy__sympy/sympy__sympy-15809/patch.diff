@@ -1,0 +1,81 @@
+diff --git a/sympy/functions/elementary/miscellaneous.py b/sympy/functions/elementary/miscellaneous.py
+index 5f9fe73c5c..f4294571f8 100644
+--- a/sympy/functions/elementary/miscellaneous.py
++++ b/sympy/functions/elementary/miscellaneous.py
+@@ -340,7 +340,7 @@ def real_root(arg, n=None, evaluate=None):
+ class MinMaxBase(Expr, LatticeOp):
+     def __new__(cls, *args, **assumptions):
+         if not args:
+-            raise ValueError("The Max/Min functions must have arguments.")
++            return cls.identity
+ 
+         args = (sympify(arg) for arg in args)
+ 
+diff --git a/sympy/functions/elementary/tests/test_miscellaneous.py b/sympy/functions/elementary/tests/test_miscellaneous.py
+index 00dc946005..5a0095cedf 100644
+--- a/sympy/functions/elementary/tests/test_miscellaneous.py
++++ b/sympy/functions/elementary/tests/test_miscellaneous.py
+@@ -85,7 +85,7 @@ def test_Min():
+     assert Min(p, p_).func is Min
+ 
+     # lists
+-    raises(ValueError, lambda: Min())
++    assert Min() == oo  # Min of empty set is oo (identity)
+     assert Min(x, y) == Min(y, x)
+     assert Min(x, y, z) == Min(z, y, x)
+     assert Min(x, Min(y, z)) == Min(z, y, x)
+@@ -155,8 +155,7 @@ def test_Max():
+     assert Max(5, 4) == 5
+ 
+     # lists
+-
+-    raises(ValueError, lambda: Max())
++    assert Max() == -oo  # Max of empty set is -oo (identity)
+     assert Max(x, y) == Max(y, x)
+     assert Max(x, y, z) == Max(z, y, x)
+     assert Max(x, Max(y, z)) == Max(z, y, x)
+@@ -456,3 +455,44 @@ def test_issue_14000():
+ 
+     assert root(16, 4, 2, evaluate=False).has(Pow) == True
+     assert real_root(-8, 3, evaluate=False).has(Pow) == True
++
++
++class TestZeroArgumentMinMax:
++    """Test that Min() and Max() with no arguments return identity values.
++
++    According to mathematical convention for extended real numbers:
++    - Min() (minimum of empty set) returns oo (positive infinity)
++    - Max() (maximum of empty set) returns -oo (negative infinity)
++
++    See: https://en.wikipedia.org/wiki/Empty_set#Extended_real_numbers
++    """
++
++    def test_min_no_args(self):
++        """Min with no arguments should return oo (positive infinity)."""
++        assert Min() == oo
++        assert Min() is S.Infinity
++
++    def test_max_no_args(self):
++        """Max with no arguments should return -oo (negative infinity)."""
++        assert Max() == -oo
++        assert Max() is S.NegativeInfinity
++
++    def test_min_max_identity_property(self):
++        """Test that identity values work correctly with other arguments."""
++        from sympy.abc import x
++        # Adding oo to Min should not change the result
++        assert Min(x, oo) == x
++        assert Min(1, 2, oo) == 1
++        # Adding -oo to Max should not change the result
++        assert Max(x, -oo) == x
++        assert Max(1, 2, -oo) == 2
++
++    def test_min_max_zero_property(self):
++        """Test zero values (absorbing elements) for Min and Max."""
++        from sympy.abc import x
++        # -oo is the zero for Min (absorbing element)
++        assert Min(x, -oo) == -oo
++        assert Min(1, 2, -oo) == -oo
++        # oo is the zero for Max (absorbing element)
++        assert Max(x, oo) == oo
++        assert Max(1, 2, oo) == oo

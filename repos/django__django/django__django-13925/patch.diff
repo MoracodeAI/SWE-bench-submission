@@ -1,0 +1,142 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 4038859cfa..c6e93570eb 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -1298,26 +1298,34 @@ class Model(metaclass=ModelBase):
+     @classmethod
+     def _check_default_pk(cls):
+         if (
+-            cls._meta.pk.auto_created and
+-            not settings.is_overridden('DEFAULT_AUTO_FIELD') and
+-            not cls._meta.app_config._is_default_auto_field_overridden
++            not cls._meta.pk.auto_created or
++            settings.is_overridden('DEFAULT_AUTO_FIELD') or
++            cls._meta.app_config._is_default_auto_field_overridden
+         ):
+-            return [
+-                checks.Warning(
+-                    f"Auto-created primary key used when not defining a "
+-                    f"primary key type, by default "
+-                    f"'{settings.DEFAULT_AUTO_FIELD}'.",
+-                    hint=(
+-                        f"Configure the DEFAULT_AUTO_FIELD setting or the "
+-                        f"{cls._meta.app_config.__class__.__qualname__}."
+-                        f"default_auto_field attribute to point to a subclass "
+-                        f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+-                    ),
+-                    obj=cls,
+-                    id='models.W042',
++            return []
++
++        # If any parent has an explicitly defined primary key, don't warn.
++        # This handles multi-table inheritance where child models inherit
++        # the parent's primary key via an auto-created parent link.
++        for parent in cls._meta.get_parent_list():
++            if not parent._meta.pk.auto_created:
++                return []
++
++        return [
++            checks.Warning(
++                f"Auto-created primary key used when not defining a "
++                f"primary key type, by default "
++                f"'{settings.DEFAULT_AUTO_FIELD}'.",
++                hint=(
++                    f"Configure the DEFAULT_AUTO_FIELD setting or the "
++                    f"{cls._meta.app_config.__class__.__qualname__}."
++                    f"default_auto_field attribute to point to a subclass "
++                    f"of AutoField, e.g. 'django.db.models.BigAutoField'."
+                 ),
+-            ]
+-        return []
++                obj=cls,
++                id='models.W042',
++            ),
++        ]
+ 
+     @classmethod
+     def _check_swappable(cls):
+diff --git a/tests/check_framework/test_model_checks.py b/tests/check_framework/test_model_checks.py
+index d4342ada07..22d932d662 100644
+--- a/tests/check_framework/test_model_checks.py
++++ b/tests/check_framework/test_model_checks.py
+@@ -415,3 +415,80 @@ class ModelDefaultAutoFieldTests(SimpleTestCase):
+                 app_label = 'check_framework.apps.CheckPKConfig'
+ 
+         self.assertEqual(checks.run_checks(app_configs=apps.get_app_configs()), [])
++
++
++@mock.patch('django.conf.UserSettingsHolder.is_overridden', mocked_is_overridden)
++@override_settings(DEFAULT_AUTO_FIELD='django.db.models.AutoField')
++@isolate_apps('check_framework.apps.CheckDefaultPKConfig', attr_name='apps')
++@override_system_checks([checks.model_checks.check_all_models])
++class ModelInheritedPrimaryKeyTests(SimpleTestCase):
++    """
++    Tests for models.W042 warning when primary keys are inherited.
++
++    Regression tests for #32576 - models.W042 should not be raised on inherited
++    manually specified primary key.
++    """
++
++    def test_inherited_explicit_pk_no_warning(self):
++        """
++        A child model that inherits an explicit primary key from its parent
++        should not raise models.W042.
++        """
++        class Parent(models.Model):
++            id = models.BigAutoField(primary_key=True)
++
++        class Child(Parent):
++            pass
++
++        # Only check the Child model - Parent has explicit pk so no warning.
++        self.assertEqual(Child.check(), [])
++
++    def test_inherited_explicit_pk_multi_level_no_warning(self):
++        """
++        A grandchild model that inherits an explicit primary key from its
++        grandparent should not raise models.W042.
++        """
++        class Grandparent(models.Model):
++            id = models.BigAutoField(primary_key=True)
++
++        class Parent(Grandparent):
++            pass
++
++        class Child(Parent):
++            pass
++
++        # Neither Parent nor Child should have warnings.
++        self.assertEqual(Parent.check(), [])
++        self.assertEqual(Child.check(), [])
++
++    def test_auto_created_pk_warning_still_raised(self):
++        """
++        A model without an explicit pk should still raise models.W042.
++        """
++        class Model(models.Model):
++            pass
++
++        # This model has auto_created pk, so should raise warning.
++        warnings = Model.check()
++        self.assertEqual(len(warnings), 1)
++        self.assertEqual(warnings[0].id, 'models.W042')
++
++    def test_inherited_auto_created_pk_still_warns(self):
++        """
++        A child model that inherits from a parent with an auto-created pk
++        should still raise models.W042 for both parent and child.
++        """
++        class Parent(models.Model):
++            pass
++
++        class Child(Parent):
++            pass
++
++        # Both should raise the warning since neither has explicit pk.
++        parent_warnings = Parent.check()
++        self.assertEqual(len(parent_warnings), 1)
++        self.assertEqual(parent_warnings[0].id, 'models.W042')
++
++        child_warnings = Child.check()
++        self.assertEqual(len(child_warnings), 1)
++        self.assertEqual(child_warnings[0].id, 'models.W042')

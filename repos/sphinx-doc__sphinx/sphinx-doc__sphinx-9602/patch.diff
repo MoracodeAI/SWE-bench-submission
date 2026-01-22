@@ -1,0 +1,145 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..1c01c6828 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -122,8 +122,19 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Constant):  # type: ignore
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
++            elif isinstance(node.value, bool):
++                # must be checked before int (as bool is subclass of int)
++                return [addnodes.desc_sig_keyword('', repr(node.value))]
++            elif isinstance(node.value, int):
++                return [addnodes.desc_sig_literal_number('', repr(node.value))]
++            elif isinstance(node.value, float):
++                return [addnodes.desc_sig_literal_number('', repr(node.value))]
++            elif isinstance(node.value, str):
++                return [addnodes.desc_sig_literal_string('', repr(node.value))]
+             else:
+-                return [nodes.Text(node.value)]
++                # None and other types: keep as Text so that None becomes
++                # a pending_xref (builtin_resolver handles None properly)
++                return [nodes.Text(repr(node.value))]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+@@ -167,7 +178,12 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    if node.value is True or node.value is False:
++                        return [addnodes.desc_sig_keyword('', repr(node.value))]
++                    else:
++                        # None: keep as Text so that None becomes a pending_xref
++                        # (builtin_resolver handles None properly)
++                        return [nodes.Text(repr(node.value))]
+ 
+             raise SyntaxError  # unsupported syntax
+ 
+diff --git a/tests/test_domain_py_literal.py b/tests/test_domain_py_literal.py
+new file mode 100644
+index 000000000..6086b7833
+--- /dev/null
++++ b/tests/test_domain_py_literal.py
+@@ -0,0 +1,100 @@
++"""
++    test_domain_py_literal
++    ~~~~~~~~~~~~~~~~~~~~~~
++
++    Tests for Literal type annotation handling in Python domain.
++    Verifies that Literal values (True, False, None, int, str, etc.)
++    do not trigger nitpick warnings as missing py:class references.
++
++    :copyright: Copyright 2007-2021 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import pytest
++
++from sphinx import addnodes
++from sphinx.addnodes import desc_sig_keyword, desc_sig_literal_number, desc_sig_literal_string
++from sphinx.addnodes import desc_sig_punctuation, pending_xref
++from sphinx.domains.python import _parse_annotation
++from sphinx.testing.util import assert_node
++
++
++class TestLiteralAnnotation:
++    """Test class for Literal type annotation handling."""
++
++    def test_parse_annotation_literal_bool(self, app):
++        """Test that Literal[True] and Literal[False] don't create pending_xref nodes."""
++        # Test Literal[True]
++        doctree = _parse_annotation("Literal[True]", app.env)
++        assert_node(doctree, ([pending_xref, "Literal"],
++                              [desc_sig_punctuation, "["],
++                              [desc_sig_keyword, "True"],
++                              [desc_sig_punctuation, "]"]))
++        # Verify that True is not a pending_xref (which would cause nitpick warning)
++        assert not isinstance(doctree[2], pending_xref)
++
++        # Test Literal[False]
++        doctree = _parse_annotation("Literal[False]", app.env)
++        assert_node(doctree, ([pending_xref, "Literal"],
++                              [desc_sig_punctuation, "["],
++                              [desc_sig_keyword, "False"],
++                              [desc_sig_punctuation, "]"]))
++        assert not isinstance(doctree[2], pending_xref)
++
++    def test_parse_annotation_literal_int(self, app):
++        """Test that Literal[1] doesn't create a pending_xref node."""
++        doctree = _parse_annotation("Literal[1]", app.env)
++        assert_node(doctree, ([pending_xref, "Literal"],
++                              [desc_sig_punctuation, "["],
++                              [desc_sig_literal_number, "1"],
++                              [desc_sig_punctuation, "]"]))
++        # Verify that 1 is not a pending_xref
++        assert not isinstance(doctree[2], pending_xref)
++
++    def test_parse_annotation_literal_string(self, app):
++        """Test that Literal['string'] doesn't create a pending_xref node."""
++        doctree = _parse_annotation("Literal['string']", app.env)
++        assert_node(doctree, ([pending_xref, "Literal"],
++                              [desc_sig_punctuation, "["],
++                              [desc_sig_literal_string, "'string'"],
++                              [desc_sig_punctuation, "]"]))
++        # Verify that 'string' is not a pending_xref
++        assert not isinstance(doctree[2], pending_xref)
++
++    def test_parse_annotation_literal_none(self, app):
++        """Test that Literal[None] creates a pending_xref for None.
++        
++        Note: None inside Literal[] still becomes a pending_xref because
++        builtin_resolver handles None correctly (it returns the contnode
++        without emitting a warning). This is different from True/False/int/str
++        which would cause nitpick warnings if they were pending_xrefs.
++        """
++        doctree = _parse_annotation("Literal[None]", app.env)
++        assert_node(doctree, ([pending_xref, "Literal"],
++                              [desc_sig_punctuation, "["],
++                              [pending_xref, "None"],
++                              [desc_sig_punctuation, "]"]))
++        # None is a pending_xref but builtin_resolver handles it properly
++        assert isinstance(doctree[2], pending_xref)
++        assert_node(doctree[2], pending_xref, refdomain="py", reftype="obj", reftarget="None")
++
++    def test_parse_annotation_literal_multiple_values(self, app):
++        """Test that Literal with multiple values doesn't create pending_xref nodes."""
++        doctree = _parse_annotation("Literal[True, False, 1, 'str']", app.env)
++        # Structure: Literal [ True , False , 1 , 'str' ]
++        assert_node(doctree[0], pending_xref)  # Literal
++        assert_node(doctree[1], desc_sig_punctuation)  # [
++        assert_node(doctree[2], desc_sig_keyword)  # True
++        assert_node(doctree[3], desc_sig_punctuation)  # ,
++        assert_node(doctree[4], desc_sig_keyword)  # False
++        assert_node(doctree[5], desc_sig_punctuation)  # ,
++        assert_node(doctree[6], desc_sig_literal_number)  # 1
++        assert_node(doctree[7], desc_sig_punctuation)  # ,
++        assert_node(doctree[8], desc_sig_literal_string)  # 'str'
++        assert_node(doctree[9], desc_sig_punctuation)  # ]
++
++        # Verify none of the literal values are pending_xref
++        for node in doctree:
++            if isinstance(node, (desc_sig_keyword, desc_sig_literal_number,
++                                 desc_sig_literal_string)):
++                assert not isinstance(node, pending_xref)

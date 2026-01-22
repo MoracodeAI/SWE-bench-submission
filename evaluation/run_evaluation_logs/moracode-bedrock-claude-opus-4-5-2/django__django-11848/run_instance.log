@@ -1,0 +1,118 @@
+2026-01-09 05:54:08,951 - INFO - Creating container for django__django-11848...
+2026-01-09 05:54:09,002 - INFO - Container for django__django-11848 created: 3ff14c3ec938b7bdf75897475d86d21c3e9c2db396c17e7c06896cdbb8818487
+2026-01-09 05:54:09,138 - INFO - Container for django__django-11848 started: 3ff14c3ec938b7bdf75897475d86d21c3e9c2db396c17e7c06896cdbb8818487
+2026-01-09 05:54:09,139 - INFO - Intermediate patch for django__django-11848 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11848/patch.diff, now applying to container...
+2026-01-09 05:54:09,276 - INFO - >>>>> Applied Patch:
+Checking patch django/utils/http.py...
+Checking patch tests/utils_tests/test_http.py...
+Applied patch django/utils/http.py cleanly.
+Applied patch tests/utils_tests/test_http.py cleanly.
+
+2026-01-09 05:54:21,498 - INFO - Git diff before:
+diff --git a/django/utils/http.py b/django/utils/http.py
+index 572cfb4347..fd7b27811a 100644
+--- a/django/utils/http.py
++++ b/django/utils/http.py
+@@ -176,10 +176,10 @@ def parse_http_date(date):
+     try:
+         year = int(m.group('year'))
+         if year < 100:
+-            if year < 70:
+-                year += 2000
+-            else:
+-                year += 1900
++            current_year = datetime.datetime.utcnow().year
++            year += current_year - (current_year % 100)
++            if year > current_year + 50:
++                year -= 100
+         month = MONTHS.index(m.group('mon').lower()) + 1
+         day = int(m.group('day'))
+         hour = int(m.group('hour'))
+diff --git a/tests/utils_tests/test_http.py b/tests/utils_tests/test_http.py
+index bc8bcfe977..c93bb34ed5 100644
+--- a/tests/utils_tests/test_http.py
++++ b/tests/utils_tests/test_http.py
+@@ -338,3 +338,53 @@ class EscapeLeadingSlashesTests(unittest.TestCase):
+         for url, expected in tests:
+             with self.subTest(url=url):
+                 self.assertEqual(escape_leading_slashes(url), expected)
++
++
++class RFC7231TwoDigitYearTests(unittest.TestCase):
++    """
++    RFC 7231 requires that two-digit years appearing more than 50 years
++    in the future be interpreted as the most recent year in the past
++    with the same last two digits.
++    """
++
++    def test_two_digit_year_parsing_rfc850(self):
++        """
++        RFC 850 dates use two-digit years. Test that years are correctly
++        interpreted according to RFC 7231.
++        """
++        # RFC 850 format: Sunday, 06-Nov-94 08:49:37 GMT
++        # Year 94 should be interpreted as 1994, not 2094 (which would be >50 years in future)
++        parsed = parse_http_date('Sunday, 06-Nov-94 08:49:37 GMT')
++        self.assertEqual(datetime.utcfromtimestamp(parsed), datetime(1994, 11, 6, 8, 49, 37))
++
++    def test_two_digit_year_less_than_50_years_in_future(self):
++        """
++        A two-digit year that is less than or equal to 50 years in the future
++        should be interpreted as being in the current century.
++        """
++        # Use the current year to construct a test date less than 50 years in future
++        import datetime as dt
++        current_year = dt.datetime.utcnow().year
++        # A year 49 years in the future
++        future_year = current_year + 49
++        two_digit_year = future_year % 100
++        # Construct RFC 850 date string with two-digit year
++        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % two_digit_year
++        parsed = parse_http_date(date_str)
++        self.assertEqual(datetime.utcfromtimestamp(parsed).year, future_year)
++
++    def test_two_digit_year_more_than_50_years_in_future(self):
++        """
++        A two-digit year that is more than 50 years in the future should be
++        interpreted as being in the previous century (past).
++        """
++        import datetime as dt
++        current_year = dt.datetime.utcnow().year
++        # A year 51 years in the future would be >50, so interpreted as past
++        future_year = current_year + 51
++        two_digit_year = future_year % 100
++        # This should be interpreted as past (100 years before future_year)
++        expected_year = future_year - 100
++        date_str = 'Sunday, 06-Nov-%02d 08:49:37 GMT' % two_digit_year
++        parsed = parse_http_date(date_str)
++        self.assertEqual(datetime.utcfromtimestamp(parsed).year, expected_year)
+2026-01-09 05:54:21,499 - INFO - Eval script for django__django-11848 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11848/eval.sh; copying to container...
+2026-01-09 05:54:36,032 - INFO - Test runtime: 14.49 seconds
+2026-01-09 05:54:36,033 - INFO - Test output for django__django-11848 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11848/test_output.txt
+2026-01-09 05:54:36,082 - INFO - Git diff after:
+diff --git a/django/utils/http.py b/django/utils/http.py
+index 572cfb4347..fd7b27811a 100644
+--- a/django/utils/http.py
++++ b/django/utils/http.py
+@@ -176,10 +176,10 @@ def parse_http_date(date):
+     try:
+         year = int(m.group('year'))
+         if year < 100:
+-            if year < 70:
+-                year += 2000
+-            else:
+-                year += 1900
++            current_year = datetime.datetime.utcnow().year
++            year += current_year - (current_year % 100)
++            if year > current_year + 50:
++                year -= 100
+         month = MONTHS.index(m.group('mon').lower()) + 1
+         day = int(m.group('day'))
+         hour = int(m.group('hour'))
+2026-01-09 05:54:36,082 - INFO - Git diff changed after running eval script
+2026-01-09 05:54:36,082 - INFO - Grading answer for django__django-11848...
+2026-01-09 05:54:36,082 - INFO - report: {'django__django-11848': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_parsing_rfc850 (utils_tests.test_http.HttpDateProcessingTests)', 'test_parsing_year_less_than_70 (utils_tests.test_http.HttpDateProcessingTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_input_too_large (utils_tests.test_http.Base36IntTests)', 'test_invalid_literal (utils_tests.test_http.Base36IntTests)', 'test_negative_input (utils_tests.test_http.Base36IntTests)', 'test_roundtrip (utils_tests.test_http.Base36IntTests)', 'test_to_base36_errors (utils_tests.test_http.Base36IntTests)', 'test_to_int_errors (utils_tests.test_http.Base36IntTests)', 'test_values (utils_tests.test_http.Base36IntTests)', 'test (utils_tests.test_http.EscapeLeadingSlashesTests)', 'test_quote (utils_tests.test_http.URLQuoteTests)', 'test_quote_plus (utils_tests.test_http.URLQuoteTests)', 'test_unquote (utils_tests.test_http.URLQuoteTests)', 'test_unquote_plus (utils_tests.test_http.URLQuoteTests)', 'test_parsing (utils_tests.test_http.ETagProcessingTests)', 'test_quoting (utils_tests.test_http.ETagProcessingTests)', 'test_allowed_hosts_str (utils_tests.test_http.IsSafeURLTests)', 'test_bad_urls (utils_tests.test_http.IsSafeURLTests)', 'test_basic_auth (utils_tests.test_http.IsSafeURLTests)', 'test_good_urls (utils_tests.test_http.IsSafeURLTests)', 'test_is_safe_url_deprecated (utils_tests.test_http.IsSafeURLTests)', 'test_no_allowed_hosts (utils_tests.test_http.IsSafeURLTests)', 'test_secure_param_https_urls (utils_tests.test_http.IsSafeURLTests)', 'test_secure_param_non_https_urls (utils_tests.test_http.IsSafeURLTests)', 'test_bad (utils_tests.test_http.IsSameDomainTests)', 'test_good (utils_tests.test_http.IsSameDomainTests)', 'test_roundtrip (utils_tests.test_http.URLSafeBase64Tests)', 'test_http_date (utils_tests.test_http.HttpDateProcessingTests)', 'test_parsing_asctime (utils_tests.test_http.HttpDateProcessingTests)', 'test_parsing_rfc1123 (utils_tests.test_http.HttpDateProcessingTests)', 'test_custom_iterable_not_doseq (utils_tests.test_http.URLEncodeTests)', 'test_dict (utils_tests.test_http.URLEncodeTests)', 'test_dict_containing_empty_sequence_doseq (utils_tests.test_http.URLEncodeTests)', 'test_dict_containing_sequence_doseq (utils_tests.test_http.URLEncodeTests)', 'test_dict_containing_sequence_not_doseq (utils_tests.test_http.URLEncodeTests)', 'test_dict_containing_tuple_not_doseq (utils_tests.test_http.URLEncodeTests)', 'test_dict_with_bytearray (utils_tests.test_http.URLEncodeTests)', 'test_dict_with_bytes_values (utils_tests.test_http.URLEncodeTests)', 'test_dict_with_sequence_of_bytes (utils_tests.test_http.URLEncodeTests)', 'test_generator (utils_tests.test_http.URLEncodeTests)', 'test_multivaluedict (utils_tests.test_http.URLEncodeTests)', 'test_none (utils_tests.test_http.URLEncodeTests)', 'test_none_in_generator (utils_tests.test_http.URLEncodeTests)', 'test_none_in_sequence (utils_tests.test_http.URLEncodeTests)', 'test_tuples (utils_tests.test_http.URLEncodeTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11848: resolved: True
+2026-01-09 05:54:36,082 - INFO - Attempting to stop container sweb.eval.django__django-11848.moracode-run-007...
+2026-01-09 05:54:51,247 - INFO - Attempting to remove container sweb.eval.django__django-11848.moracode-run-007...
+2026-01-09 05:54:51,280 - INFO - Container sweb.eval.django__django-11848.moracode-run-007 removed.

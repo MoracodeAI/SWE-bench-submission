@@ -1,0 +1,139 @@
+2026-01-09 06:35:46,700 - INFO - Creating container for sympy__sympy-23534...
+2026-01-09 06:35:46,752 - INFO - Container for sympy__sympy-23534 created: 8b0027a8ac8d5b827849c2f825fa73c8abe010ed6b1dfbb6956ee1a7c9a1f94b
+2026-01-09 06:35:46,867 - INFO - Container for sympy__sympy-23534 started: 8b0027a8ac8d5b827849c2f825fa73c8abe010ed6b1dfbb6956ee1a7c9a1f94b
+2026-01-09 06:35:46,867 - INFO - Intermediate patch for sympy__sympy-23534 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23534/patch.diff, now applying to container...
+2026-01-09 06:35:46,972 - INFO - >>>>> Applied Patch:
+Checking patch sympy/core/symbol.py...
+Checking patch sympy/core/tests/test_symbol.py...
+Applied patch sympy/core/symbol.py cleanly.
+Applied patch sympy/core/tests/test_symbol.py cleanly.
+
+2026-01-09 06:35:48,779 - INFO - Git diff before:
+diff --git a/sympy/core/symbol.py b/sympy/core/symbol.py
+index f4a555c13f..2aca8bab27 100644
+--- a/sympy/core/symbol.py
++++ b/sympy/core/symbol.py
+@@ -791,7 +791,7 @@ def literal(s):
+         return tuple(result)
+     else:
+         for name in names:
+-            result.append(symbols(name, **args))
++            result.append(symbols(name, cls=cls, **args))
+ 
+         return type(names)(result)
+ 
+diff --git a/sympy/core/tests/test_symbol.py b/sympy/core/tests/test_symbol.py
+index 19494c2083..ef6ad3e88f 100644
+--- a/sympy/core/tests/test_symbol.py
++++ b/sympy/core/tests/test_symbol.py
+@@ -389,3 +389,87 @@ def test_disambiguate():
+     assert disambiguate(*t7) == (y*y_1, y_1)
+     assert disambiguate(Dummy('x_1'), Dummy('x_1')
+         ) == (x_1, Symbol('x_1_1'))
++
++
++class TestSymbolsClsWithIterables:
++    """Test that cls parameter is correctly passed through when symbols
++    receives an iterable (tuple/list) of strings.
++
++    This is a regression test for an issue where using symbols with
++    cls=Function and a tuple of strings would create Symbol instances
++    instead of Function instances.
++    """
++
++    def test_symbols_cls_function_with_tuple(self):
++        """Test symbols with cls=Function and tuple of range strings."""
++        from sympy.core.function import Function, UndefinedFunction
++
++        # This was the reported issue: cls=Function not passed through
++        # when names is a tuple
++        q, u = symbols(('q:2', 'u:2'), cls=Function)
++
++        # q should be a tuple of Function instances
++        assert isinstance(q, tuple)
++        assert len(q) == 2
++        assert isinstance(q[0], UndefinedFunction)
++        assert isinstance(q[1], UndefinedFunction)
++        assert q[0].__name__ == 'q0'
++        assert q[1].__name__ == 'q1'
++
++        # u should be a tuple of Function instances
++        assert isinstance(u, tuple)
++        assert len(u) == 2
++        assert isinstance(u[0], UndefinedFunction)
++        assert isinstance(u[1], UndefinedFunction)
++        assert u[0].__name__ == 'u0'
++        assert u[1].__name__ == 'u1'
++
++    def test_symbols_cls_function_with_list(self):
++        """Test symbols with cls=Function and list of strings."""
++        from sympy.core.function import Function, UndefinedFunction
++
++        result = symbols(['f', 'g', 'h'], cls=Function)
++
++        assert isinstance(result, list)
++        assert len(result) == 3
++        for func in result:
++            assert isinstance(func, UndefinedFunction)
++        assert result[0].__name__ == 'f'
++        assert result[1].__name__ == 'g'
++        assert result[2].__name__ == 'h'
++
++    def test_symbols_cls_dummy_with_tuple(self):
++        """Test symbols with cls=Dummy and tuple of strings."""
++        a, b = symbols(('a:2', 'b:2'), cls=Dummy)
++
++        # a should be a tuple of Dummy instances
++        assert isinstance(a, tuple)
++        assert len(a) == 2
++        assert isinstance(a[0], Dummy)
++        assert isinstance(a[1], Dummy)
++
++        # b should be a tuple of Dummy instances
++        assert isinstance(b, tuple)
++        assert len(b) == 2
++        assert isinstance(b[0], Dummy)
++        assert isinstance(b[1], Dummy)
++
++    def test_symbols_cls_with_nested_tuple_simple_names(self):
++        """Test symbols with cls=Function and tuple of simple names."""
++        from sympy.core.function import Function, UndefinedFunction
++
++        f, g = symbols(('f', 'g'), cls=Function)
++
++        assert isinstance(f, UndefinedFunction)
++        assert isinstance(g, UndefinedFunction)
++        assert f.__name__ == 'f'
++        assert g.__name__ == 'g'
++
++    def test_symbols_cls_with_assumptions(self):
++        """Test that assumptions are passed through along with cls."""
++        a, b = symbols(('a', 'b'), cls=Dummy, real=True)
++
++        assert isinstance(a, Dummy)
++        assert isinstance(b, Dummy)
++        assert a.is_real is True
++        assert b.is_real is True
+2026-01-09 06:35:48,779 - INFO - Eval script for sympy__sympy-23534 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23534/eval.sh; copying to container...
+2026-01-09 06:35:51,680 - INFO - Test runtime: 2.86 seconds
+2026-01-09 06:35:51,680 - INFO - Test output for sympy__sympy-23534 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-23534/test_output.txt
+2026-01-09 06:35:51,724 - INFO - Git diff after:
+diff --git a/sympy/core/symbol.py b/sympy/core/symbol.py
+index f4a555c13f..2aca8bab27 100644
+--- a/sympy/core/symbol.py
++++ b/sympy/core/symbol.py
+@@ -791,7 +791,7 @@ def literal(s):
+         return tuple(result)
+     else:
+         for name in names:
+-            result.append(symbols(name, **args))
++            result.append(symbols(name, cls=cls, **args))
+ 
+         return type(names)(result)
+2026-01-09 06:35:51,724 - INFO - Git diff changed after running eval script
+2026-01-09 06:35:51,724 - INFO - Grading answer for sympy__sympy-23534...
+2026-01-09 06:35:51,724 - INFO - report: {'sympy__sympy-23534': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_symbols'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_Str', 'test_Symbol', 'test_Dummy', 'test_Dummy_force_dummy_index', 'test_lt_gt', 'test_no_len', 'test_ineq_unequal', 'test_Wild_properties', 'test_symbols_become_functions_issue_3539', 'test_unicode', 'test_uniquely_named_symbol_and_Symbol'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-23534: resolved: True
+2026-01-09 06:35:51,724 - INFO - Attempting to stop container sweb.eval.sympy__sympy-23534.moracode-run-007...
+2026-01-09 06:36:06,912 - INFO - Attempting to remove container sweb.eval.sympy__sympy-23534.moracode-run-007...
+2026-01-09 06:36:06,939 - INFO - Container sweb.eval.sympy__sympy-23534.moracode-run-007 removed.

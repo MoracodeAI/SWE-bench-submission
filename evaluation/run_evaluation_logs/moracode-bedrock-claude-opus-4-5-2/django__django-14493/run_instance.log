@@ -1,0 +1,105 @@
+2026-01-09 06:03:38,640 - INFO - Creating container for django__django-14493...
+2026-01-09 06:03:38,759 - INFO - Container for django__django-14493 created: ac5570831492efb431152ec1b584bd985967f32fc214fb4257c0c28499d7fbbc
+2026-01-09 06:03:38,900 - INFO - Container for django__django-14493 started: ac5570831492efb431152ec1b584bd985967f32fc214fb4257c0c28499d7fbbc
+2026-01-09 06:03:38,900 - INFO - Intermediate patch for django__django-14493 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14493/patch.diff, now applying to container...
+2026-01-09 06:03:39,025 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:42: trailing whitespace.
+    
+Checking patch django/contrib/staticfiles/storage.py...
+Checking patch tests/staticfiles_tests/storage.py...
+Checking patch tests/staticfiles_tests/test_storage.py...
+Applied patch django/contrib/staticfiles/storage.py cleanly.
+Applied patch tests/staticfiles_tests/storage.py cleanly.
+Applied patch tests/staticfiles_tests/test_storage.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 06:03:47,428 - INFO - Git diff before:
+diff --git a/django/contrib/staticfiles/storage.py b/django/contrib/staticfiles/storage.py
+index f957a667b2..720767aa9e 100644
+--- a/django/contrib/staticfiles/storage.py
++++ b/django/contrib/staticfiles/storage.py
+@@ -261,6 +261,7 @@ class HashedFilesMixin:
+ 
+         paths = {path: paths[path] for path in adjustable_paths}
+ 
++        substitutions = False
+         for i in range(self.max_post_process_passes):
+             substitutions = False
+             for name, hashed_name, processed, subst in self._post_process(paths, adjustable_paths, hashed_files):
+diff --git a/tests/staticfiles_tests/storage.py b/tests/staticfiles_tests/storage.py
+index 79f406ca6c..3246e7b7af 100644
+--- a/tests/staticfiles_tests/storage.py
++++ b/tests/staticfiles_tests/storage.py
+@@ -97,3 +97,12 @@ class ExtraPatternsStorage(ManifestStaticFilesStorage):
+ class NoneHashStorage(ManifestStaticFilesStorage):
+     def file_hash(self, name, content=None):
+         return None
++
++
++class NoPostProcessReplacementsStorage(ManifestStaticFilesStorage):
++    """
++    A storage class that sets max_post_process_passes to 0, which means
++    no URL replacements will be done in CSS/JS files. This tests that
++    collectstatic doesn't crash with max_post_process_passes=0.
++    """
++    max_post_process_passes = 0
+diff --git a/tests/staticfiles_tests/test_storage.py b/tests/staticfiles_tests/test_storage.py
+index db655f2453..8c36b1b206 100644
+--- a/tests/staticfiles_tests/test_storage.py
++++ b/tests/staticfiles_tests/test_storage.py
+@@ -463,6 +463,32 @@ class TestCollectionNoneHashStorage(CollectionTestCase):
+         self.assertEqual(relpath, 'cached/styles.css')
+ 
+ 
++@override_settings(STATICFILES_STORAGE='staticfiles_tests.storage.NoPostProcessReplacementsStorage')
++class TestCollectionNoPostProcessReplacementsStorage(CollectionTestCase):
++    """
++    Tests for a ManifestStaticFilesStorage subclass with max_post_process_passes=0.
++    
++    Setting max_post_process_passes to 0 means no *additional* replacement passes
++    are done. The initial pass still processes files. This primarily tests that
++    collectstatic doesn't crash with max_post_process_passes=0 (fixes the
++    UnboundLocalError for 'substitutions' variable).
++    """
++    hashed_file_path = hashed_file_path
++
++    def test_collectstatic_no_post_process_passes(self):
++        """
++        collectstatic doesn't crash when max_post_process_passes=0.
++        Files are still hashed and the initial processing pass still runs.
++        """
++        relpath = self.hashed_file_path('cached/styles.css')
++        # File is still hashed.
++        self.assertEqual(relpath, 'cached/styles.5e0040571e1a.css')
++        with storage.staticfiles_storage.open(relpath) as relfile:
++            content = relfile.read()
++            # URL references are still replaced in the initial pass.
++            self.assertIn(b'other.d41d8cd98f00.css', content)
++
++
+ @override_settings(STATICFILES_STORAGE='staticfiles_tests.storage.SimpleStorage')
+ class TestCollectionSimpleStorage(CollectionTestCase):
+     hashed_file_path = hashed_file_path
+2026-01-09 06:03:47,428 - INFO - Eval script for django__django-14493 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14493/eval.sh; copying to container...
+2026-01-09 06:03:53,482 - INFO - Test runtime: 6.01 seconds
+2026-01-09 06:03:53,482 - INFO - Test output for django__django-14493 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14493/test_output.txt
+2026-01-09 06:03:53,534 - INFO - Git diff after:
+diff --git a/django/contrib/staticfiles/storage.py b/django/contrib/staticfiles/storage.py
+index f957a667b2..720767aa9e 100644
+--- a/django/contrib/staticfiles/storage.py
++++ b/django/contrib/staticfiles/storage.py
+@@ -261,6 +261,7 @@ class HashedFilesMixin:
+ 
+         paths = {path: paths[path] for path in adjustable_paths}
+ 
++        substitutions = False
+         for i in range(self.max_post_process_passes):
+             substitutions = False
+             for name, hashed_name, processed, subst in self._post_process(paths, adjustable_paths, hashed_files):
+2026-01-09 06:03:53,534 - INFO - Git diff changed after running eval script
+2026-01-09 06:03:53,534 - INFO - Grading answer for django__django-14493...
+2026-01-09 06:03:53,534 - INFO - report: {'django__django-14493': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_collectstatistic_no_post_process_replaced_paths (staticfiles_tests.test_storage.TestCollectionNoPostProcessReplacedPaths)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_hashed_name (staticfiles_tests.test_storage.TestCollectionNoneHashStorage)', 'With storage classes having several file extension patterns, only the', 'test_collect_static_files_default_permissions (staticfiles_tests.test_storage.TestStaticFilePermissions)', 'test_collect_static_files_permissions (staticfiles_tests.test_storage.TestStaticFilePermissions)', 'test_collect_static_files_subclass_of_static_storage (staticfiles_tests.test_storage.TestStaticFilePermissions)', 'test_template_tag_return (staticfiles_tests.test_storage.TestCollectionSimpleStorage)', 'test_template_tag_simple_content (staticfiles_tests.test_storage.TestCollectionSimpleStorage)', 'test_file_change_after_collectstatic (staticfiles_tests.test_storage.TestCollectionHashedFilesCache)', 'test_aggregating_modules (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_clear_empties_manifest (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_css_import_case_insensitive (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_import_loop (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'See #18050', 'test_intermediate_files (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_js_source_map (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_js_source_map_sensitive (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_loaded_cache (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_manifest_does_not_exist (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_manifest_does_not_ignore_permission_error (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_manifest_exists (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_missing_entry (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_module_import (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_parse_cache (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_path_ignored_completely (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_path_with_fragment (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_path_with_querystring (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_path_with_querystring_and_fragment (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'post_processing behaves correctly.', 'post_processing indicates the origin of the error when it fails.', 'test_template_tag_absolute (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'Like test_template_tag_absolute, but for a file in STATIC_ROOT (#26249).', 'test_template_tag_deep_relative (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_template_tag_relative (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_template_tag_return (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_template_tag_simple_content (staticfiles_tests.test_storage.TestCollectionManifestStorage)', 'test_template_tag_url (staticfiles_tests.test_storage.TestCollectionManifestStorage)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14493: resolved: True
+2026-01-09 06:03:53,534 - INFO - Attempting to stop container sweb.eval.django__django-14493.moracode-run-007...
+2026-01-09 06:04:08,674 - INFO - Attempting to remove container sweb.eval.django__django-14493.moracode-run-007...
+2026-01-09 06:04:08,700 - INFO - Container sweb.eval.django__django-14493.moracode-run-007 removed.

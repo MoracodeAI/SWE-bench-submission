@@ -1,0 +1,127 @@
+diff --git a/django/db/models/fields/__init__.py b/django/db/models/fields/__init__.py
+index 88c9ca9f28..fcea1597ef 100644
+--- a/django/db/models/fields/__init__.py
++++ b/django/db/models/fields/__init__.py
+@@ -542,11 +542,7 @@ class Field(RegisterLookupMixin):
+         return NotImplemented
+ 
+     def __hash__(self):
+-        return hash((
+-            self.creation_counter,
+-            self.model._meta.app_label if hasattr(self, 'model') else None,
+-            self.model._meta.model_name if hasattr(self, 'model') else None,
+-        ))
++        return hash(self.creation_counter)
+ 
+     def __deepcopy__(self, memodict):
+         # We don't have to deepcopy very much here, since most things are not
+diff --git a/tests/model_fields/test_field_hash_immutable.py b/tests/model_fields/test_field_hash_immutable.py
+new file mode 100644
+index 0000000000..0b2a8c0be6
+--- /dev/null
++++ b/tests/model_fields/test_field_hash_immutable.py
+@@ -0,0 +1,89 @@
++"""
++Tests for Field.__hash__ immutability.
++
++Regression tests for the issue where Field.__hash__ would change
++when a field was assigned to a model class, breaking dict lookups.
++"""
++from django.db import models
++from django.test import SimpleTestCase
++
++
++class FieldHashImmutableTests(SimpleTestCase):
++    """Test that Field.__hash__ is immutable."""
++
++    def test_field_hash_immutable_after_model_assignment(self):
++        """
++        Field.__hash__ should not change when the field is assigned to a model.
++
++        This reproduces the issue described in the bug report where a field
++        used as a dict key before model assignment could not be found after.
++        """
++        f = models.CharField(max_length=200)
++        # Store hash before assignment
++        hash_before = hash(f)
++        # Use field as a dict key
++        d = {f: 1}
++        
++        # Define a model using this field
++        class Book(models.Model):
++            title = f
++            
++            class Meta:
++                app_label = 'model_fields'
++        
++        # Hash should remain the same
++        hash_after = hash(f)
++        self.assertEqual(hash_before, hash_after)
++        
++        # Field should still be found in the dict
++        self.assertIn(f, d)
++        self.assertEqual(d[f], 1)
++
++    def test_field_hash_uses_creation_counter(self):
++        """Field.__hash__ should use creation_counter."""
++        f1 = models.CharField(max_length=100)
++        f2 = models.CharField(max_length=100)
++        
++        # Different fields should (almost always) have different hashes
++        # due to different creation_counters
++        self.assertNotEqual(hash(f1), hash(f2))
++        
++        # Same field should always have the same hash
++        self.assertEqual(hash(f1), hash(f1))
++
++    def test_field_in_set_before_and_after_model_assignment(self):
++        """Fields should work correctly in sets before and after model assignment."""
++        f = models.IntegerField()
++        s = {f}
++        
++        self.assertIn(f, s)
++        
++        class SetTestModel(models.Model):
++            number = f
++            
++            class Meta:
++                app_label = 'model_fields'
++        
++        # Field should still be in set after assignment
++        self.assertIn(f, s)
++
++    def test_multiple_fields_in_dict(self):
++        """Multiple fields can be used as dict keys before model assignment."""
++        f1 = models.CharField(max_length=100)
++        f2 = models.IntegerField()
++        f3 = models.BooleanField()
++        
++        d = {f1: 'char', f2: 'int', f3: 'bool'}
++        
++        class DictTestModel(models.Model):
++            field1 = f1
++            field2 = f2
++            field3 = f3
++            
++            class Meta:
++                app_label = 'model_fields'
++        
++        # All fields should still be accessible
++        self.assertEqual(d[f1], 'char')
++        self.assertEqual(d[f2], 'int')
++        self.assertEqual(d[f3], 'bool')
+diff --git a/tests/model_fields/tests.py b/tests/model_fields/tests.py
+index 5208b40dc9..f0dc23ca2c 100644
+--- a/tests/model_fields/tests.py
++++ b/tests/model_fields/tests.py
+@@ -128,10 +128,6 @@ class BasicFieldTests(SimpleTestCase):
+         self.assertLess(abstract_model_field, inherit2_model_field)
+         self.assertLess(inherit1_model_field, inherit2_model_field)
+ 
+-        self.assertNotEqual(hash(abstract_model_field), hash(inherit1_model_field))
+-        self.assertNotEqual(hash(abstract_model_field), hash(inherit2_model_field))
+-        self.assertNotEqual(hash(inherit1_model_field), hash(inherit2_model_field))
+-
+ 
+ class ChoicesTests(SimpleTestCase):
+ 

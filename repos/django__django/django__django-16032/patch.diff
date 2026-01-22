@@ -1,0 +1,186 @@
+diff --git a/django/db/models/fields/related_lookups.py b/django/db/models/fields/related_lookups.py
+index 1a845a1f7f..074df6f26b 100644
+--- a/django/db/models/fields/related_lookups.py
++++ b/django/db/models/fields/related_lookups.py
+@@ -90,9 +90,10 @@ class RelatedIn(In):
+                         -1
+                     ]
+                     self.rhs = [target_field.get_prep_value(v) for v in self.rhs]
+-            elif not getattr(self.rhs, "has_select_fields", True) and not getattr(
+-                self.lhs.field.target_field, "primary_key", False
+-            ):
++            elif (
++                not getattr(self.rhs, "has_select_fields", True)
++                or getattr(self.rhs, "default_cols", False)
++            ) and not getattr(self.lhs.field.target_field, "primary_key", False):
+                 self.rhs.clear_select_clause()
+                 if (
+                     getattr(self.lhs.output_field, "primary_key", False)
+diff --git a/django/db/models/lookups.py b/django/db/models/lookups.py
+index 866e38df83..3b5dfa02b2 100644
+--- a/django/db/models/lookups.py
++++ b/django/db/models/lookups.py
+@@ -330,7 +330,7 @@ class Exact(FieldGetDbPrepValueMixin, BuiltinLookup):
+ 
+         if isinstance(self.rhs, Query):
+             if self.rhs.has_limit_one():
+-                if not self.rhs.has_select_fields:
++                if not self.rhs.has_select_fields or self.rhs.default_cols:
+                     self.rhs.clear_select_clause()
+                     self.rhs.add_fields(["pk"])
+             else:
+@@ -420,7 +420,7 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
+ 
+         if isinstance(self.rhs, Query):
+             self.rhs.clear_ordering(clear_default=True)
+-            if not self.rhs.has_select_fields:
++            if not self.rhs.has_select_fields or self.rhs.default_cols:
+                 self.rhs.clear_select_clause()
+                 self.rhs.add_fields(["pk"])
+         return super().get_prep_lookup()
+diff --git a/tests/annotations/tests.py b/tests/annotations/tests.py
+index 8de2bf1998..df2e57036c 100644
+--- a/tests/annotations/tests.py
++++ b/tests/annotations/tests.py
+@@ -1382,3 +1382,141 @@ class AliasTests(TestCase):
+         )
+         with self.assertRaisesMessage(ValueError, msg):
+             Book.objects.alias(**{crafted_alias: Value(1)})
++
++
++class AliasAfterAnnotateFilteredSubqueryTests(TestCase):
++    """
++    Tests for the bug where __in lookup doesn't clear selected fields on the RHS
++    when QuerySet.alias() is used after annotate().
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.p1 = Publisher.objects.create(name="Apress", num_awards=3)
++        cls.p2 = Publisher.objects.create(name="Sams", num_awards=1)
++        cls.p3 = Publisher.objects.create(name="Prentice Hall", num_awards=7)
++        cls.p4 = Publisher.objects.create(name="Morgan Kaufmann", num_awards=9)
++
++        cls.a1 = Author.objects.create(name="Adrian Holovaty", age=34)
++        cls.a2 = Author.objects.create(name="Peter Norvig", age=57)
++
++        # Books with pages > 400 should be matched
++        cls.b1 = Book.objects.create(
++            isbn="159059725",
++            name="Book 1",
++            pages=447,
++            rating=4.5,
++            price=Decimal("30.00"),
++            contact=cls.a1,
++            publisher=cls.p1,
++            pubdate=datetime.date(2007, 12, 6),
++        )
++        cls.b2 = Book.objects.create(
++            isbn="067232959",
++            name="Book 2",
++            pages=528,
++            rating=3.0,
++            price=Decimal("23.09"),
++            contact=cls.a1,
++            publisher=cls.p2,
++            pubdate=datetime.date(2008, 3, 3),
++        )
++        cls.b3 = Book.objects.create(
++            isbn="013790395",
++            name="Book 3",
++            pages=1132,
++            rating=4.0,
++            price=Decimal("82.80"),
++            contact=cls.a2,
++            publisher=cls.p3,
++            pubdate=datetime.date(1995, 1, 15),
++        )
++        cls.b4 = Book.objects.create(
++            isbn="155860191",
++            name="Book 4",
++            pages=946,
++            rating=5.0,
++            price=Decimal("75.00"),
++            contact=cls.a2,
++            publisher=cls.p4,
++            pubdate=datetime.date(1991, 10, 15),
++        )
++        # Book with pages <= 400 should not be matched
++        cls.b5 = Book.objects.create(
++            isbn="159059996",
++            name="Book 5",
++            pages=300,
++            rating=4.0,
++            price=Decimal("29.69"),
++            contact=cls.a1,
++            publisher=cls.p1,
++            pubdate=datetime.date(2008, 6, 23),
++        )
++
++    def test_annotation_and_alias_filter_in_subquery(self):
++        """
++        Regression test for the bug where using annotate() followed by alias()
++        and then using the queryset in an __in lookup causes a
++        "sub-select returns N columns - expected 1" error.
++        """
++        long_books_qs = (
++            Book.objects.filter(
++                pages__gt=400,
++            )
++            .annotate(book_annotate=Value(1))
++            .alias(book_alias=Value(1))
++        )
++        publisher_books_qs = Publisher.objects.filter(
++            book__in=long_books_qs
++        ).values("name")
++        self.assertCountEqual(
++            publisher_books_qs,
++            [
++                {"name": "Apress"},
++                {"name": "Sams"},
++                {"name": "Prentice Hall"},
++                {"name": "Morgan Kaufmann"},
++            ],
++        )
++
++    def test_only_alias_filter_in_subquery(self):
++        """Test using only alias() in a subquery (should also work)."""
++        long_books_qs = (
++            Book.objects.filter(
++                pages__gt=400,
++            )
++            .alias(book_alias=Value(1))
++        )
++        publisher_books_qs = Publisher.objects.filter(
++            book__in=long_books_qs
++        ).values("name")
++        self.assertCountEqual(
++            publisher_books_qs,
++            [
++                {"name": "Apress"},
++                {"name": "Sams"},
++                {"name": "Prentice Hall"},
++                {"name": "Morgan Kaufmann"},
++            ],
++        )
++
++    def test_only_annotate_filter_in_subquery(self):
++        """Test using only annotate() in a subquery (existing behavior)."""
++        long_books_qs = (
++            Book.objects.filter(
++                pages__gt=400,
++            )
++            .annotate(book_annotate=Value(1))
++        )
++        publisher_books_qs = Publisher.objects.filter(
++            book__in=long_books_qs
++        ).values("name")
++        self.assertCountEqual(
++            publisher_books_qs,
++            [
++                {"name": "Apress"},
++                {"name": "Sams"},
++                {"name": "Prentice Hall"},
++                {"name": "Morgan Kaufmann"},
++            ],
++        )

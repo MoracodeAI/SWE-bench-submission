@@ -1,0 +1,424 @@
+diff --git a/src/_pytest/reports.py b/src/_pytest/reports.py
+index 4682d5b6e..75da9a215 100644
+--- a/src/_pytest/reports.py
++++ b/src/_pytest/reports.py
+@@ -3,6 +3,7 @@ from typing import Optional
+ 
+ import py
+ 
++from _pytest._code.code import ExceptionChainRepr
+ from _pytest._code.code import ExceptionInfo
+ from _pytest._code.code import ReprEntry
+ from _pytest._code.code import ReprEntryNative
+@@ -161,28 +162,58 @@ class BaseReport:
+         Experimental method.
+         """
+ 
++        def serialize_repr_entry(entry):
++            entry_data = {
++                "type": type(entry).__name__,
++                "data": entry.__dict__.copy(),
++            }
++            for key, value in entry_data["data"].items():
++                if hasattr(value, "__dict__"):
++                    entry_data["data"][key] = value.__dict__.copy()
++            return entry_data
++
++        def serialize_repr_traceback(reprtraceback):
++            result = reprtraceback.__dict__.copy()
++            result["reprentries"] = [
++                serialize_repr_entry(x) for x in result["reprentries"]
++            ]
++            return result
++
++        def serialize_repr_crash(reprcrash):
++            if reprcrash is not None:
++                return reprcrash.__dict__.copy()
++            return None
++
+         def disassembled_report(rep):
+-            reprtraceback = rep.longrepr.reprtraceback.__dict__.copy()
+-            reprcrash = rep.longrepr.reprcrash.__dict__.copy()
+-
+-            new_entries = []
+-            for entry in reprtraceback["reprentries"]:
+-                entry_data = {
+-                    "type": type(entry).__name__,
+-                    "data": entry.__dict__.copy(),
++            if hasattr(rep.longrepr, "chain"):
++                # Only use the chain format when there are multiple exceptions
++                # to maintain backwards compatibility
++                if len(rep.longrepr.chain) > 1:
++                    chain = []
++                    for reprtraceback, reprcrash, descr in rep.longrepr.chain:
++                        chain_entry = {
++                            "reprtraceback": serialize_repr_traceback(reprtraceback),
++                            "reprcrash": serialize_repr_crash(reprcrash),
++                            "descr": descr,
++                        }
++                        chain.append(chain_entry)
++                    return {
++                        "chain": chain,
++                        "sections": rep.longrepr.sections,
++                    }
++                else:
++                    # Single exception - use the old format for backwards compatibility
++                    return {
++                        "reprtraceback": serialize_repr_traceback(rep.longrepr.reprtraceback),
++                        "reprcrash": serialize_repr_crash(rep.longrepr.reprcrash),
++                        "sections": rep.longrepr.sections,
++                    }
++            else:
++                return {
++                    "reprtraceback": serialize_repr_traceback(rep.longrepr.reprtraceback),
++                    "reprcrash": serialize_repr_crash(rep.longrepr.reprcrash),
++                    "sections": rep.longrepr.sections,
+                 }
+-                for key, value in entry_data["data"].items():
+-                    if hasattr(value, "__dict__"):
+-                        entry_data["data"][key] = value.__dict__.copy()
+-                new_entries.append(entry_data)
+-
+-            reprtraceback["reprentries"] = new_entries
+-
+-            return {
+-                "reprcrash": reprcrash,
+-                "reprtraceback": reprtraceback,
+-                "sections": rep.longrepr.sections,
+-            }
+ 
+         d = self.__dict__.copy()
+         if hasattr(self.longrepr, "toterminal"):
+@@ -211,48 +242,75 @@ class BaseReport:
+ 
+         Experimental method.
+         """
++
++        def deserialize_repr_entry(entry_data):
++            data = entry_data["data"]
++            entry_type = entry_data["type"]
++            if entry_type == "ReprEntry":
++                reprfuncargs = None
++                reprfileloc = None
++                reprlocals = None
++                if data["reprfuncargs"]:
++                    reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
++                if data["reprfileloc"]:
++                    reprfileloc = ReprFileLocation(**data["reprfileloc"])
++                if data["reprlocals"]:
++                    reprlocals = ReprLocals(data["reprlocals"]["lines"])
++
++                return ReprEntry(
++                    lines=data["lines"],
++                    reprfuncargs=reprfuncargs,
++                    reprlocals=reprlocals,
++                    filelocrepr=reprfileloc,
++                    style=data["style"],
++                )
++            elif entry_type == "ReprEntryNative":
++                return ReprEntryNative(data["lines"])
++            else:
++                _report_unserialization_failure(entry_type, cls, reportdict)
++
++        def deserialize_repr_traceback(repr_traceback_dict):
++            repr_traceback_dict["reprentries"] = [
++                deserialize_repr_entry(x) for x in repr_traceback_dict["reprentries"]
++            ]
++            return ReprTraceback(**repr_traceback_dict)
++
++        def deserialize_repr_crash(repr_crash_dict):
++            if repr_crash_dict is not None:
++                return ReprFileLocation(**repr_crash_dict)
++            return None
++
+         if reportdict["longrepr"]:
+-            if (
++            if "chain" in reportdict["longrepr"]:
++                # Deserialize chained exceptions (ExceptionChainRepr)
++                chain = []
++                for chain_entry in reportdict["longrepr"]["chain"]:
++                    reprtraceback = deserialize_repr_traceback(
++                        chain_entry["reprtraceback"]
++                    )
++                    reprcrash = deserialize_repr_crash(chain_entry["reprcrash"])
++                    descr = chain_entry["descr"]
++                    chain.append((reprtraceback, reprcrash, descr))
++
++                exception_info = ExceptionChainRepr(chain)
++
++                for section in reportdict["longrepr"]["sections"]:
++                    exception_info.addsection(*section)
++                reportdict["longrepr"] = exception_info
++
++            elif (
+                 "reprcrash" in reportdict["longrepr"]
+                 and "reprtraceback" in reportdict["longrepr"]
+             ):
+-
+-                reprtraceback = reportdict["longrepr"]["reprtraceback"]
+-                reprcrash = reportdict["longrepr"]["reprcrash"]
+-
+-                unserialized_entries = []
+-                reprentry = None
+-                for entry_data in reprtraceback["reprentries"]:
+-                    data = entry_data["data"]
+-                    entry_type = entry_data["type"]
+-                    if entry_type == "ReprEntry":
+-                        reprfuncargs = None
+-                        reprfileloc = None
+-                        reprlocals = None
+-                        if data["reprfuncargs"]:
+-                            reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
+-                        if data["reprfileloc"]:
+-                            reprfileloc = ReprFileLocation(**data["reprfileloc"])
+-                        if data["reprlocals"]:
+-                            reprlocals = ReprLocals(data["reprlocals"]["lines"])
+-
+-                        reprentry = ReprEntry(
+-                            lines=data["lines"],
+-                            reprfuncargs=reprfuncargs,
+-                            reprlocals=reprlocals,
+-                            filelocrepr=reprfileloc,
+-                            style=data["style"],
+-                        )
+-                    elif entry_type == "ReprEntryNative":
+-                        reprentry = ReprEntryNative(data["lines"])
+-                    else:
+-                        _report_unserialization_failure(entry_type, cls, reportdict)
+-                    unserialized_entries.append(reprentry)
+-                reprtraceback["reprentries"] = unserialized_entries
++                # Deserialize single exception (ReprExceptionInfo)
++                reprtraceback = deserialize_repr_traceback(
++                    reportdict["longrepr"]["reprtraceback"]
++                )
++                reprcrash = deserialize_repr_crash(reportdict["longrepr"]["reprcrash"])
+ 
+                 exception_info = ReprExceptionInfo(
+-                    reprtraceback=ReprTraceback(**reprtraceback),
+-                    reprcrash=ReprFileLocation(**reprcrash),
++                    reprtraceback=reprtraceback,
++                    reprcrash=reprcrash,
+                 )
+ 
+                 for section in reportdict["longrepr"]["sections"]:
+diff --git a/testing/test_reports_chained_exceptions.py b/testing/test_reports_chained_exceptions.py
+new file mode 100644
+index 000000000..f3a9dfce4
+--- /dev/null
++++ b/testing/test_reports_chained_exceptions.py
+@@ -0,0 +1,215 @@
++"""
++Tests for chained exception serialization in reports.
++
++This validates that exception chains (using `raise ... from ...` or implicit chaining)
++are properly serialized and deserialized when using xdist or similar tools that need
++to serialize test reports.
++"""
++import pytest
++from _pytest.reports import TestReport
++
++
++class TestChainedExceptionSerialization:
++    """Test that chained exceptions are properly serialized and deserialized."""
++
++    def test_chained_exception_with_from(self, testdir):
++        """Test serialization of chained exceptions using 'raise ... from ...'"""
++        testdir.makepyfile(
++            """
++            def test_chained_exception_with_from():
++                try:
++                    try:
++                        raise ValueError(11)
++                    except Exception as e1:
++                        raise ValueError(12) from e1
++                except Exception as e2:
++                    raise ValueError(13) from e2
++        """
++        )
++        reprec = testdir.inline_run()
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        assert rep.failed
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify the chain is preserved
++        assert hasattr(new_rep.longrepr, "chain")
++        assert len(new_rep.longrepr.chain) == 3  # 3 exceptions in chain
++        
++        # Verify the chain content using longreprtext
++        longrepr_text = new_rep.longreprtext
++        assert "ValueError: 11" in longrepr_text
++        assert "ValueError: 12" in longrepr_text
++        assert "ValueError: 13" in longrepr_text
++        assert "The above exception was the direct cause" in longrepr_text
++
++    def test_chained_exception_without_from(self, testdir):
++        """Test serialization of implicitly chained exceptions."""
++        testdir.makepyfile(
++            """
++            def test_chained_exception_without_from():
++                try:
++                    try:
++                        raise ValueError(21)
++                    except Exception:
++                        raise ValueError(22)
++                except Exception:
++                    raise ValueError(23)
++        """
++        )
++        reprec = testdir.inline_run()
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        assert rep.failed
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify the chain is preserved
++        assert hasattr(new_rep.longrepr, "chain")
++        assert len(new_rep.longrepr.chain) == 3  # 3 exceptions in chain
++        
++        # Verify the chain content using longreprtext
++        longrepr_text = new_rep.longreprtext
++        assert "ValueError: 21" in longrepr_text
++        assert "ValueError: 22" in longrepr_text
++        assert "ValueError: 23" in longrepr_text
++        assert "During handling of the above exception" in longrepr_text
++
++    def test_single_exception_still_works(self, testdir):
++        """Verify that single exceptions (no chaining) still work correctly.
++        
++        Single exceptions use the backwards-compatible format (ReprExceptionInfo)
++        to maintain compatibility with existing code.
++        """
++        testdir.makepyfile(
++            """
++            def test_single_exception():
++                raise ValueError("single error")
++        """
++        )
++        reprec = testdir.inline_run()
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        assert rep.failed
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify the exception info is preserved - uses old format for single exceptions
++        assert hasattr(new_rep.longrepr, "reprtraceback")
++        assert hasattr(new_rep.longrepr, "reprcrash")
++        
++        # Verify the content
++        longrepr_text = new_rep.longreprtext
++        assert "ValueError: single error" in longrepr_text
++        
++        # Verify longreprtext matches original
++        assert rep.longreprtext == new_rep.longreprtext
++
++    def test_chained_exception_with_sections(self, testdir):
++        """Test that sections are preserved with chained exceptions."""
++        testdir.makepyfile(
++            """
++            def test_chained_with_print():
++                try:
++                    raise ValueError("first")
++                except Exception as e:
++                    print("stdout message")
++                    raise RuntimeError("second") from e
++        """
++        )
++        reprec = testdir.inline_run("-s")  # -s to capture stdout
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        assert rep.failed
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify the chain is preserved
++        assert hasattr(new_rep.longrepr, "chain")
++        assert len(new_rep.longrepr.chain) == 2
++        
++        # Verify sections are preserved
++        assert new_rep.longrepr.sections == rep.longrepr.sections
++
++    def test_chained_exception_repr_crash_preserved(self, testdir):
++        """Test that reprcrash is preserved for chained exceptions."""
++        testdir.makepyfile(
++            """
++            def test_exception():
++                try:
++                    raise ValueError("cause")
++                except Exception as e:
++                    raise RuntimeError("result") from e
++        """
++        )
++        reprec = testdir.inline_run()
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify reprcrash is preserved (points to the outermost exception)
++        assert new_rep.longrepr.reprcrash is not None
++        assert "RuntimeError" in new_rep.longrepr.reprcrash.message
++        
++        # Verify original and deserialized match
++        assert rep.longrepr.reprcrash.path == new_rep.longrepr.reprcrash.path
++        assert rep.longrepr.reprcrash.lineno == new_rep.longrepr.reprcrash.lineno
++        assert rep.longrepr.reprcrash.message == new_rep.longrepr.reprcrash.message
++
++    def test_chained_exception_longreprtext_matches(self, testdir):
++        """Test that the longreprtext of original and deserialized reports match."""
++        testdir.makepyfile(
++            """
++            def test_chained():
++                try:
++                    raise ValueError("first")
++                except Exception as e:
++                    raise RuntimeError("second") from e
++        """
++        )
++        reprec = testdir.inline_run()
++        reports = reprec.getreports("pytest_runtest_logreport")
++        
++        # Find the failed test report (call phase)
++        call_reports = [r for r in reports if r.when == "call"]
++        assert len(call_reports) == 1
++        rep = call_reports[0]
++        
++        # Serialize and deserialize
++        d = rep._to_json()
++        new_rep = TestReport._from_json(d)
++        
++        # Verify that longreprtext matches
++        assert rep.longreprtext == new_rep.longreprtext

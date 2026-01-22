@@ -1,0 +1,110 @@
+diff --git a/sympy/polys/polytools.py b/sympy/polys/polytools.py
+index d5ac051f63..32b7027a28 100644
+--- a/sympy/polys/polytools.py
++++ b/sympy/polys/polytools.py
+@@ -106,6 +106,7 @@ class Poly(Expr):
+ 
+     is_commutative = True
+     is_Poly = True
++    _op_priority = 10.001
+ 
+     def __new__(cls, rep, *gens, **args):
+         """Create a new polynomial instance out of something useful. """
+diff --git a/sympy/polys/tests/test_poly_left_mul.py b/sympy/polys/tests/test_poly_left_mul.py
+new file mode 100644
+index 0000000000..2b34eead93
+--- /dev/null
++++ b/sympy/polys/tests/test_poly_left_mul.py
+@@ -0,0 +1,92 @@
++"""Tests for left-side multiplication of Poly with expressions."""
++
++from sympy import Poly, S, Rational
++from sympy.abc import x, y
++
++
++class TestPolyLeftMultiplication:
++    """Test that multiplying an expression by a Poly evaluates when the
++    expression is on the left side of the multiplication.
++    
++    This tests the fix for the issue where:
++    - Poly(x)*x gave Poly(x**2, x, domain='ZZ')  # correct
++    - x*Poly(x) gave x*Poly(x, x, domain='ZZ')   # incorrect, should be the same
++    
++    The fix adds _op_priority = 10.001 to the Poly class to ensure
++    Poly.__rmul__ is called instead of Expr.__mul__.
++    """
++    
++    def test_left_mul_symbol(self):
++        """Test symbol * Poly evaluates correctly."""
++        assert x*Poly(x) == Poly(x**2, x, domain='ZZ')
++        assert x*Poly(x, x) == Poly(x**2, x, domain='ZZ')
++        # When multiplying by a symbol not in the poly's generators,
++        # the symbol becomes part of the domain
++        assert y*Poly(x) == Poly(x)*y
++        assert isinstance(y*Poly(x), Poly)
++    
++    def test_right_mul_symbol(self):
++        """Test Poly * symbol evaluates correctly (this already worked)."""
++        assert Poly(x)*x == Poly(x**2, x, domain='ZZ')
++        assert Poly(x, x)*x == Poly(x**2, x, domain='ZZ')
++        assert isinstance(Poly(x)*y, Poly)
++    
++    def test_left_mul_integer(self):
++        """Test integer * Poly evaluates correctly."""
++        assert 2*Poly(x) == Poly(2*x, x, domain='ZZ')
++        assert -2*Poly(x) == Poly(-2*x, x, domain='ZZ')
++        assert 0*Poly(x) == Poly(0, x, domain='ZZ')
++    
++    def test_right_mul_integer(self):
++        """Test Poly * integer evaluates correctly (this already worked)."""
++        assert Poly(x)*2 == Poly(2*x, x, domain='ZZ')
++        assert Poly(x)*(-2) == Poly(-2*x, x, domain='ZZ')
++        assert Poly(x)*0 == Poly(0, x, domain='ZZ')
++    
++    def test_left_mul_sympified_integer(self):
++        """Test S(integer) * Poly evaluates correctly."""
++        assert S(-2)*Poly(x) == Poly(-2*x, x, domain='ZZ')
++        assert S(2)*Poly(x) == Poly(2*x, x, domain='ZZ')
++        assert S(0)*Poly(x) == Poly(0, x, domain='ZZ')
++    
++    def test_right_mul_sympified_integer(self):
++        """Test Poly * S(integer) evaluates correctly (this already worked)."""
++        assert Poly(x)*S(-2) == Poly(-2*x, x, domain='ZZ')
++        assert Poly(x)*S(2) == Poly(2*x, x, domain='ZZ')
++        assert Poly(x)*S(0) == Poly(0, x, domain='ZZ')
++    
++    def test_left_mul_rational(self):
++        """Test Rational * Poly evaluates correctly."""
++        assert Rational(1, 2)*Poly(x) == Poly(x/2, x, domain='QQ')
++        assert Rational(-1, 2)*Poly(x) == Poly(-x/2, x, domain='QQ')
++    
++    def test_right_mul_rational(self):
++        """Test Poly * Rational evaluates correctly (this already worked)."""
++        assert Poly(x)*Rational(1, 2) == Poly(x/2, x, domain='QQ')
++        assert Poly(x)*Rational(-1, 2) == Poly(-x/2, x, domain='QQ')
++    
++    def test_mul_commutativity(self):
++        """Test that a*Poly(b) == Poly(b)*a for various cases."""
++        # Symbols
++        assert x*Poly(x) == Poly(x)*x
++        assert y*Poly(x) == Poly(x)*y
++        
++        # Integers
++        assert 2*Poly(x) == Poly(x)*2
++        assert -2*Poly(x) == Poly(x)*(-2)
++        
++        # Sympified integers
++        assert S(-2)*Poly(x) == Poly(x)*S(-2)
++        assert S(2)*Poly(x) == Poly(x)*S(2)
++        
++        # Rationals
++        assert Rational(1, 2)*Poly(x) == Poly(x)*Rational(1, 2)
++    
++    def test_result_is_poly(self):
++        """Test that the result is always a Poly when multiplying with Poly."""
++        # This is the main fix - before the fix, x*Poly(x) returned a Mul object
++        assert isinstance(x*Poly(x), Poly)
++        assert isinstance(y*Poly(x), Poly)
++        assert isinstance(2*Poly(x), Poly)
++        assert isinstance(S(-2)*Poly(x), Poly)
++        assert isinstance(Rational(1, 2)*Poly(x), Poly)

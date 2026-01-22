@@ -1,0 +1,99 @@
+diff --git a/django/db/models/query_utils.py b/django/db/models/query_utils.py
+index c957ffa564..d521415bb4 100644
+--- a/django/db/models/query_utils.py
++++ b/django/db/models/query_utils.py
+@@ -41,7 +41,10 @@ class Q(tree.Node):
+ 
+     def _combine(self, other, conn):
+         if not isinstance(other, Q):
+-            raise TypeError(other)
++            if getattr(other, 'conditional', False):
++                other = type(self)(other)
++            else:
++                raise TypeError(other)
+ 
+         # If the other Q() is empty, ignore it and just use `self`.
+         if not other:
+@@ -49,8 +52,7 @@ class Q(tree.Node):
+             return type(self)(*args, **kwargs)
+         # Or if this Q is empty, ignore it and just use `other`.
+         elif not self:
+-            _, args, kwargs = other.deconstruct()
+-            return type(other)(*args, **kwargs)
++            return other
+ 
+         obj = type(self)()
+         obj.connector = conn
+diff --git a/tests/queries/test_q.py b/tests/queries/test_q.py
+index 6dcf36ce02..3c6f16ab65 100644
+--- a/tests/queries/test_q.py
++++ b/tests/queries/test_q.py
+@@ -1,6 +1,8 @@
+-from django.db.models import F, Q
++from django.db.models import Exists, F, Q
+ from django.test import SimpleTestCase
+ 
++from .models import Tag
++
+ 
+ class QTests(SimpleTestCase):
+     def test_combine_and_empty(self):
+@@ -111,3 +113,58 @@ class QTests(SimpleTestCase):
+         q = q1 & q2
+         path, args, kwargs = q.deconstruct()
+         self.assertEqual(Q(*args, **kwargs), q)
++
++
++class QWithConditionalExpressionTests(SimpleTestCase):
++    """
++    Tests for combining Q objects with conditional expressions like Exists.
++    The & and | operators should be commutative between Q and Exists.
++    """
++
++    def test_q_and_exists_commutative(self):
++        """
++        Q(...) & Exists(...) should work the same as Exists(...) & Q(...).
++        """
++        exists = Exists(Tag.objects.all())
++        q = Q(x=1)
++        # Both orderings should produce a Q object without raising TypeError
++        result1 = exists & q
++        result2 = q & exists
++        self.assertIsInstance(result1, Q)
++        self.assertIsInstance(result2, Q)
++
++    def test_q_or_exists_commutative(self):
++        """
++        Q(...) | Exists(...) should work the same as Exists(...) | Q(...).
++        """
++        exists = Exists(Tag.objects.all())
++        q = Q(x=1)
++        # Both orderings should produce a Q object without raising TypeError
++        result1 = exists | q
++        result2 = q | exists
++        self.assertIsInstance(result1, Q)
++        self.assertIsInstance(result2, Q)
++
++    def test_q_and_empty_exists(self):
++        """Q() & Exists(...) should work."""
++        exists = Exists(Tag.objects.all())
++        result = Q() & exists
++        self.assertIsInstance(result, Q)
++
++    def test_q_or_empty_exists(self):
++        """Q() | Exists(...) should work."""
++        exists = Exists(Tag.objects.all())
++        result = Q() | exists
++        self.assertIsInstance(result, Q)
++
++    def test_exists_and_empty_q(self):
++        """Exists(...) & Q() should work."""
++        exists = Exists(Tag.objects.all())
++        result = exists & Q()
++        self.assertIsInstance(result, Q)
++
++    def test_exists_or_empty_q(self):
++        """Exists(...) | Q() should work."""
++        exists = Exists(Tag.objects.all())
++        result = exists | Q()
++        self.assertIsInstance(result, Q)

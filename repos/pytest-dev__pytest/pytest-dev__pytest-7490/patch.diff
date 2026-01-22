@@ -1,0 +1,95 @@
+diff --git a/src/_pytest/skipping.py b/src/_pytest/skipping.py
+index 335e10996..af9849b0f 100644
+--- a/src/_pytest/skipping.py
++++ b/src/_pytest/skipping.py
+@@ -262,6 +262,10 @@ def pytest_runtest_makereport(item: Item, call: CallInfo[None]):
+     outcome = yield
+     rep = outcome.get_result()
+     xfailed = item._store.get(xfailed_key, None)
++    # Re-evaluate xfail marks during call phase to catch dynamically added markers
++    if call.when == "call" and not item.config.option.runxfail:
++        if not xfailed:
++            xfailed = evaluate_xfail_marks(item)
+     # unittest special case, see setting of unexpectedsuccess_key
+     if unexpectedsuccess_key in item._store and rep.when == "call":
+         reason = item._store[unexpectedsuccess_key]
+diff --git a/testing/test_skipping.py b/testing/test_skipping.py
+index 8fceb37aa..ed00cbe05 100644
+--- a/testing/test_skipping.py
++++ b/testing/test_skipping.py
+@@ -1230,3 +1230,75 @@ def test_relpath_rootdir(testdir):
+     result.stdout.fnmatch_lines(
+         ["SKIPPED [[]1[]] tests/test_1.py:2: unconditional skip"]
+     )
++
++
++class TestXFailDuringTestBody:
++    """Tests for dynamically adding xfail markers during test execution.
++
++    Regression tests for issue where dynamically adding xfail marker
++    in test body using request.node.add_marker() no longer ignored failure.
++    """
++
++    def test_dynamic_xfail_in_test_body(self, testdir):
++        """Test that xfail marker added during test body works correctly."""
++        testdir.makepyfile(
++            """
++            import pytest
++
++            def test_xfail_test(request):
++                mark = pytest.mark.xfail(reason="xfail")
++                request.node.add_marker(mark)
++                assert 0
++        """
++        )
++        result = testdir.runpytest("-rsx")
++        result.stdout.fnmatch_lines(
++            [
++                "*XFAIL*test_xfail_test*",
++                "*xfail*",
++                "*1 xfailed*",
++            ]
++        )
++        assert result.ret == 0
++
++    def test_dynamic_xfail_in_test_body_passing(self, testdir):
++        """Test that xfail marker added during test body shows XPASS when test passes."""
++        testdir.makepyfile(
++            """
++            import pytest
++
++            def test_xfail_test(request):
++                mark = pytest.mark.xfail(reason="xfail")
++                request.node.add_marker(mark)
++                assert 1
++        """
++        )
++        result = testdir.runpytest("-rxX")
++        result.stdout.fnmatch_lines(
++            [
++                "*XPASS*test_xfail_test*xfail*",
++                "*1 xpassed*",
++            ]
++        )
++        assert result.ret == 0
++
++    def test_dynamic_xfail_in_test_body_strict(self, testdir):
++        """Test that strict xfail marker added during test body fails on XPASS."""
++        testdir.makepyfile(
++            """
++            import pytest
++
++            def test_xfail_test(request):
++                mark = pytest.mark.xfail(reason="xfail", strict=True)
++                request.node.add_marker(mark)
++                assert 1
++        """
++        )
++        result = testdir.runpytest()
++        result.stdout.fnmatch_lines(
++            [
++                "*[[]XPASS(strict)[]]* xfail*",
++                "*1 failed*",
++            ]
++        )
++        assert result.ret == 1

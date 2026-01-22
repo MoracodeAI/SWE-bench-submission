@@ -1,0 +1,291 @@
+2026-01-09 05:50:31,912 - INFO - Creating container for django__django-11095...
+2026-01-09 05:50:32,932 - INFO - Container for django__django-11095 created: 2c84b4633040cf5559581eb0d13c7b06e1bb9caa9c6f3a6c45600ba899c41487
+2026-01-09 05:50:33,073 - INFO - Container for django__django-11095 started: 2c84b4633040cf5559581eb0d13c7b06e1bb9caa9c6f3a6c45600ba899c41487
+2026-01-09 05:50:33,073 - INFO - Intermediate patch for django__django-11095 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11095/patch.diff, now applying to container...
+2026-01-09 05:50:33,178 - INFO - >>>>> Applied Patch:
+Checking patch django/contrib/admin/options.py...
+Checking patch tests/admin_inlines/tests.py...
+Applied patch django/contrib/admin/options.py cleanly.
+Applied patch tests/admin_inlines/tests.py cleanly.
+
+2026-01-09 05:50:33,862 - INFO - Git diff before:
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 5e7b23f9a0..fb10a2ed0b 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -580,9 +580,13 @@ class ModelAdmin(BaseModelAdmin):
+     def __str__(self):
+         return "%s.%s" % (self.model._meta.app_label, self.__class__.__name__)
+ 
++    def get_inlines(self, request, obj):
++        """Hook for specifying custom inlines."""
++        return self.inlines
++
+     def get_inline_instances(self, request, obj=None):
+         inline_instances = []
+-        for inline_class in self.inlines:
++        for inline_class in self.get_inlines(request, obj):
+             inline = inline_class(self.model, self.admin_site)
+             if request:
+                 if not (inline.has_view_or_change_permission(request, obj) or
+diff --git a/tests/admin_inlines/tests.py b/tests/admin_inlines/tests.py
+index 736c2eab89..14c2d99137 100644
+--- a/tests/admin_inlines/tests.py
++++ b/tests/admin_inlines/tests.py
+@@ -1024,3 +1024,110 @@ class SeleniumTests(AdminSeleniumTestCase):
+             self.wait_until_visible(field_name)
+             hide_links[hide_index].click()
+             self.wait_until_invisible(field_name)
++
++
++@override_settings(ROOT_URLCONF='admin_inlines.urls')
++class TestGetInlinesHook(TestDataMixin, TestCase):
++    """Tests for the ModelAdmin.get_inlines() hook."""
++    factory = RequestFactory()
++
++    def test_get_inlines_returns_inlines_attribute(self):
++        """
++        By default, get_inlines() returns the inlines attribute.
++        """
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline]
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        self.assertEqual(modeladmin.get_inlines(request, None), [InnerInline])
++
++    def test_get_inlines_is_used_by_get_inline_instances(self):
++        """
++        get_inline_instances() uses get_inlines() to get the list of inlines.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                return [InnerInline2]
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
++
++    def test_get_inlines_based_on_request(self):
++        """
++        get_inlines() can return different inlines based on the request.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                if request.GET.get('alt'):
++                    return [InnerInline2]
++                return self.inlines
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        # Without 'alt' param, returns InnerInline1
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline1)
++
++        # With 'alt' param, returns InnerInline2
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add') + '?alt=1')
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
++
++    def test_get_inlines_based_on_obj(self):
++        """
++        get_inlines() can return different inlines based on the obj.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                if obj is not None:
++                    return [InnerInline2]
++                return self.inlines
++
++        holder = Holder.objects.create(dummy=42)
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++
++        # Without obj (add view), returns InnerInline1
++        inline_instances = modeladmin.get_inline_instances(request, None)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline1)
++
++        # With obj (change view), returns InnerInline2
++        inline_instances = modeladmin.get_inline_instances(request, holder)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
+2026-01-09 05:50:33,862 - INFO - Eval script for django__django-11095 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11095/eval.sh; copying to container...
+2026-01-09 05:50:46,860 - INFO - Test runtime: 12.96 seconds
+2026-01-09 05:50:46,860 - INFO - Test output for django__django-11095 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11095/test_output.txt
+2026-01-09 05:50:46,907 - INFO - Git diff after:
+diff --git a/django/contrib/admin/options.py b/django/contrib/admin/options.py
+index 5e7b23f9a0..fb10a2ed0b 100644
+--- a/django/contrib/admin/options.py
++++ b/django/contrib/admin/options.py
+@@ -580,9 +580,13 @@ class ModelAdmin(BaseModelAdmin):
+     def __str__(self):
+         return "%s.%s" % (self.model._meta.app_label, self.__class__.__name__)
+ 
++    def get_inlines(self, request, obj):
++        """Hook for specifying custom inlines."""
++        return self.inlines
++
+     def get_inline_instances(self, request, obj=None):
+         inline_instances = []
+-        for inline_class in self.inlines:
++        for inline_class in self.get_inlines(request, obj):
+             inline = inline_class(self.model, self.admin_site)
+             if request:
+                 if not (inline.has_view_or_change_permission(request, obj) or
+diff --git a/tests/admin_inlines/tests.py b/tests/admin_inlines/tests.py
+index 736c2eab89..14c2d99137 100644
+--- a/tests/admin_inlines/tests.py
++++ b/tests/admin_inlines/tests.py
+@@ -1024,3 +1024,110 @@ class SeleniumTests(AdminSeleniumTestCase):
+             self.wait_until_visible(field_name)
+             hide_links[hide_index].click()
+             self.wait_until_invisible(field_name)
++
++
++@override_settings(ROOT_URLCONF='admin_inlines.urls')
++class TestGetInlinesHook(TestDataMixin, TestCase):
++    """Tests for the ModelAdmin.get_inlines() hook."""
++    factory = RequestFactory()
++
++    def test_get_inlines_returns_inlines_attribute(self):
++        """
++        By default, get_inlines() returns the inlines attribute.
++        """
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline]
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        self.assertEqual(modeladmin.get_inlines(request, None), [InnerInline])
++
++    def test_get_inlines_is_used_by_get_inline_instances(self):
++        """
++        get_inline_instances() uses get_inlines() to get the list of inlines.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                return [InnerInline2]
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
++
++    def test_get_inlines_based_on_request(self):
++        """
++        get_inlines() can return different inlines based on the request.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                if request.GET.get('alt'):
++                    return [InnerInline2]
++                return self.inlines
++
++        modeladmin = HolderAdmin(Holder, admin_site)
++        # Without 'alt' param, returns InnerInline1
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline1)
++
++        # With 'alt' param, returns InnerInline2
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add') + '?alt=1')
++        request.user = User(username='super', is_superuser=True)
++        inline_instances = modeladmin.get_inline_instances(request)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
++
++    def test_get_inlines_based_on_obj(self):
++        """
++        get_inlines() can return different inlines based on the obj.
++        """
++        class InnerInline1(TabularInline):
++            model = Inner
++
++        class InnerInline2(TabularInline):
++            model = Inner
++
++        class HolderAdmin(ModelAdmin):
++            inlines = [InnerInline1]
++
++            def get_inlines(self, request, obj):
++                if obj is not None:
++                    return [InnerInline2]
++                return self.inlines
++
++        holder = Holder.objects.create(dummy=42)
++        modeladmin = HolderAdmin(Holder, admin_site)
++        request = self.factory.get(reverse('admin:admin_inlines_holder_add'))
++        request.user = User(username='super', is_superuser=True)
++
++        # Without obj (add view), returns InnerInline1
++        inline_instances = modeladmin.get_inline_instances(request, None)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline1)
++
++        # With obj (change view), returns InnerInline2
++        inline_instances = modeladmin.get_inline_instances(request, holder)
++        self.assertEqual(len(inline_instances), 1)
++        self.assertIsInstance(inline_instances[0], InnerInline2)
+2026-01-09 05:50:46,907 - INFO - Grading answer for django__django-11095...
+2026-01-09 05:50:46,908 - INFO - report: {'django__django-11095': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_get_inline_instances_override_get_inlines (generic_inline_admin.tests.GenericInlineModelAdminTest)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_no_deletion (generic_inline_admin.tests.NoInlineDeletionTest)', 'test_custom_form_meta_exclude (generic_inline_admin.tests.GenericInlineModelAdminTest)', 'test_custom_form_meta_exclude_with_readonly (generic_inline_admin.tests.GenericInlineModelAdminTest)', 'test_get_fieldsets (generic_inline_admin.tests.GenericInlineModelAdminTest)', 'test_get_formset_kwargs (generic_inline_admin.tests.GenericInlineModelAdminTest)', 'test_get_formsets_with_inlines_returns_tuples (generic_inline_admin.tests.GenericInlineModelAdminTest)', 'test_extra_param (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_get_extra (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_get_max_num (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_get_min_num (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_max_num_param (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_min_num_param (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_no_param (generic_inline_admin.tests.GenericInlineAdminParametersTest)', 'test_add (generic_inline_admin.tests.GenericInlineAdminWithUniqueTogetherTest)', 'test_delete (generic_inline_admin.tests.GenericInlineAdminWithUniqueTogetherTest)', 'test_basic_add_GET (generic_inline_admin.tests.GenericAdminViewTest)', 'test_basic_add_POST (generic_inline_admin.tests.GenericAdminViewTest)', 'test_basic_edit_GET (generic_inline_admin.tests.GenericAdminViewTest)', 'test_basic_edit_POST (generic_inline_admin.tests.GenericAdminViewTest)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11095: resolved: True
+2026-01-09 05:50:46,908 - INFO - Attempting to stop container sweb.eval.django__django-11095.moracode-run-007...
+2026-01-09 05:51:02,051 - INFO - Attempting to remove container sweb.eval.django__django-11095.moracode-run-007...
+2026-01-09 05:51:02,081 - INFO - Container sweb.eval.django__django-11095.moracode-run-007 removed.
+2026-01-09 05:51:02,081 - INFO - Attempting to remove image swebench/sweb.eval.x86_64.django_1776_django-11095:latest...
+2026-01-09 05:51:02,318 - INFO - Image swebench/sweb.eval.x86_64.django_1776_django-11095:latest removed.

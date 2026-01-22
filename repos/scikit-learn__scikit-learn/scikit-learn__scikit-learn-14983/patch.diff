@@ -1,0 +1,97 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index c49a3ce6ae..e98c9008e4 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -1163,6 +1163,9 @@ class _RepeatedSplits(metaclass=ABCMeta):
+                      **self.cvargs)
+         return cv.get_n_splits(X, y, groups) * self.n_repeats
+ 
++    def __repr__(self):
++        return _build_repr(self)
++
+ 
+ class RepeatedKFold(_RepeatedSplits):
+     """Repeated K-Fold cross validator.
+@@ -1213,6 +1216,7 @@ class RepeatedKFold(_RepeatedSplits):
+     RepeatedStratifiedKFold: Repeats Stratified K-Fold n times.
+     """
+     def __init__(self, n_splits=5, n_repeats=10, random_state=None):
++        self.n_splits = n_splits
+         super().__init__(
+             KFold, n_repeats, random_state, n_splits=n_splits)
+ 
+@@ -1266,6 +1270,7 @@ class RepeatedStratifiedKFold(_RepeatedSplits):
+     RepeatedKFold: Repeats K-Fold n times.
+     """
+     def __init__(self, n_splits=5, n_repeats=10, random_state=None):
++        self.n_splits = n_splits
+         super().__init__(
+             StratifiedKFold, n_repeats, random_state, n_splits=n_splits)
+ 
+diff --git a/sklearn/model_selection/tests/test_repeated_kfold_repr.py b/sklearn/model_selection/tests/test_repeated_kfold_repr.py
+new file mode 100644
+index 0000000000..8019fb91ec
+--- /dev/null
++++ b/sklearn/model_selection/tests/test_repeated_kfold_repr.py
+@@ -0,0 +1,61 @@
++"""Tests for __repr__ of RepeatedKFold and RepeatedStratifiedKFold."""
++
++import pytest
++from sklearn.model_selection import RepeatedKFold, RepeatedStratifiedKFold
++
++
++class TestRepeatedKFoldRepr:
++    """Test class for RepeatedKFold and RepeatedStratifiedKFold __repr__."""
++
++    def test_repeated_kfold_repr_default(self):
++        """Test RepeatedKFold repr with default parameters."""
++        rkf = RepeatedKFold()
++        repr_str = repr(rkf)
++        
++        # Check that it's not the default object repr (memory address)
++        assert not repr_str.startswith('<')
++        assert 'RepeatedKFold' in repr_str
++        assert 'n_splits=5' in repr_str
++        assert 'n_repeats=10' in repr_str
++        assert 'random_state=None' in repr_str
++
++    def test_repeated_kfold_repr_custom_params(self):
++        """Test RepeatedKFold repr with custom parameters."""
++        rkf = RepeatedKFold(n_splits=3, n_repeats=5, random_state=42)
++        repr_str = repr(rkf)
++        
++        assert 'RepeatedKFold' in repr_str
++        assert 'n_splits=3' in repr_str
++        assert 'n_repeats=5' in repr_str
++        assert 'random_state=42' in repr_str
++
++    def test_repeated_stratified_kfold_repr_default(self):
++        """Test RepeatedStratifiedKFold repr with default parameters."""
++        rskf = RepeatedStratifiedKFold()
++        repr_str = repr(rskf)
++        
++        # Check that it's not the default object repr (memory address)
++        assert not repr_str.startswith('<')
++        assert 'RepeatedStratifiedKFold' in repr_str
++        assert 'n_splits=5' in repr_str
++        assert 'n_repeats=10' in repr_str
++        assert 'random_state=None' in repr_str
++
++    def test_repeated_stratified_kfold_repr_custom_params(self):
++        """Test RepeatedStratifiedKFold repr with custom parameters."""
++        rskf = RepeatedStratifiedKFold(n_splits=4, n_repeats=3, random_state=123)
++        repr_str = repr(rskf)
++        
++        assert 'RepeatedStratifiedKFold' in repr_str
++        assert 'n_splits=4' in repr_str
++        assert 'n_repeats=3' in repr_str
++        assert 'random_state=123' in repr_str
++
++    def test_repeated_kfold_repr_not_memory_address(self):
++        """Test that repr doesn't return a memory address string."""
++        rkf = RepeatedKFold()
++        rskf = RepeatedStratifiedKFold()
++        
++        # Memory address format: <module.Class object at 0x...>
++        assert 'object at 0x' not in repr(rkf)
++        assert 'object at 0x' not in repr(rskf)

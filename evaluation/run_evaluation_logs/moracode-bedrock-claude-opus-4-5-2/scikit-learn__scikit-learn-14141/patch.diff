@@ -1,0 +1,44 @@
+diff --git a/sklearn/utils/_show_versions.py b/sklearn/utils/_show_versions.py
+index e5d3141bf0..ecba9ec68b 100644
+--- a/sklearn/utils/_show_versions.py
++++ b/sklearn/utils/_show_versions.py
+@@ -48,6 +48,7 @@ def _get_deps_info():
+         "Cython",
+         "pandas",
+         "matplotlib",
++        "joblib",
+     ]
+ 
+     def get_version(module):
+diff --git a/sklearn/utils/tests/test_show_versions.py b/sklearn/utils/tests/test_show_versions.py
+index 31153c96c7..722a9d125c 100644
+--- a/sklearn/utils/tests/test_show_versions.py
++++ b/sklearn/utils/tests/test_show_versions.py
+@@ -31,3 +31,27 @@ def test_show_versions_with_blas(capsys):
+     assert 'python' in out
+     assert 'numpy' in out
+     assert 'BLAS' in out
++
++
++class TestShowVersionsJoblib:
++    """Test class to verify joblib is included in show_versions."""
++
++    def test_get_deps_info_includes_joblib(self):
++        """Test that joblib is listed in the dependencies."""
++        deps_info = _get_deps_info()
++        assert 'joblib' in deps_info
++
++    def test_show_versions_joblib_in_output(self, capsys):
++        """Test that joblib appears in show_versions output."""
++        show_versions()
++        out, err = capsys.readouterr()
++        assert 'joblib' in out
++
++    def test_joblib_version_not_none(self):
++        """Test that joblib version is retrievable (not None).
++
++        Since joblib is a required dependency for sklearn >= 0.21,
++        its version should always be available.
++        """
++        deps_info = _get_deps_info()
++        assert deps_info['joblib'] is not None

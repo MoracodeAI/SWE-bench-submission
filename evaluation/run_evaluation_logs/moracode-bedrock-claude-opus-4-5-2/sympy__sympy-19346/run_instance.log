@@ -1,0 +1,128 @@
+2026-01-09 06:34:05,708 - INFO - Creating container for sympy__sympy-19346...
+2026-01-09 06:34:05,757 - INFO - Container for sympy__sympy-19346 created: 070d5d3520e335194417023b8e1420fd0708c3cde09ffd84b0164725c68d0fbc
+2026-01-09 06:34:05,873 - INFO - Container for sympy__sympy-19346 started: 070d5d3520e335194417023b8e1420fd0708c3cde09ffd84b0164725c68d0fbc
+2026-01-09 06:34:05,873 - INFO - Intermediate patch for sympy__sympy-19346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-19346/patch.diff, now applying to container...
+2026-01-09 06:34:05,966 - INFO - >>>>> Applied Patch:
+Checking patch sympy/printing/repr.py...
+Checking patch sympy/printing/tests/test_repr.py...
+Applied patch sympy/printing/repr.py cleanly.
+Applied patch sympy/printing/tests/test_repr.py cleanly.
+
+2026-01-09 06:34:07,555 - INFO - Git diff before:
+diff --git a/sympy/printing/repr.py b/sympy/printing/repr.py
+index c936a692c0..808ece457d 100644
+--- a/sympy/printing/repr.py
++++ b/sympy/printing/repr.py
+@@ -144,6 +144,27 @@ def _print_EmptySequence(self, expr):
+     def _print_list(self, expr):
+         return "[%s]" % self.reprify(expr, ", ")
+ 
++    def _print_set(self, expr):
++        from sympy.utilities import default_sort_key
++        if not expr:
++            return "set()"
++        return "{%s}" % self.reprify(sorted(expr, key=default_sort_key), ", ")
++
++    def _print_frozenset(self, expr):
++        from sympy.utilities import default_sort_key
++        if not expr:
++            return "frozenset()"
++        return "frozenset({%s})" % self.reprify(sorted(expr, key=default_sort_key), ", ")
++
++    def _print_dict(self, expr):
++        from sympy.utilities import default_sort_key
++        keys = sorted(expr.keys(), key=default_sort_key)
++        items = []
++        for key in keys:
++            item = "%s: %s" % (self._print(key), self._print(expr[key]))
++            items.append(item)
++        return "{%s}" % ", ".join(items)
++
+     def _print_MatrixBase(self, expr):
+         # special case for some empty matrices
+         if (expr.rows == 0) ^ (expr.cols == 0):
+diff --git a/sympy/printing/tests/test_repr.py b/sympy/printing/tests/test_repr.py
+index f749683ff7..44795dd23a 100644
+--- a/sympy/printing/tests/test_repr.py
++++ b/sympy/printing/tests/test_repr.py
+@@ -318,3 +318,37 @@ def test_diffgeom():
+     assert srepr(rect) == "CoordSystem('rect', Patch('P', Manifold('M', 2)), ('rect_0', 'rect_1'))"
+     b = BaseScalarField(rect, 0)
+     assert srepr(b) == "BaseScalarField(CoordSystem('rect', Patch('P', Manifold('M', 2)), ('rect_0', 'rect_1')), Integer(0))"
++
++
++class TestSreprSetAndDict:
++    """Test class for srepr of set, frozenset, and dict (issue fix)."""
++
++    def test_set(self):
++        """Test that srepr properly prints elements in sets."""
++        # Test basic set with symbols
++        assert srepr({x, y}) == "{Symbol('x'), Symbol('y')}"
++        # Test empty set
++        assert srepr(set()) == "set()"
++        # Test set with integers
++        sT({Integer(1), Integer(2)}, "{Integer(1), Integer(2)}")
++
++    def test_frozenset(self):
++        """Test that srepr properly prints elements in frozensets."""
++        # Test basic frozenset with symbols
++        assert srepr(frozenset({x, y})) == "frozenset({Symbol('x'), Symbol('y')})"
++        # Test empty frozenset
++        assert srepr(frozenset()) == "frozenset()"
++        # Test frozenset with integers
++        assert srepr(frozenset({Integer(1), Integer(2)})) == "frozenset({Integer(1), Integer(2)})"
++
++    def test_dict(self):
++        """Test that srepr properly prints keys and values in dicts."""
++        # Test basic dict with symbol key and value
++        assert srepr({x: y}) == "{Symbol('x'): Symbol('y')}"
++        # Test empty dict
++        assert srepr({}) == "{}"
++        # Test dict with integer keys and symbol values
++        assert srepr({Integer(1): x}) == "{Integer(1): Symbol('x')}"
++        # Test dict with multiple entries
++        result = srepr({x: Integer(1), y: Integer(2)})
++        assert result == "{Symbol('x'): Integer(1), Symbol('y'): Integer(2)}"
+2026-01-09 06:34:07,556 - INFO - Eval script for sympy__sympy-19346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-19346/eval.sh; copying to container...
+2026-01-09 06:34:10,581 - INFO - Test runtime: 2.98 seconds
+2026-01-09 06:34:10,581 - INFO - Test output for sympy__sympy-19346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-19346/test_output.txt
+2026-01-09 06:34:10,627 - INFO - Git diff after:
+diff --git a/sympy/printing/repr.py b/sympy/printing/repr.py
+index c936a692c0..808ece457d 100644
+--- a/sympy/printing/repr.py
++++ b/sympy/printing/repr.py
+@@ -144,6 +144,27 @@ def _print_EmptySequence(self, expr):
+     def _print_list(self, expr):
+         return "[%s]" % self.reprify(expr, ", ")
+ 
++    def _print_set(self, expr):
++        from sympy.utilities import default_sort_key
++        if not expr:
++            return "set()"
++        return "{%s}" % self.reprify(sorted(expr, key=default_sort_key), ", ")
++
++    def _print_frozenset(self, expr):
++        from sympy.utilities import default_sort_key
++        if not expr:
++            return "frozenset()"
++        return "frozenset({%s})" % self.reprify(sorted(expr, key=default_sort_key), ", ")
++
++    def _print_dict(self, expr):
++        from sympy.utilities import default_sort_key
++        keys = sorted(expr.keys(), key=default_sort_key)
++        items = []
++        for key in keys:
++            item = "%s: %s" % (self._print(key), self._print(expr[key]))
++            items.append(item)
++        return "{%s}" % ", ".join(items)
++
+     def _print_MatrixBase(self, expr):
+         # special case for some empty matrices
+         if (expr.rows == 0) ^ (expr.cols == 0):
+2026-01-09 06:34:10,627 - INFO - Git diff changed after running eval script
+2026-01-09 06:34:10,627 - INFO - Grading answer for sympy__sympy-19346...
+2026-01-09 06:34:10,628 - INFO - report: {'sympy__sympy-19346': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_dict'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_printmethod', 'test_more_than_255_args_issue_10259', 'test_Function', 'test_Geometry', 'test_Singletons', 'test_Integer', 'test_list', 'test_Matrix', 'test_empty_Matrix', 'test_Rational', 'test_Float', 'test_Symbol', 'test_Symbol_two_assumptions', 'test_Symbol_no_special_commutative_treatment', 'test_Wild', 'test_Dummy', 'test_Dummy_assumption', 'test_Dummy_from_Symbol', 'test_tuple', 'test_WildFunction', 'test_settins', 'test_AlgebraicNumber', 'test_PolyRing', 'test_FracField', 'test_PolyElement', 'test_FracElement', 'test_FractionField', 'test_PolynomialRingBase', 'test_DMP', 'test_FiniteExtension', 'test_ExtensionElement', 'test_BooleanAtom', 'test_Integers', 'test_Naturals', 'test_Naturals0', 'test_Reals', 'test_matrix_expressions', 'test_Cycle', 'test_Permutation', 'test_diffgeom'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-19346: resolved: True
+2026-01-09 06:34:10,628 - INFO - Attempting to stop container sweb.eval.sympy__sympy-19346.moracode-run-007...
+2026-01-09 06:34:25,766 - INFO - Attempting to remove container sweb.eval.sympy__sympy-19346.moracode-run-007...
+2026-01-09 06:34:25,793 - INFO - Container sweb.eval.sympy__sympy-19346.moracode-run-007 removed.

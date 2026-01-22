@@ -1,0 +1,28 @@
+Please solve this issue:
+
+filter on exists-subquery with empty queryset removes whole WHERE block
+Description
+	 
+		(last modified by Tobias Bengfort)
+	 
+>>> qs = MyModel.objects.filter(~models.Exists(MyModel.objects.none()), name='test')
+>>> qs
+<QuerySet []>
+>>> print(qs.query)
+EmptyResultSet
+With django-debug-toolbar I can still see the query, but there WHERE block is missing completely.
+This seems to be very similar to #33018.
+
+
+
+Requirements:
+- Investigate project and understand what is asked of you to do.
+- Understand the problem and context.
+- Solve problem given to you.
+- Write test to validate your change. **Always write a new test class. DO NOT modify existing tests**
+- Run the relevant tests and ensure **all relevant tests pass**.
+- Use the available tools to edit files and run tests.
+- You are running in docker container so be aware of that when trying to run commands. Docker environment is already setup so it should be able to run tests if needed.
+
+When finished:
+- Briefly summarize what changed and which tests you ran.

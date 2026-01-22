@@ -1,0 +1,86 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index b48d0df9c0..85cd8311a7 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -210,6 +210,8 @@ class QuerySet:
+ 
+     @query.setter
+     def query(self, value):
++        if value.values_select:
++            self._iterable_class = ValuesIterable
+         self._query = value
+ 
+     def as_manager(cls):
+diff --git a/tests/queryset_pickle/tests.py b/tests/queryset_pickle/tests.py
+index a58e45caed..9d68bdf9cc 100644
+--- a/tests/queryset_pickle/tests.py
++++ b/tests/queryset_pickle/tests.py
+@@ -260,6 +260,68 @@ class PickleabilityTestCase(TestCase):
+         self.assert_pickles(event.edition_set.order_by('event'))
+ 
+ 
++class PickledValuesQuerysetBugTests(TestCase):
++    """
++    Test for the bug where pickling a query from a values()/values_list()
++    queryset and restoring it to a new queryset would crash because the
++    iterable class wasn't properly set.
++    
++    Regression test for #32019.
++    """
++    
++    @classmethod
++    def setUpTestData(cls):
++        group1 = Group.objects.create(name='group1')
++        group2 = Group.objects.create(name='group2')
++        Event.objects.create(title='event1', group=group1)
++        Event.objects.create(title='event2', group=group1)
++        Event.objects.create(title='event3', group=group2)
++
++    def test_values_queryset_pickled_query_restored(self):
++        """
++        A query from a values() queryset can be pickled and restored,
++        and the resulting queryset should return dicts (not model instances).
++        """
++        # Create a values queryset with aggregation (GROUP BY)
++        groups_with_counts = Group.objects.values('name').annotate(
++            event_count=models.Count('event')
++        )
++        # Verify original works correctly
++        original_result = list(groups_with_counts)
++        self.assertEqual(len(original_result), 2)
++        self.assertIsInstance(original_result[0], dict)
++
++        # Pickle just the query and restore to a new queryset
++        pickled_query = pickle.dumps(groups_with_counts.query)
++        restored_queryset = Group.objects.all()
++        restored_queryset.query = pickle.loads(pickled_query)
++
++        # The restored queryset should return dicts, not model instances
++        restored_result = list(restored_queryset)
++        self.assertEqual(len(restored_result), 2)
++        self.assertIsInstance(restored_result[0], dict)
++        self.assertIn('name', restored_result[0])
++        self.assertIn('event_count', restored_result[0])
++
++    def test_values_list_queryset_pickled_query_restored(self):
++        """
++        A query from a values_list() queryset can be pickled and restored.
++        Since we can't distinguish values() from values_list() in the Query,
++        it will return dicts, which is better than crashing.
++        """
++        groups = Group.objects.values_list('name')
++        # Pickle just the query and restore to a new queryset
++        pickled_query = pickle.dumps(groups.query)
++        restored_queryset = Group.objects.all()
++        restored_queryset.query = pickle.loads(pickled_query)
++
++        # Should not crash and should return valid data
++        result = list(restored_queryset)
++        self.assertEqual(len(result), 2)
++        # Will return dicts since we can't distinguish from values() in the Query
++        self.assertIsInstance(result[0], dict)
++
++
+ class InLookupTests(TestCase):
+ 
+     @classmethod

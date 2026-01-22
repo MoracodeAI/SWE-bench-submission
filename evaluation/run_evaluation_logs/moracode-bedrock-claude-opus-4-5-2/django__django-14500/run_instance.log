@@ -1,0 +1,123 @@
+2026-01-09 06:03:50,457 - INFO - Creating container for django__django-14500...
+2026-01-09 06:03:50,512 - INFO - Container for django__django-14500 created: 30f72acfe226420c023d3319e84abd654e1e81acefcf77d6868676248d1dd62a
+2026-01-09 06:03:50,639 - INFO - Container for django__django-14500 started: 30f72acfe226420c023d3319e84abd654e1e81acefcf77d6868676248d1dd62a
+2026-01-09 06:03:50,639 - INFO - Intermediate patch for django__django-14500 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14500/patch.diff, now applying to container...
+2026-01-09 06:03:50,768 - INFO - >>>>> Applied Patch:
+Checking patch django/db/migrations/executor.py...
+Checking patch tests/migrations/test_executor.py...
+Applied patch django/db/migrations/executor.py cleanly.
+Applied patch tests/migrations/test_executor.py cleanly.
+
+2026-01-09 06:03:56,979 - INFO - Git diff before:
+diff --git a/django/db/migrations/executor.py b/django/db/migrations/executor.py
+index 57042a8690..6033107fce 100644
+--- a/django/db/migrations/executor.py
++++ b/django/db/migrations/executor.py
+@@ -277,6 +277,8 @@ class MigrationExecutor:
+             all_applied = all(m in applied for m in migration.replaces)
+             if all_applied and key not in applied:
+                 self.recorder.record_applied(*key)
++            elif not all_applied and key in applied:
++                self.recorder.record_unapplied(*key)
+ 
+     def detect_soft_applied(self, project_state, migration):
+         """
+diff --git a/tests/migrations/test_executor.py b/tests/migrations/test_executor.py
+index e61d8f1276..dc6416752d 100644
+--- a/tests/migrations/test_executor.py
++++ b/tests/migrations/test_executor.py
+@@ -852,3 +852,70 @@ class ExecutorUnitTests(SimpleTestCase):
+         plan = executor.migration_plan({a1})
+ 
+         self.assertEqual(plan, [])
++
++
++class SquashedMigrationUnappliedTests(MigrationTestBase):
++    """
++    Tests for squashed migration unapplication tracking.
++    """
++
++    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_squashed"})
++    def test_squashed_migration_marked_unapplied_when_replaced_unapplied(self):
++        """
++        When unapplying a squashed migration, the squash migration itself
++        should also be marked as unapplied if all of its replaced migrations
++        are unapplied.
++        """
++        recorder = MigrationRecorder(connection)
++        # Apply the squashed migration.
++        executor = MigrationExecutor(connection)
++        executor.migrate([("migrations", "0001_squashed_0002")])
++
++        # All three migrations should be marked as applied.
++        applied = recorder.applied_migrations()
++        self.assertIn(("migrations", "0001_initial"), applied)
++        self.assertIn(("migrations", "0002_second"), applied)
++        self.assertIn(("migrations", "0001_squashed_0002"), applied)
++
++        # Rebuild the graph to reflect the new DB state.
++        executor.loader.build_graph()
++        # Unapply all migrations.
++        executor.migrate([("migrations", None)])
++
++        # The squashed migration should also be marked as unapplied.
++        applied = recorder.applied_migrations()
++        self.assertNotIn(("migrations", "0001_initial"), applied)
++        self.assertNotIn(("migrations", "0002_second"), applied)
++        self.assertNotIn(("migrations", "0001_squashed_0002"), applied)
++
++    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations_squashed"})
++    def test_squashed_migration_marked_unapplied_partial_replaced_unapplied(self):
++        """
++        When a squashed migration is marked as applied but not all of its
++        replaced migrations are applied, the squashed migration should be
++        marked as unapplied.
++        """
++        recorder = MigrationRecorder(connection)
++        # Manually mark the squashed migration as applied.
++        recorder.record_applied("migrations", "0001_squashed_0002")
++        # Only mark one of the replaced migrations as applied.
++        recorder.record_applied("migrations", "0001_initial")
++
++        # Now run migrate. The check_replacements method should mark
++        # the squashed migration as unapplied because not all replaced
++        # migrations are applied.
++        executor = MigrationExecutor(connection)
++        executor.migrate([("migrations", "0002_second")], fake=True)
++
++        # The squashed migration should now be marked as unapplied
++        # because not all of its replaced migrations were applied.
++        applied = recorder.applied_migrations()
++        self.assertIn(("migrations", "0001_initial"), applied)
++        self.assertIn(("migrations", "0002_second"), applied)
++        # After applying all replaced migrations, it should be marked as applied
++        self.assertIn(("migrations", "0001_squashed_0002"), applied)
++
++        # Clean up
++        recorder.record_unapplied("migrations", "0001_squashed_0002")
++        recorder.record_unapplied("migrations", "0001_initial")
++        recorder.record_unapplied("migrations", "0002_second")
+2026-01-09 06:03:56,979 - INFO - Eval script for django__django-14500 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14500/eval.sh; copying to container...
+2026-01-09 06:04:02,590 - INFO - Test runtime: 5.57 seconds
+2026-01-09 06:04:02,590 - INFO - Test output for django__django-14500 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14500/test_output.txt
+2026-01-09 06:04:02,645 - INFO - Git diff after:
+diff --git a/django/db/migrations/executor.py b/django/db/migrations/executor.py
+index 57042a8690..6033107fce 100644
+--- a/django/db/migrations/executor.py
++++ b/django/db/migrations/executor.py
+@@ -277,6 +277,8 @@ class MigrationExecutor:
+             all_applied = all(m in applied for m in migration.replaces)
+             if all_applied and key not in applied:
+                 self.recorder.record_applied(*key)
++            elif not all_applied and key in applied:
++                self.recorder.record_unapplied(*key)
+ 
+     def detect_soft_applied(self, project_state, migration):
+         """
+2026-01-09 06:04:02,645 - INFO - Git diff changed after running eval script
+2026-01-09 06:04:02,645 - INFO - Grading answer for django__django-14500...
+2026-01-09 06:04:02,646 - INFO - report: {'django__django-14500': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_migrate_marks_replacement_unapplied (migrations.test_executor.ExecutorTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['If the current state satisfies the given target, do nothing.', 'Minimize unnecessary rollbacks in connected apps.', 'Minimize rollbacks when target has multiple in-app children.', 'test_alter_id_type_with_fk (migrations.test_executor.ExecutorTests)', 'Applying all replaced migrations marks replacement as applied (#24628).', 'An atomic operation is properly rolled back inside a non-atomic', 'Regression test for #22325 - references to a custom user model defined in the', 'executor.detect_soft_applied() detects ManyToManyField tables from an', "Re-planning a full migration of a fully-migrated set doesn't", 'A new squash migration will be marked as applied even if all its', 'Migrations are applied and recorded atomically.', 'Migrations are not recorded if deferred SQL application fails.', 'Although the MigrationExecutor interfaces allows for mixed migration', 'Applying a non-atomic migration works as expected.', '#24129 - Tests callback process', 'Tests running a simple set of migrations.', 'Tests running a squashed migration from zero (should ignore what it replaces)', 'Tests detection of initial migrations already having been applied.', '#26647 - Unrelated applied migrations should be part of the final', '#24123 - All models of apps being unapplied which are', '#24123 - All models of apps already applied which are'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14500: resolved: True
+2026-01-09 06:04:02,646 - INFO - Attempting to stop container sweb.eval.django__django-14500.moracode-run-007...
+2026-01-09 06:04:17,854 - INFO - Attempting to remove container sweb.eval.django__django-14500.moracode-run-007...
+2026-01-09 06:04:17,884 - INFO - Container sweb.eval.django__django-14500.moracode-run-007 removed.

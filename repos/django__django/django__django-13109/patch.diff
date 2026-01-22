@@ -1,0 +1,140 @@
+diff --git a/django/db/models/fields/related.py b/django/db/models/fields/related.py
+index d517d7269b..c2aea9c730 100644
+--- a/django/db/models/fields/related.py
++++ b/django/db/models/fields/related.py
+@@ -914,7 +914,7 @@ class ForeignKey(ForeignObject):
+             return
+ 
+         using = router.db_for_read(self.remote_field.model, instance=model_instance)
+-        qs = self.remote_field.model._default_manager.using(using).filter(
++        qs = self.remote_field.model._base_manager.using(using).filter(
+             **{self.remote_field.field_name: value}
+         )
+         qs = qs.complex_filter(self.get_limit_choices_to())
+diff --git a/tests/model_fields/models.py b/tests/model_fields/models.py
+index a11eb0ba44..9319783730 100644
+--- a/tests/model_fields/models.py
++++ b/tests/model_fields/models.py
+@@ -437,3 +437,26 @@ class UUIDChild(PrimaryKeyUUIDModel):
+ 
+ class UUIDGrandchild(UUIDChild):
+     pass
++
++
++###############################################################################
++# Models for testing ForeignKey validation with custom default manager
++# that filters out some records.
++###############################################################################
++
++
++class ArticleManager(models.Manager):
++    """Manager that filters out archived articles."""
++    def get_queryset(self):
++        return super().get_queryset().filter(archived=False)
++
++
++class Article(models.Model):
++    title = models.CharField(max_length=100)
++    archived = models.BooleanField(default=False)
++    # Use the custom manager as default
++    objects = ArticleManager()
++
++
++class FavoriteArticle(models.Model):
++    article = models.ForeignKey(Article, on_delete=models.CASCADE)
+diff --git a/tests/model_fields/test_foreignkey_validation.py b/tests/model_fields/test_foreignkey_validation.py
+new file mode 100644
+index 0000000000..d1b3047486
+--- /dev/null
++++ b/tests/model_fields/test_foreignkey_validation.py
+@@ -0,0 +1,90 @@
++"""
++Tests for ForeignKey.validate() using the base manager instead of the default manager.
++Regression test for the issue where ForeignKey validation would fail for objects
++that exist in the database but are filtered out by a custom default manager.
++"""
++from django.core.exceptions import ValidationError
++from django.test import TestCase
++
++from .models import Article, FavoriteArticle
++
++
++class ForeignKeyValidationWithBaseManagerTests(TestCase):
++    """
++    ForeignKey.validate() should use the base manager instead of the default
++    manager to check if related objects exist.
++    
++    This is important when a model has a custom default manager that filters
++    out some records (e.g., archived items). The ForeignKey validation should
++    still pass for records that exist in the database but are filtered by the
++    default manager.
++    """
++    
++    def test_foreign_key_validates_using_base_manager(self):
++        """
++        ForeignKey validation should use the base manager, allowing validation
++        of objects that are filtered out by the default manager.
++        """
++        # Create an archived article directly through the base manager
++        archived_article = Article._base_manager.create(
++            title='Archived Article',
++            archived=True
++        )
++        
++        # Verify the archived article is not visible through the default manager
++        self.assertFalse(Article.objects.filter(pk=archived_article.pk).exists())
++        
++        # Verify the archived article is visible through the base manager
++        self.assertTrue(Article._base_manager.filter(pk=archived_article.pk).exists())
++        
++        # Create a FavoriteArticle that references the archived article
++        favorite = FavoriteArticle(article_id=archived_article.pk)
++        
++        # This should NOT raise a ValidationError because the article exists
++        # in the database (even though it's filtered by the default manager)
++        # Before the fix, this would raise:
++        # "article instance with id X does not exist."
++        try:
++            favorite.full_clean()
++        except ValidationError as e:
++            self.fail(
++                f"ForeignKey validation should use base manager, not default manager. "
++                f"Got ValidationError: {e}"
++            )
++
++    def test_foreign_key_validation_still_fails_for_nonexistent_objects(self):
++        """
++        ForeignKey validation should still fail for objects that don't exist
++        in the database at all.
++        """
++        # Create a FavoriteArticle with a non-existent article ID
++        favorite = FavoriteArticle(article_id=999999)
++        
++        # This should raise a ValidationError because the article doesn't exist
++        with self.assertRaises(ValidationError) as cm:
++            favorite.full_clean()
++        
++        self.assertIn('article', cm.exception.message_dict)
++
++    def test_foreign_key_validates_non_archived_article(self):
++        """
++        ForeignKey validation should also work for non-archived articles
++        (which are visible through both default and base manager).
++        """
++        # Create a non-archived article (visible through default manager)
++        article = Article.objects.create(
++            title='Regular Article',
++            archived=False
++        )
++        
++        # Verify the article is visible through the default manager
++        self.assertTrue(Article.objects.filter(pk=article.pk).exists())
++        
++        # Create a FavoriteArticle that references the article
++        favorite = FavoriteArticle(article_id=article.pk)
++        
++        # This should not raise a ValidationError
++        try:
++            favorite.full_clean()
++        except ValidationError as e:
++            self.fail(f"Unexpected ValidationError: {e}")

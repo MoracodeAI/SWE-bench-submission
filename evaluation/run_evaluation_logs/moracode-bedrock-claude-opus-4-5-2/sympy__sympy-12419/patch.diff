@@ -1,0 +1,136 @@
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836e..207d055c4b 100644
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -2,11 +2,12 @@
+ 
+ from functools import wraps
+ 
+-from sympy.core import S, Symbol, Tuple, Integer, Basic, Expr
++from sympy.core import S, Symbol, Tuple, Integer, Basic, Expr, Eq
+ from sympy.core.decorators import call_highest_priority
+ from sympy.core.compatibility import range
+ from sympy.core.sympify import SympifyError, sympify
+ from sympy.functions import conjugate, adjoint
++from sympy.functions.special.tensor_functions import KroneckerDelta
+ from sympy.matrices import ShapeError
+ from sympy.simplify import simplify
+ 
+@@ -476,10 +477,12 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
++        eq = Eq(i, j)
++        if eq is S.true:
+             return S.One
+-        else:
++        elif eq is S.false:
+             return S.Zero
++        return KroneckerDelta(i, j)
+ 
+     def _eval_determinant(self):
+         return S.One
+diff --git a/sympy/matrices/expressions/tests/test_identity_sum.py b/sympy/matrices/expressions/tests/test_identity_sum.py
+new file mode 100644
+index 0000000000..eed0511c19
+--- /dev/null
++++ b/sympy/matrices/expressions/tests/test_identity_sum.py
+@@ -0,0 +1,97 @@
++"""
++Tests for Identity matrix element sum fix.
++
++This addresses the issue where Sum of elements of an identity matrix 
++was incorrectly returning 0 instead of the expected value.
++"""
++from sympy import Symbol, symbols, Sum, KroneckerDelta, S, refine, assuming
++from sympy import Q as Query
++from sympy.matrices import Identity, MatrixSymbol
++
++
++def test_identity_entry_concrete_indices():
++    """Test Identity._entry with concrete (numeric) indices."""
++    I3 = Identity(3)
++    # Diagonal elements should be 1
++    assert I3[0, 0] == 1
++    assert I3[1, 1] == 1
++    assert I3[2, 2] == 1
++    # Off-diagonal elements should be 0
++    assert I3[0, 1] == 0
++    assert I3[1, 0] == 0
++    assert I3[0, 2] == 0
++
++
++def test_identity_entry_symbolic_indices():
++    """Test Identity._entry with symbolic indices returns KroneckerDelta."""
++    n = Symbol('n', integer=True, positive=True)
++    i, j = symbols('i j', integer=True)
++    In = Identity(n)
++    
++    # With symbolic indices, should return KroneckerDelta
++    assert In[i, j] == KroneckerDelta(i, j)
++
++    
++def test_identity_entry_mixed_indices():
++    """Test Identity._entry with one concrete and one symbolic index."""
++    n = Symbol('n', integer=True, positive=True)
++    i = Symbol('i', integer=True)
++    In = Identity(n)
++    
++    # Mixed concrete/symbolic indices
++    assert In[0, i] == KroneckerDelta(0, i)
++    assert In[i, 0] == KroneckerDelta(i, 0)
++
++    
++def test_identity_diagonal_sum():
++    """Test that sum of diagonal elements equals n."""
++    n = Symbol('n', integer=True, positive=True)
++    i = Symbol('i', integer=True)
++    In = Identity(n)
++    
++    # Sum of diagonal elements should be n
++    diag_sum = Sum(In[i, i], (i, 0, n-1)).doit()
++    assert diag_sum == n
++
++
++def test_identity_sum_not_zero():
++    """Test that sum of all elements is not zero (the original bug)."""
++    n = Symbol('n', integer=True, positive=True)
++    i, j = symbols('i j', integer=True)
++    In = Identity(n)
++    
++    # The total sum should NOT be 0 (this was the bug)
++    total_sum = Sum(Sum(In[i, j], (i, 0, n-1)), (j, 0, n-1)).doit()
++    assert total_sum != S.Zero
++
++    
++def test_identity_from_orthogonal_refine():
++    """Test the original issue scenario - testing Identity directly."""
++    n = Symbol('n', integer=True, positive=True)
++    i, j = symbols('i j', integer=True)
++    
++    # Use Identity directly (same result as refine of M.T * M for orthogonal M)
++    e = Identity(n)
++    
++    # Elements should be correct
++    assert e[0, 0] == 1
++    assert e[0, 1] == 0
++    
++    # Diagonal sum should be n  
++    diag_sum = Sum(e[i, i], (i, 0, n-1)).doit()
++    assert diag_sum == n
++    
++    # Total sum should NOT be 0
++    total_sum = Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1)).doit()
++    assert total_sum != S.Zero
++
++    
++def test_identity_symbolic_entry_is_kronecker_delta():
++    """Verify that Identity[i, j] returns KroneckerDelta for symbolic i, j."""
++    n = Symbol('n', integer=True, positive=True)
++    i, j = symbols('i j', integer=True)
++    In = Identity(n)
++    
++    entry = In[i, j]
++    assert isinstance(entry, KroneckerDelta)
++    assert entry == KroneckerDelta(i, j)

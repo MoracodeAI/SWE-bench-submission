@@ -1,0 +1,347 @@
+diff --git a/xarray/core/computation.py b/xarray/core/computation.py
+index 3f7e8f74..13854759 100644
+--- a/xarray/core/computation.py
++++ b/xarray/core/computation.py
+@@ -1857,13 +1857,19 @@ def where(cond, x, y, keep_attrs=None):
+     """
+     if keep_attrs is None:
+         keep_attrs = _get_keep_attrs(default=False)
++
+     if keep_attrs is True:
+         # keep the attributes of x, the second parameter, by default to
+         # be consistent with the `where` method of `DataArray` and `Dataset`
+-        keep_attrs = lambda attrs, context: getattr(x, "attrs", {})
++        # Separately handle attrs for data variables and for coordinates:
++        # - use "override" for apply_ufunc to correctly handle coordinate attrs
++        # - then manually copy x's data variable attrs to the result
++        _keep_attrs = "override"
++    else:
++        _keep_attrs = keep_attrs
+ 
+     # alignment for three arguments is complicated, so don't support it yet
+-    return apply_ufunc(
++    result = apply_ufunc(
+         duck_array_ops.where,
+         cond,
+         x,
+@@ -1871,9 +1877,15 @@ def where(cond, x, y, keep_attrs=None):
+         join="exact",
+         dataset_join="exact",
+         dask="allowed",
+-        keep_attrs=keep_attrs,
++        keep_attrs=_keep_attrs,
+     )
+ 
++    if keep_attrs is True:
++        # Manually set the attrs on the result to x's attrs
++        result.attrs = getattr(x, "attrs", {})
++
++    return result
++
+ 
+ @overload
+ def polyval(
+diff --git a/xarray/tests/test_where_coord_attrs.py b/xarray/tests/test_where_coord_attrs.py
+new file mode 100644
+index 00000000..5a0f95a9
+--- /dev/null
++++ b/xarray/tests/test_where_coord_attrs.py
+@@ -0,0 +1,129 @@
++"""Test for xr.where coordinate attribute preservation with keep_attrs=True."""
++
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray.tests import assert_identical
++
++
++class TestWhereCoordinateAttrs:
++    """Tests for xr.where(..., keep_attrs=True) coordinate attribute preservation.
++
++    Regression tests for GitHub issue where coordinate attributes were being
++    overwritten by variable attributes when using xr.where with keep_attrs=True.
++    """
++
++    def test_where_keep_attrs_preserves_coord_attrs(self):
++        """Test that coordinate attrs are preserved, not overwritten by data attrs."""
++        # Create a DataArray with distinct attrs on data and coordinates
++        data = xr.DataArray(
++            [1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "coord_value"})},
++            attrs={"data_attr": "data_value"},
++        )
++
++        result = xr.where(True, data, data, keep_attrs=True)
++
++        # Check that data attrs come from x
++        assert result.attrs == {"data_attr": "data_value"}
++
++        # Check that coordinate attrs are preserved, NOT overwritten with data attrs
++        assert result.x.attrs == {"coord_attr": "coord_value"}
++        assert "data_attr" not in result.x.attrs
++
++    def test_where_keep_attrs_with_different_coord_attrs(self):
++        """Test with coordinates that have different attrs than the data variable."""
++        time_attrs = {"standard_name": "time", "long_name": "Time"}
++        data_attrs = {"units": "K", "long_name": "Temperature"}
++
++        da = xr.DataArray(
++            np.arange(5),
++            dims=["time"],
++            coords={"time": ("time", np.arange(5), time_attrs)},
++            attrs=data_attrs,
++        )
++
++        result = xr.where(da > 2, da, da * 2, keep_attrs=True)
++
++        # Data variable should have data_attrs
++        assert result.attrs == data_attrs
++
++        # Time coordinate should have time_attrs, not data_attrs
++        assert result.time.attrs == time_attrs
++        assert "units" not in result.time.attrs
++        assert result.time.attrs.get("standard_name") == "time"
++
++    def test_where_keep_attrs_multiple_coords(self):
++        """Test with multiple coordinates each having their own attrs."""
++        x_attrs = {"axis": "X", "units": "m"}
++        y_attrs = {"axis": "Y", "units": "m"}
++        data_attrs = {"long_name": "test data", "units": "kg"}
++
++        da = xr.DataArray(
++            np.arange(6).reshape(2, 3),
++            dims=["x", "y"],
++            coords={
++                "x": ("x", [0, 1], x_attrs),
++                "y": ("y", [10, 20, 30], y_attrs),
++            },
++            attrs=data_attrs,
++        )
++
++        result = xr.where(True, da, da, keep_attrs=True)
++
++        # Check data attrs
++        assert result.attrs == data_attrs
++
++        # Check each coordinate has its own attrs
++        assert result.x.attrs == x_attrs
++        assert result.y.attrs == y_attrs
++
++    def test_where_keep_attrs_false_drops_attrs(self):
++        """Test that keep_attrs=False still drops all attrs as expected."""
++        da = xr.DataArray(
++            [1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "value"})},
++            attrs={"data_attr": "value"},
++        )
++
++        result = xr.where(True, da, da, keep_attrs=False)
++
++        assert result.attrs == {}
++        # With keep_attrs=False, coordinate attrs should also be dropped
++        assert result.x.attrs == {}
++
++    def test_where_keep_attrs_none_uses_default(self):
++        """Test that keep_attrs=None uses the default behavior."""
++        da = xr.DataArray(
++            [1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "value"})},
++            attrs={"data_attr": "value"},
++        )
++
++        result = xr.where(True, da, da, keep_attrs=None)
++
++        # Default should drop attrs
++        assert result.attrs == {}
++
++    def test_where_keep_attrs_with_scalar_inputs(self):
++        """Test that keep_attrs=True with scalar x/y doesn't error."""
++        cond = xr.DataArray([True, False], dims="x", attrs={"attr": "cond"})
++
++        # This should not raise, and attrs should be empty (scalars have no attrs)
++        result = xr.where(cond, 1, 0, keep_attrs=True)
++        assert result.attrs == {}
++
++    def test_where_keep_attrs_existing_test_still_passes(self):
++        """Ensure original test case from test_where_attrs still works."""
++        cond = xr.DataArray([True, False], dims="x", attrs={"attr": "cond"})
++        x = xr.DataArray([1, 1], dims="x", attrs={"attr": "x"})
++        y = xr.DataArray([0, 0], dims="x", attrs={"attr": "y"})
++
++        actual = xr.where(cond, x, y, keep_attrs=True)
++        expected = xr.DataArray([1, 0], dims="x", attrs={"attr": "x"})
++
++        assert_identical(expected, actual)
+diff --git a/xarray/tests/test_where_coordinate_attrs.py b/xarray/tests/test_where_coordinate_attrs.py
+new file mode 100644
+index 00000000..9739c588
+--- /dev/null
++++ b/xarray/tests/test_where_coordinate_attrs.py
+@@ -0,0 +1,163 @@
++"""
++Tests for xr.where coordinate attribute preservation with keep_attrs=True.
++
++This test module is for regression testing the issue where xr.where(..., keep_attrs=True)
++was incorrectly overwriting coordinate attributes with variable attributes.
++
++See: https://github.com/pydata/xarray/issues/7220
++"""
++
++from __future__ import annotations
++
++import numpy as np
++import pytest
++
++import xarray as xr
++from xarray.testing import assert_identical
++
++
++class TestWhereCoordinateAttrs:
++    """Test class for xr.where coordinate attribute preservation."""
++
++    def test_where_keep_attrs_preserves_coordinate_attrs(self) -> None:
++        """Test that xr.where with keep_attrs=True preserves coordinate attributes."""
++        # Create a DataArray with different attrs for data and coordinates
++        data_attrs = {"long_name": "temperature", "units": "K"}
++        time_attrs = {"standard_name": "time", "long_name": "Time"}
++        x_attrs = {"axis": "X", "standard_name": "projection_x_coordinate"}
++
++        time_coord = np.arange(3)
++        x_coord = np.arange(4)
++
++        da = xr.DataArray(
++            data=np.random.rand(3, 4),
++            dims=["time", "x"],
++            coords={
++                "time": ("time", time_coord, time_attrs),
++                "x": ("x", x_coord, x_attrs),
++            },
++            attrs=data_attrs,
++        )
++
++        # Apply xr.where with keep_attrs=True
++        result = xr.where(True, da, da, keep_attrs=True)
++
++        # Check that the data attrs are preserved
++        assert result.attrs == data_attrs
++
++        # Check that coordinate attrs are preserved (this was the bug)
++        assert result.coords["time"].attrs == time_attrs
++        assert result.coords["x"].attrs == x_attrs
++
++    def test_where_keep_attrs_with_different_inputs(self) -> None:
++        """Test xr.where with keep_attrs=True uses x's coordinate attrs."""
++        # Create two DataArrays with different coordinate attrs
++        time_attrs_x = {"description": "from x"}
++        time_attrs_y = {"description": "from y"}
++
++        time_coord = np.arange(3)
++
++        da_x = xr.DataArray(
++            data=np.array([1, 2, 3]),
++            dims=["time"],
++            coords={"time": ("time", time_coord, time_attrs_x)},
++            attrs={"source": "x"},
++        )
++
++        da_y = xr.DataArray(
++            data=np.array([4, 5, 6]),
++            dims=["time"],
++            coords={"time": ("time", time_coord, time_attrs_y)},
++            attrs={"source": "y"},
++        )
++
++        cond = xr.DataArray([True, False, True], dims=["time"])
++
++        # Apply xr.where - should use x's attrs for both data and coordinates
++        result = xr.where(cond, da_x, da_y, keep_attrs=True)
++
++        # Check data attrs come from x
++        assert result.attrs == {"source": "x"}
++        # Check coordinate attrs come from x (not y)
++        assert result.coords["time"].attrs == time_attrs_x
++
++    def test_where_keep_attrs_dataset(self) -> None:
++        """Test xr.where with keep_attrs=True preserves coordinate attrs on Datasets."""
++        data_attrs = {"long_name": "air_temperature", "units": "degK"}
++        coord_attrs = {"standard_name": "time", "long_name": "Time"}
++
++        ds = xr.Dataset(
++            {
++                "air": (
++                    ["time", "lat"],
++                    np.random.rand(3, 2),
++                    data_attrs,
++                )
++            },
++            coords={
++                "time": ("time", np.arange(3), coord_attrs),
++                "lat": ("lat", [0.0, 1.0], {"units": "degrees_north"}),
++            },
++            attrs={"title": "Test dataset"},
++        )
++
++        result = xr.where(True, ds, ds, keep_attrs=True)
++
++        # Check dataset attrs
++        assert result.attrs == {"title": "Test dataset"}
++        # Check data variable attrs
++        assert result["air"].attrs == data_attrs
++        # Check coordinate attrs - this was the bug
++        assert result.coords["time"].attrs == coord_attrs
++        assert result.coords["lat"].attrs == {"units": "degrees_north"}
++
++    def test_where_keep_attrs_false_drops_all_attrs(self) -> None:
++        """Test that xr.where with keep_attrs=False drops all attributes."""
++        da = xr.DataArray(
++            data=[1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "value"})},
++            attrs={"data_attr": "value"},
++        )
++
++        result = xr.where(True, da, da, keep_attrs=False)
++
++        assert result.attrs == {}
++        # Coordinates might or might not have attrs depending on keep_attrs behavior
++
++    def test_where_keep_attrs_none_uses_default(self) -> None:
++        """Test that xr.where with keep_attrs=None uses the default (False)."""
++        da = xr.DataArray(
++            data=[1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "value"})},
++            attrs={"data_attr": "value"},
++        )
++
++        result = xr.where(True, da, da)  # keep_attrs defaults to None -> False
++
++        assert result.attrs == {}
++
++    def test_where_keep_attrs_scalar_inputs(self) -> None:
++        """Test xr.where with keep_attrs=True and scalar x, y values."""
++        cond = xr.DataArray([True, False], dims="x")
++
++        # Scalar inputs - should work without error
++        result = xr.where(cond, 1, 0, keep_attrs=True)
++        assert result.attrs == {}
++
++    def test_where_keep_attrs_mixed_inputs(self) -> None:
++        """Test xr.where with keep_attrs=True with mixed DataArray and scalar."""
++        da = xr.DataArray(
++            data=[1, 2, 3],
++            dims=["x"],
++            coords={"x": ("x", [0, 1, 2], {"coord_attr": "preserved"})},
++            attrs={"data_attr": "preserved"},
++        )
++        cond = xr.DataArray([True, False, True], dims=["x"])
++
++        # x is DataArray, y is scalar
++        result = xr.where(cond, da, 0, keep_attrs=True)
++
++        assert result.attrs == {"data_attr": "preserved"}
++        assert result.coords["x"].attrs == {"coord_attr": "preserved"}

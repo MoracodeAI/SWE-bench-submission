@@ -1,0 +1,61 @@
+2026-01-09 06:25:01,840 - INFO - Creating container for scikit-learn__scikit-learn-13328...
+2026-01-09 06:25:01,890 - INFO - Container for scikit-learn__scikit-learn-13328 created: cd0c37f638241958713df0d95328acad5ee5a32c117f6ab4ece4abf7cc1e5ba1
+2026-01-09 06:25:02,020 - INFO - Container for scikit-learn__scikit-learn-13328 started: cd0c37f638241958713df0d95328acad5ee5a32c117f6ab4ece4abf7cc1e5ba1
+2026-01-09 06:25:02,020 - INFO - Intermediate patch for scikit-learn__scikit-learn-13328 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13328/patch.diff, now applying to container...
+2026-01-09 06:25:02,114 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:34: trailing whitespace.
+    
+/tmp/patch.diff:44: trailing whitespace.
+        
+/tmp/patch.diff:48: trailing whitespace.
+        
+/tmp/patch.diff:51: trailing whitespace.
+        
+/tmp/patch.diff:54: trailing whitespace.
+        
+Checking patch sklearn/linear_model/huber.py...
+Checking patch sklearn/linear_model/tests/test_huber_bool_input.py...
+Applied patch sklearn/linear_model/huber.py cleanly.
+Applied patch sklearn/linear_model/tests/test_huber_bool_input.py cleanly.
+warning: squelched 10 whitespace errors
+warning: 15 lines add whitespace errors.
+
+2026-01-09 06:25:03,126 - INFO - Git diff before:
+diff --git a/sklearn/linear_model/huber.py b/sklearn/linear_model/huber.py
+index 65c686400..6c9566693 100644
+--- a/sklearn/linear_model/huber.py
++++ b/sklearn/linear_model/huber.py
+@@ -251,7 +251,8 @@ class HuberRegressor(LinearModel, RegressorMixin, BaseEstimator):
+         self : object
+         """
+         X, y = check_X_y(
+-            X, y, copy=False, accept_sparse=['csr'], y_numeric=True)
++            X, y, copy=False, accept_sparse=['csr'], y_numeric=True,
++            dtype=np.float64)
+         if sample_weight is not None:
+             sample_weight = np.array(sample_weight)
+             check_consistent_length(y, sample_weight)
+2026-01-09 06:25:03,126 - INFO - Eval script for scikit-learn__scikit-learn-13328 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13328/eval.sh; copying to container...
+2026-01-09 06:25:06,400 - INFO - Test runtime: 3.23 seconds
+2026-01-09 06:25:06,400 - INFO - Test output for scikit-learn__scikit-learn-13328 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/scikit-learn__scikit-learn-13328/test_output.txt
+2026-01-09 06:25:06,443 - INFO - Git diff after:
+diff --git a/sklearn/linear_model/huber.py b/sklearn/linear_model/huber.py
+index 65c686400..6c9566693 100644
+--- a/sklearn/linear_model/huber.py
++++ b/sklearn/linear_model/huber.py
+@@ -251,7 +251,8 @@ class HuberRegressor(LinearModel, RegressorMixin, BaseEstimator):
+         self : object
+         """
+         X, y = check_X_y(
+-            X, y, copy=False, accept_sparse=['csr'], y_numeric=True)
++            X, y, copy=False, accept_sparse=['csr'], y_numeric=True,
++            dtype=np.float64)
+         if sample_weight is not None:
+             sample_weight = np.array(sample_weight)
+             check_consistent_length(y, sample_weight)
+2026-01-09 06:25:06,443 - INFO - Grading answer for scikit-learn__scikit-learn-13328...
+2026-01-09 06:25:06,443 - INFO - report: {'scikit-learn__scikit-learn-13328': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['sklearn/linear_model/tests/test_huber.py::test_huber_bool'], 'failure': []}, 'PASS_TO_PASS': {'success': ['sklearn/linear_model/tests/test_huber.py::test_huber_equals_lr_for_high_epsilon', 'sklearn/linear_model/tests/test_huber.py::test_huber_max_iter', 'sklearn/linear_model/tests/test_huber.py::test_huber_gradient', 'sklearn/linear_model/tests/test_huber.py::test_huber_sample_weights', 'sklearn/linear_model/tests/test_huber.py::test_huber_sparse', 'sklearn/linear_model/tests/test_huber.py::test_huber_scaling_invariant', 'sklearn/linear_model/tests/test_huber.py::test_huber_and_sgd_same_results', 'sklearn/linear_model/tests/test_huber.py::test_huber_warm_start', 'sklearn/linear_model/tests/test_huber.py::test_huber_better_r2_score'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for scikit-learn__scikit-learn-13328: resolved: True
+2026-01-09 06:25:06,444 - INFO - Attempting to stop container sweb.eval.scikit-learn__scikit-learn-13328.moracode-run-007...
+2026-01-09 06:25:21,579 - INFO - Attempting to remove container sweb.eval.scikit-learn__scikit-learn-13328.moracode-run-007...
+2026-01-09 06:25:21,597 - INFO - Container sweb.eval.scikit-learn__scikit-learn-13328.moracode-run-007 removed.

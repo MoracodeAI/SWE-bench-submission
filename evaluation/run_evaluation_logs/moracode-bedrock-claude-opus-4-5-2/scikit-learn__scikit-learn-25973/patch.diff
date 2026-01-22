@@ -1,0 +1,189 @@
+diff --git a/sklearn/feature_selection/_sequential.py b/sklearn/feature_selection/_sequential.py
+index e983c55de7..0da7e6f360 100644
+--- a/sklearn/feature_selection/_sequential.py
++++ b/sklearn/feature_selection/_sequential.py
+@@ -8,12 +8,12 @@ import numpy as np
+ import warnings
+ 
+ from ._base import SelectorMixin
+-from ..base import BaseEstimator, MetaEstimatorMixin, clone
++from ..base import BaseEstimator, MetaEstimatorMixin, clone, is_classifier
+ from ..utils._param_validation import HasMethods, Hidden, Interval, StrOptions
+ from ..utils._param_validation import RealNotInt
+ from ..utils._tags import _safe_tags
+ from ..utils.validation import check_is_fitted
+-from ..model_selection import cross_val_score
++from ..model_selection import cross_val_score, check_cv
+ from ..metrics import get_scorer_names
+ 
+ 
+@@ -273,9 +273,15 @@ class SequentialFeatureSelector(SelectorMixin, MetaEstimatorMixin, BaseEstimator
+ 
+         old_score = -np.inf
+         is_auto_select = self.tol is not None and self.n_features_to_select == "auto"
++
++        # Convert cv to a reusable form using check_cv. This is necessary
++        # because cv may be a generator which would be exhausted after the
++        # first call to cross_val_score.
++        cv = check_cv(self.cv, y, classifier=is_classifier(self.estimator))
++
+         for _ in range(n_iterations):
+             new_feature_idx, new_score = self._get_best_new_feature_score(
+-                cloned_estimator, X, y, current_mask
++                cloned_estimator, X, y, cv, current_mask
+             )
+             if is_auto_select and ((new_score - old_score) < self.tol):
+                 break
+@@ -291,7 +297,7 @@ class SequentialFeatureSelector(SelectorMixin, MetaEstimatorMixin, BaseEstimator
+ 
+         return self
+ 
+-    def _get_best_new_feature_score(self, estimator, X, y, current_mask):
++    def _get_best_new_feature_score(self, estimator, X, y, cv, current_mask):
+         # Return the best new feature and its score to add to the current_mask,
+         # i.e. return the best new feature and its score to add (resp. remove)
+         # when doing forward selection (resp. backward selection).
+@@ -309,7 +315,7 @@ class SequentialFeatureSelector(SelectorMixin, MetaEstimatorMixin, BaseEstimator
+                 estimator,
+                 X_new,
+                 y,
+-                cv=self.cv,
++                cv=cv,
+                 scoring=self.scoring,
+                 n_jobs=self.n_jobs,
+             ).mean()
+diff --git a/sklearn/feature_selection/tests/test_sequential_cv_iterable.py b/sklearn/feature_selection/tests/test_sequential_cv_iterable.py
+new file mode 100644
+index 0000000000..be191b6500
+--- /dev/null
++++ b/sklearn/feature_selection/tests/test_sequential_cv_iterable.py
+@@ -0,0 +1,129 @@
++"""
++Test for SequentialFeatureSelector with cv as an iterable of splits.
++
++This is a regression test for the issue where passing splits from a
++cross-validator (like LeaveOneGroupOut) to SequentialFeatureSelector
++would fail with an IndexError because the generator would be exhausted
++after the first use.
++"""
++import pytest
++import numpy as np
++
++from sklearn.datasets import make_classification
++from sklearn.feature_selection import SequentialFeatureSelector
++from sklearn.neighbors import KNeighborsClassifier
++from sklearn.linear_model import LinearRegression
++from sklearn.model_selection import LeaveOneGroupOut, KFold
++
++
++class TestSequentialFeatureSelectorCVIterable:
++    """Test that SequentialFeatureSelector works with cv as an iterable."""
++
++    def test_cv_iterable_splits_from_leave_one_group_out(self):
++        """Test that passing splits from LeaveOneGroupOut works.
++
++        This is the exact reproduction from the reported issue.
++        """
++        X, y = make_classification(n_samples=100, n_features=10, random_state=42)
++
++        groups = np.zeros_like(y, dtype=int)
++        groups[y.size // 2 :] = 1
++
++        cv = LeaveOneGroupOut()
++        splits = cv.split(X, y, groups=groups)
++
++        clf = KNeighborsClassifier(n_neighbors=5)
++
++        seq = SequentialFeatureSelector(
++            clf, n_features_to_select=5, scoring="accuracy", cv=splits
++        )
++        # This should not raise an IndexError
++        seq.fit(X, y)
++
++        # Verify that the selector actually selected features
++        assert seq.n_features_to_select_ == 5
++        assert seq.support_.sum() == 5
++        assert seq.transform(X).shape == (100, 5)
++
++    def test_cv_iterable_splits_from_kfold(self):
++        """Test that passing splits from KFold works."""
++        X, y = make_classification(n_samples=100, n_features=10, random_state=42)
++
++        cv = KFold(n_splits=3)
++        splits = cv.split(X, y)
++
++        clf = KNeighborsClassifier(n_neighbors=5)
++
++        seq = SequentialFeatureSelector(
++            clf, n_features_to_select=5, scoring="accuracy", cv=splits
++        )
++        seq.fit(X, y)
++
++        assert seq.n_features_to_select_ == 5
++        assert seq.support_.sum() == 5
++
++    def test_cv_iterable_list_of_splits(self):
++        """Test that passing a list of (train, test) tuples works."""
++        X, y = make_classification(n_samples=100, n_features=10, random_state=42)
++
++        # Create a list of splits manually
++        splits = [
++            (np.arange(50, 100), np.arange(0, 50)),
++            (np.arange(0, 50), np.arange(50, 100)),
++        ]
++
++        clf = KNeighborsClassifier(n_neighbors=5)
++
++        seq = SequentialFeatureSelector(
++            clf, n_features_to_select=5, scoring="accuracy", cv=splits
++        )
++        seq.fit(X, y)
++
++        assert seq.n_features_to_select_ == 5
++        assert seq.support_.sum() == 5
++
++    def test_cv_iterable_backward_selection(self):
++        """Test that cv as iterable works with backward selection."""
++        X, y = make_classification(n_samples=100, n_features=10, random_state=42)
++
++        cv = KFold(n_splits=3)
++        splits = cv.split(X, y)
++
++        clf = KNeighborsClassifier(n_neighbors=5)
++
++        seq = SequentialFeatureSelector(
++            clf,
++            n_features_to_select=5,
++            direction="backward",
++            scoring="accuracy",
++            cv=splits,
++        )
++        seq.fit(X, y)
++
++        assert seq.n_features_to_select_ == 5
++        assert seq.support_.sum() == 5
++
++    def test_cv_iterable_gives_same_result_as_cv_object(self):
++        """Test that cv as iterable gives same result as cv object."""
++        X, y = make_classification(n_samples=100, n_features=10, random_state=42)
++
++        cv = KFold(n_splits=3, shuffle=False)
++
++        clf = KNeighborsClassifier(n_neighbors=5)
++
++        # Using cv object directly
++        seq1 = SequentialFeatureSelector(
++            clf, n_features_to_select=5, scoring="accuracy", cv=cv
++        )
++        seq1.fit(X, y)
++
++        # Using splits from cv object (as a list so we can use it twice)
++        splits = list(cv.split(X, y))
++
++        seq2 = SequentialFeatureSelector(
++            clf, n_features_to_select=5, scoring="accuracy", cv=splits
++        )
++        seq2.fit(X, y)
++
++        # Both should select the same features
++        np.testing.assert_array_equal(seq1.support_, seq2.support_)

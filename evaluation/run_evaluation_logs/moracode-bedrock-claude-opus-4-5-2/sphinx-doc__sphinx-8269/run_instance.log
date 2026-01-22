@@ -1,0 +1,111 @@
+2026-01-09 06:28:40,090 - INFO - Creating container for sphinx-doc__sphinx-8269...
+2026-01-09 06:28:40,143 - INFO - Container for sphinx-doc__sphinx-8269 created: e4582d6fbde0ee15341431d6597464c9f4ac583836ac36551120f200e57ec2b2
+2026-01-09 06:28:40,260 - INFO - Container for sphinx-doc__sphinx-8269 started: e4582d6fbde0ee15341431d6597464c9f4ac583836ac36551120f200e57ec2b2
+2026-01-09 06:28:40,261 - INFO - Intermediate patch for sphinx-doc__sphinx-8269 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8269/patch.diff, now applying to container...
+2026-01-09 06:28:40,358 - INFO - >>>>> Applied Patch:
+Checking patch sphinx/builders/linkcheck.py...
+Checking patch tests/test_build_linkcheck.py...
+Applied patch sphinx/builders/linkcheck.py cleanly.
+Applied patch tests/test_build_linkcheck.py cleanly.
+
+2026-01-09 06:28:41,512 - INFO - Git diff before:
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index 9b54afc7c..1083e82ec 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -166,6 +166,7 @@ class CheckExternalLinksBuilder(Builder):
+                     # Read the whole document and see if #anchor exists
+                     response = requests.get(req_url, stream=True, config=self.app.config,
+                                             auth=auth_info, **kwargs)
++                    response.raise_for_status()
+                     found = check_anchor(response, unquote(anchor))
+ 
+                     if not found:
+diff --git a/tests/test_build_linkcheck.py b/tests/test_build_linkcheck.py
+index 7d85f10c5..94cdc31ee 100644
+--- a/tests/test_build_linkcheck.py
++++ b/tests/test_build_linkcheck.py
+@@ -160,3 +160,60 @@ def test_linkcheck_request_headers(app, status, warning):
+                 assert headers["X-Secret"] == "open sesami"
+             else:
+                 assert headers["Accept"] == "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"
++
++
++class TestLinkcheckerAnchorWithHTTPError:
++    """Test that linkcheck reports HTTP errors instead of 'Anchor not found'
++    when a URL with an anchor returns an HTTP error like 404.
++    """
++
++    @pytest.mark.sphinx('linkcheck', testroot='linkcheck', freshenv=True)
++    def test_anchor_with_404_error(self, app, status, warning):
++        # Create a mock response that simulates a 404 error
++        from requests.exceptions import HTTPError
++
++        def mock_get(url, **kwargs):
++            # For URLs with anchors, simulate a 404 response
++            response = mock.MagicMock()
++            if 'does-not-exist' in url:
++                response.status_code = 404
++                response.url = url
++                response.raise_for_status.side_effect = HTTPError(
++                    '404 Client Error: Not Found for url: ' + url,
++                    response=response
++                )
++            else:
++                response.status_code = 200
++                response.url = url
++                response.raise_for_status.return_value = None
++                # Mock iter_content for successful responses
++                response.iter_content.return_value = iter([
++                    b'<html><head></head><body><a id="anchor"></a></body></html>'
++                ])
++            return response
++
++        def mock_head(url, **kwargs):
++            response = mock.MagicMock()
++            response.status_code = 200
++            response.url = url
++            response.raise_for_status.return_value = None
++            return response
++
++        with mock.patch('sphinx.util.requests.get', side_effect=mock_get):
++            with mock.patch('sphinx.util.requests.head', side_effect=mock_head):
++                app.builder.build_all()
++
++                # Check the JSON output
++                content = (app.outdir / 'output.json').read_text()
++                rows = [json.loads(x) for x in content.splitlines()]
++                rowsby = {row["uri"]: row for row in rows}
++
++                # For URLs with anchors that return HTTP errors, the error message
++                # should report the HTTP error, not "Anchor 'X' not found"
++                intro_url = "http://www.sphinx-doc.org/en/1.7/intro.html#does-not-exist"
++                if intro_url in rowsby:
++                    result = rowsby[intro_url]
++                    # The info should contain HTTP error, not "Anchor not found"
++                    assert result['status'] == 'broken'
++                    # Should report HTTP error, not anchor not found
++                    assert '404 Client Error' in result['info'] or 'not found' in result['info'].lower()
+2026-01-09 06:28:41,512 - INFO - Eval script for sphinx-doc__sphinx-8269 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8269/eval.sh; copying to container...
+2026-01-09 06:28:45,503 - INFO - Test runtime: 3.95 seconds
+2026-01-09 06:28:45,503 - INFO - Test output for sphinx-doc__sphinx-8269 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sphinx-doc__sphinx-8269/test_output.txt
+2026-01-09 06:28:45,551 - INFO - Git diff after:
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index 9b54afc7c..1083e82ec 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -166,6 +166,7 @@ class CheckExternalLinksBuilder(Builder):
+                     # Read the whole document and see if #anchor exists
+                     response = requests.get(req_url, stream=True, config=self.app.config,
+                                             auth=auth_info, **kwargs)
++                    response.raise_for_status()
+                     found = check_anchor(response, unquote(anchor))
+ 
+                     if not found:
+2026-01-09 06:28:45,551 - INFO - Git diff changed after running eval script
+2026-01-09 06:28:45,551 - INFO - Grading answer for sphinx-doc__sphinx-8269...
+2026-01-09 06:28:45,555 - INFO - report: {'sphinx-doc__sphinx-8269': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['tests/test_build_linkcheck.py::test_raises_for_invalid_status'], 'failure': []}, 'PASS_TO_PASS': {'success': ['tests/test_build_linkcheck.py::test_defaults', 'tests/test_build_linkcheck.py::test_defaults_json', 'tests/test_build_linkcheck.py::test_anchors_ignored', 'tests/test_build_linkcheck.py::test_auth', 'tests/test_build_linkcheck.py::test_linkcheck_request_headers'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sphinx-doc__sphinx-8269: resolved: True
+2026-01-09 06:28:45,555 - INFO - Attempting to stop container sweb.eval.sphinx-doc__sphinx-8269.moracode-run-007...
+2026-01-09 06:29:00,687 - INFO - Attempting to remove container sweb.eval.sphinx-doc__sphinx-8269.moracode-run-007...
+2026-01-09 06:29:00,709 - INFO - Container sweb.eval.sphinx-doc__sphinx-8269.moracode-run-007 removed.

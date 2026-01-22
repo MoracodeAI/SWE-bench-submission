@@ -1,0 +1,136 @@
+2026-01-09 06:03:10,113 - INFO - Creating container for django__django-14349...
+2026-01-09 06:03:10,250 - INFO - Container for django__django-14349 created: 7600fb7f38bb2082cc51ec37644a1d2d67e408f35c67c89c258bc12800f7be30
+2026-01-09 06:03:10,396 - INFO - Container for django__django-14349 started: 7600fb7f38bb2082cc51ec37644a1d2d67e408f35c67c89c258bc12800f7be30
+2026-01-09 06:03:10,396 - INFO - Intermediate patch for django__django-14349 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14349/patch.diff, now applying to container...
+2026-01-09 06:03:10,522 - INFO - >>>>> Applied Patch:
+Checking patch django/core/validators.py...
+Checking patch tests/validators/tests.py...
+Applied patch django/core/validators.py cleanly.
+Applied patch tests/validators/tests.py cleanly.
+
+2026-01-09 06:03:18,425 - INFO - Git diff before:
+diff --git a/django/core/validators.py b/django/core/validators.py
+index a385819510..cf2154bfc6 100644
+--- a/django/core/validators.py
++++ b/django/core/validators.py
+@@ -105,8 +105,13 @@ class URLValidator(RegexValidator):
+         scheme = value.split('://')[0].lower()
+         if scheme not in self.schemes:
+             raise ValidationError(self.message, code=self.code, params={'value': value})
+-
+         # Then check full URL
++        # Reject URLs containing newline (\n, \r) or tab (\t) characters.
++        # Python 3.10+ with bpo-43882 fix strips these characters from URLs
++        # before splitting, so they wouldn't be rejected by the regex.
++        if any(c in value for c in '\n\r\t'):
++            raise ValidationError(self.message, code=self.code, params={'value': value})
++
+         try:
+             super().__call__(value)
+         except ValidationError as e:
+diff --git a/tests/validators/tests.py b/tests/validators/tests.py
+index d6d013c026..2c4909555c 100644
+--- a/tests/validators/tests.py
++++ b/tests/validators/tests.py
+@@ -513,6 +513,71 @@ class TestValidatorEquality(TestCase):
+         )
+ 
+ 
++class URLValidatorNewlineTabTests(SimpleTestCase):
++    """
++    Test that URLValidator rejects URLs containing newline (\n, \r) or tab (\t)
++    characters. This is a fix for bpo-43882 compatibility - Python 3.10+ strips
++    these characters from URLs before splitting, so they must be rejected early.
++    """
++
++    def test_url_with_trailing_newline(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/\n')
++
++    def test_url_with_trailing_carriage_return(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/\r')
++
++    def test_url_with_trailing_tab(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/\t')
++
++    def test_url_with_newline_in_path(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/foo\nbar')
++
++    def test_url_with_carriage_return_in_path(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/foo\rbar')
++
++    def test_url_with_tab_in_path(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://www.djangoproject.com/foo\tbar')
++
++    def test_ipv6_url_with_trailing_newline(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://[::ffff:192.9.5.5]\n')
++
++    def test_ipv6_url_with_trailing_carriage_return(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://[::ffff:192.9.5.5]\r')
++
++    def test_ipv6_url_with_trailing_tab(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('http://[::ffff:192.9.5.5]\t')
++
++    def test_url_with_newline_before_scheme(self):
++        validator = URLValidator()
++        with self.assertRaises(ValidationError):
++            validator('\nhttp://www.djangoproject.com/')
++
++    def test_valid_url_without_special_chars(self):
++        """Valid URLs without newlines/tabs should still work."""
++        validator = URLValidator()
++        # Should not raise any exception
++        validator('http://www.djangoproject.com/')
++        validator('http://[::ffff:192.9.5.5]/')
++
++
+ class DeprecationTests(SimpleTestCase):
+     @ignore_warnings(category=RemovedInDjango41Warning)
+     def test_whitelist(self):
+2026-01-09 06:03:18,425 - INFO - Eval script for django__django-14349 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14349/eval.sh; copying to container...
+2026-01-09 06:03:23,413 - INFO - Test runtime: 4.95 seconds
+2026-01-09 06:03:23,413 - INFO - Test output for django__django-14349 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-14349/test_output.txt
+2026-01-09 06:03:23,460 - INFO - Git diff after:
+diff --git a/django/core/validators.py b/django/core/validators.py
+index a385819510..cf2154bfc6 100644
+--- a/django/core/validators.py
++++ b/django/core/validators.py
+@@ -105,8 +105,13 @@ class URLValidator(RegexValidator):
+         scheme = value.split('://')[0].lower()
+         if scheme not in self.schemes:
+             raise ValidationError(self.message, code=self.code, params={'value': value})
+-
+         # Then check full URL
++        # Reject URLs containing newline (\n, \r) or tab (\t) characters.
++        # Python 3.10+ with bpo-43882 fix strips these characters from URLs
++        # before splitting, so they wouldn't be rejected by the regex.
++        if any(c in value for c in '\n\r\t'):
++            raise ValidationError(self.message, code=self.code, params={'value': value})
++
+         try:
+             super().__call__(value)
+         except ValidationError as e:
+2026-01-09 06:03:23,460 - INFO - Git diff changed after running eval script
+2026-01-09 06:03:23,460 - INFO - Grading answer for django__django-14349...
+2026-01-09 06:03:23,460 - INFO - report: {'django__django-14349': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_validators (validators.tests.TestValidators)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_domain_whitelist (validators.tests.DeprecationTests)', 'test_domain_whitelist_access_warning (validators.tests.DeprecationTests)', 'test_domain_whitelist_set_warning (validators.tests.DeprecationTests)', 'test_whitelist (validators.tests.DeprecationTests)', 'test_whitelist_warning (validators.tests.DeprecationTests)', 'test_basic_equality (validators.tests.TestValidatorEquality)', 'test_decimal_equality (validators.tests.TestValidatorEquality)', 'test_email_equality (validators.tests.TestValidatorEquality)', 'test_file_extension_equality (validators.tests.TestValidatorEquality)', 'test_prohibit_null_characters_validator_equality (validators.tests.TestValidatorEquality)', 'test_regex_equality (validators.tests.TestValidatorEquality)', 'test_regex_equality_blank (validators.tests.TestValidatorEquality)', 'test_regex_equality_nocache (validators.tests.TestValidatorEquality)', 'test_max_length_validator_message (validators.tests.TestValidators)', 'test_message_dict (validators.tests.TestValidators)', 'test_message_list (validators.tests.TestValidators)', 'test_regex_validator_flags (validators.tests.TestValidators)', 'test_single_message (validators.tests.TestValidators)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-14349: resolved: True
+2026-01-09 06:03:23,461 - INFO - Attempting to stop container sweb.eval.django__django-14349.moracode-run-007...
+2026-01-09 06:03:38,609 - INFO - Attempting to remove container sweb.eval.django__django-14349.moracode-run-007...
+2026-01-09 06:03:38,638 - INFO - Container sweb.eval.django__django-14349.moracode-run-007 removed.

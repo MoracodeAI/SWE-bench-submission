@@ -1,0 +1,226 @@
+diff --git a/django/db/migrations/operations/models.py b/django/db/migrations/operations/models.py
+index c120f5d32d..ea324bf3f2 100644
+--- a/django/db/migrations/operations/models.py
++++ b/django/db/migrations/operations/models.py
+@@ -480,6 +480,17 @@ class AlterTogetherOptionOperation(ModelOptionOperation):
+     def option_value(self):
+         return getattr(self, self.option_name)
+ 
++    def reduce(self, operation, app_label):
++        if (
++            isinstance(operation, AlterTogetherOptionOperation) and
++            self.name_lower == operation.name_lower and
++            not isinstance(operation, self.__class__)
++        ):
++            # Different AlterTogetherOptionOperation subclasses for the same
++            # model can be reordered (they don't affect each other).
++            return True
++        return super().reduce(operation, app_label)
++
+     def deconstruct(self):
+         kwargs = {
+             'name': self.name,
+diff --git a/tests/migrations/test_optimizer_alter_together.py b/tests/migrations/test_optimizer_alter_together.py
+new file mode 100644
+index 0000000000..413544b154
+--- /dev/null
++++ b/tests/migrations/test_optimizer_alter_together.py
+@@ -0,0 +1,198 @@
++"""
++Tests for optimizing multiple AlterFooTogether (AlterUniqueTogether and
++AlterIndexTogether) operations into one.
++"""
++from django.db import migrations, models
++from django.db.migrations.optimizer import MigrationOptimizer
++from django.db.migrations.serializer import serializer_factory
++from django.test import SimpleTestCase
++
++
++class AlterFooTogetherOptimizationTests(SimpleTestCase):
++    """
++    Tests for optimizing multiple AlterFooTogether operations.
++
++    When model constraints change and a field is altered in between, the
++    autodetector generates:
++    1. AlterFooTogether(set()) - to remove old constraints
++    2. Field operations
++    3. AlterFooTogether(new_value) - to add new constraints
++
++    If there are no field alterations in between (i.e., the operations are
++    adjacent), they can be optimized into a single operation.
++    """
++
++    def optimize(self, operations, app_label='migrations'):
++        """
++        Handy shortcut for getting results + number of loops
++        """
++        optimizer = MigrationOptimizer()
++        return optimizer.optimize(operations, app_label), optimizer._iterations
++
++    def serialize(self, value):
++        return serializer_factory(value).serialize()[0]
++
++    def assertOptimizesTo(self, operations, expected, app_label='migrations'):
++        result, iterations = self.optimize(operations, app_label)
++        result = [self.serialize(f) for f in result]
++        expected = [self.serialize(f) for f in expected]
++        self.assertEqual(expected, result)
++
++    def test_alter_alter_unique_together(self):
++        """
++        Two AlterUniqueTogether operations should collapse into the second.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_alter_index_together(self):
++        """
++        Two AlterIndexTogether operations should collapse into the second.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterIndexTogether("Foo", set()),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_unique_together_alter_index_together_reorder(self):
++        """
++        AlterUniqueTogether and AlterIndexTogether for the same model
++        can be reordered so that operations of the same type can be collapsed.
++        """
++        # The issue from the ticket: these 4 operations should be optimized to 2
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterIndexTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_foo_together_different_models(self):
++        """
++        AlterFooTogether operations for different models should not be optimized.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Bar", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Bar", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_foo_together_reorder_different_models(self):
++        """
++        AlterUniqueTogether and AlterIndexTogether for different models
++        can still be optimized when operations of the same type and model
++        can eventually find each other after reordering.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterIndexTogether("Bar", set()),
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Bar", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Bar", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_unique_then_index_together_same_model(self):
++        """
++        Test that AlterUniqueTogether followed by AlterIndexTogether
++        on the same model both remain (they don't collapse).
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_multiple_alter_unique_together_collapse(self):
++        """
++        Multiple AlterUniqueTogether for the same model should collapse to the last.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Foo", {("a",)}),
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_multiple_alter_index_together_collapse(self):
++        """
++        Multiple AlterIndexTogether for the same model should collapse to the last.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterIndexTogether("Foo", set()),
++                migrations.AlterIndexTogether("Foo", {("a",)}),
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++            [
++                migrations.AlterIndexTogether("Foo", {("a", "b")}),
++            ],
++        )
++
++    def test_alter_together_with_delete_model(self):
++        """
++        AlterFooTogether followed by DeleteModel should collapse.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterIndexTogether("Foo", set()),
++                migrations.DeleteModel("Foo"),
++            ],
++            [
++                migrations.DeleteModel("Foo"),
++            ],
++        )
++
++    def test_complex_alter_together_scenario(self):
++        """
++        Test a more complex scenario with interleaved operations.
++        """
++        self.assertOptimizesTo(
++            [
++                migrations.AlterUniqueTogether("Foo", set()),
++                migrations.AlterIndexTogether("Foo", set()),
++                migrations.AlterUniqueTogether("Foo", {("col1",)}),
++                migrations.AlterIndexTogether("Foo", {("col2",)}),
++            ],
++            [
++                migrations.AlterUniqueTogether("Foo", {("col1",)}),
++                migrations.AlterIndexTogether("Foo", {("col2",)}),
++            ],
++        )

@@ -1,0 +1,69 @@
+diff --git a/django/core/handlers/exception.py b/django/core/handlers/exception.py
+index 98fb46083a..f259fa3621 100644
+--- a/django/core/handlers/exception.py
++++ b/django/core/handlers/exception.py
+@@ -31,7 +31,10 @@ def convert_exception_to_response(get_response):
+     no middleware leaks an exception and that the next middleware in the stack
+     can rely on getting a response instead of an exception.
+     """
+-    if asyncio.iscoroutinefunction(get_response):
++    if asyncio.iscoroutinefunction(get_response) or (
++        hasattr(get_response, '_is_coroutine') and
++        get_response._is_coroutine is asyncio.coroutines._is_coroutine
++    ):
+         @wraps(get_response)
+         async def inner(request):
+             try:
+diff --git a/tests/deprecation/test_middleware_mixin.py b/tests/deprecation/test_middleware_mixin.py
+index c90aeb8360..eafc8708c7 100644
+--- a/tests/deprecation/test_middleware_mixin.py
++++ b/tests/deprecation/test_middleware_mixin.py
+@@ -11,7 +11,8 @@ from django.middleware.cache import (
+ )
+ from django.middleware.common import CommonMiddleware
+ from django.middleware.security import SecurityMiddleware
+-from django.test import SimpleTestCase
++from django.http.response import HttpResponseBase
++from django.test import SimpleTestCase, override_settings
+ from django.utils.deprecation import MiddlewareMixin, RemovedInDjango40Warning
+ 
+ 
+@@ -78,3 +79,38 @@ class MiddlewareMixinTests(SimpleTestCase):
+ 
+         self.assertEqual(len(threads_and_connections), 4)
+         self.assertEqual(len(set(threads_and_connections)), 1)
++
++
++class ProcessResponseMiddleware(MiddlewareMixin):
++    """Middleware that records the response type in process_response."""
++    response_type = None
++
++    def process_response(self, request, response):
++        ProcessResponseMiddleware.response_type = type(response)
++        return response
++
++
++class MiddlewareMixinAsyncTests(SimpleTestCase):
++    """
++    Tests for MiddlewareMixin behavior in async (ASGI) context.
++    """
++
++    @override_settings(
++        ROOT_URLCONF='handlers.urls',
++        MIDDLEWARE=['deprecation.test_middleware_mixin.ProcessResponseMiddleware'],
++    )
++    async def test_process_response_receives_httpresponse_not_coroutine(self):
++        """
++        The process_response() method of a MiddlewareMixin-based middleware
++        that is first in the list should receive an HttpResponse object,
++        not a coroutine.
++        """
++        ProcessResponseMiddleware.response_type = None
++        response = await self.async_client.get('/regular/')
++        self.assertEqual(response.status_code, 200)
++        # The key assertion: response type should be HttpResponseBase subclass,
++        # not coroutine
++        self.assertTrue(
++            issubclass(ProcessResponseMiddleware.response_type, HttpResponseBase),
++            f"Expected HttpResponseBase subclass, got {ProcessResponseMiddleware.response_type}"
++        )

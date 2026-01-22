@@ -1,0 +1,95 @@
+diff --git a/pylint/config/__init__.py b/pylint/config/__init__.py
+index 84774d0e3..19fb205b7 100644
+--- a/pylint/config/__init__.py
++++ b/pylint/config/__init__.py
+@@ -63,7 +63,11 @@ if "PYLINTHOME" in os.environ:
+ elif USER_HOME == "~":
+     PYLINT_HOME = ".pylint.d"
+ else:
+-    PYLINT_HOME = os.path.join(USER_HOME, ".pylint.d")
++    # Folder for XDG compliant data storage
++    if "XDG_DATA_HOME" in os.environ:
++        PYLINT_HOME = os.path.join(os.environ["XDG_DATA_HOME"], "pylint")
++    else:
++        PYLINT_HOME = os.path.join(USER_HOME, ".local", "share", "pylint")
+ 
+ 
+ def _get_pdata_path(base_name, recurs):
+@@ -110,8 +114,9 @@ ENV_HELP = (
+ The following environment variables are used:
+     * PYLINTHOME
+     Path to the directory where persistent data for the run will be stored. If
+-not found, it defaults to ~/.pylint.d/ or .pylint.d (in the current working
+-directory).
++not found, it defaults to $XDG_DATA_HOME/pylint if $XDG_DATA_HOME is set,
++otherwise ~/.local/share/pylint, or .pylint.d (in the current working
++directory) if the home directory cannot be determined.
+     * PYLINTRC
+     Path to the configuration file. See the documentation for the method used
+ to search for configuration file.
+diff --git a/tests/lint/unittest_lint.py b/tests/lint/unittest_lint.py
+index 004c29281..cfde55adb 100644
+--- a/tests/lint/unittest_lint.py
++++ b/tests/lint/unittest_lint.py
+@@ -839,3 +839,61 @@ def test_by_module_statement_value(init_linter):
+         # Check that the by_module "statement" is equal to the global "statement"
+         # computed for that module
+         assert module_stats["statement"] == linter2.stats["statement"]
++
++
++class TestPylintHomeXDGCompliance:
++    """Test XDG Base Directory Specification compliance for PYLINT_HOME."""
++
++    @pytest.fixture(autouse=True)
++    def _cleanup_env(self):
++        """Cleanup environment variables before and after each test."""
++        # Store original values
++        original_pylinthome = os.environ.get("PYLINTHOME")
++        original_xdg_data_home = os.environ.get("XDG_DATA_HOME")
++
++        # Remove the env vars before test
++        os.environ.pop("PYLINTHOME", None)
++        os.environ.pop("XDG_DATA_HOME", None)
++
++        yield
++
++        # Restore original values after test
++        os.environ.pop("PYLINTHOME", None)
++        os.environ.pop("XDG_DATA_HOME", None)
++        if original_pylinthome is not None:
++            os.environ["PYLINTHOME"] = original_pylinthome
++        if original_xdg_data_home is not None:
++            os.environ["XDG_DATA_HOME"] = original_xdg_data_home
++        reload(config)
++
++    def test_pylint_home_defaults_to_xdg_data_home(self):
++        """Test that PYLINT_HOME defaults to $XDG_DATA_HOME/pylint."""
++        xdg_data_home = tempfile.mkdtemp("xdg-data-home")
++        try:
++            os.environ["XDG_DATA_HOME"] = xdg_data_home
++            reload(config)
++            expected = os.path.join(xdg_data_home, "pylint")
++            assert config.PYLINT_HOME == expected
++        finally:
++            rmtree(xdg_data_home, ignore_errors=True)
++
++    def test_pylint_home_fallback_to_local_share(self):
++        """Test that PYLINT_HOME falls back to ~/.local/share/pylint without XDG_DATA_HOME."""
++        with fake_home():
++            reload(config)
++            uhome = os.path.expanduser("~")
++            expected = os.path.join(uhome, ".local", "share", "pylint")
++            assert config.PYLINT_HOME == expected
++
++    def test_pylinthome_env_var_takes_precedence(self):
++        """Test that PYLINTHOME env var takes precedence over XDG_DATA_HOME."""
++        xdg_data_home = tempfile.mkdtemp("xdg-data-home")
++        pylint_home = tempfile.mkdtemp("pylint-home")
++        try:
++            os.environ["XDG_DATA_HOME"] = xdg_data_home
++            os.environ["PYLINTHOME"] = pylint_home
++            reload(config)
++            assert config.PYLINT_HOME == pylint_home
++        finally:
++            rmtree(xdg_data_home, ignore_errors=True)
++            rmtree(pylint_home, ignore_errors=True)

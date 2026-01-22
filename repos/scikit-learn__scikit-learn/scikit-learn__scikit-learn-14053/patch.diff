@@ -1,0 +1,104 @@
+diff --git a/sklearn/tree/export.py b/sklearn/tree/export.py
+index 1fe11e596a..a8e2a5b422 100644
+--- a/sklearn/tree/export.py
++++ b/sklearn/tree/export.py
+@@ -890,7 +890,8 @@ def export_text(decision_tree, feature_names=None, max_depth=10,
+         value_fmt = "{}{} value: {}\n"
+ 
+     if feature_names:
+-        feature_names_ = [feature_names[i] for i in tree_.feature]
++        feature_names_ = [feature_names[i] if i != _tree.TREE_UNDEFINED else None
++                         for i in tree_.feature]
+     else:
+         feature_names_ = ["feature_{}".format(i) for i in tree_.feature]
+ 
+diff --git a/sklearn/tree/tests/test_export_single_feature.py b/sklearn/tree/tests/test_export_single_feature.py
+new file mode 100644
+index 0000000000..1cf8bfe5fd
+--- /dev/null
++++ b/sklearn/tree/tests/test_export_single_feature.py
+@@ -0,0 +1,84 @@
++"""
++Test for export_text with single feature (regression test for IndexError bug).
++"""
++from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
++from sklearn.tree import export_text
++from sklearn.datasets import load_iris
++import numpy as np
++
++
++class TestExportTextSingleFeature:
++    """Test export_text with single feature to ensure no IndexError is raised."""
++
++    def test_export_text_single_feature_with_feature_names(self):
++        """Test export_text when tree has single feature and feature_names is provided.
++
++        Non-regression test for:
++        https://github.com/scikit-learn/scikit-learn/issues/XXXXX
++        IndexError: list index out of range in export_text when the tree
++        only has one feature.
++        """
++        X, y = load_iris(return_X_y=True)
++        X = X[:, 0].reshape(-1, 1)
++
++        tree = DecisionTreeClassifier()
++        tree.fit(X, y)
++
++        # This should not raise IndexError
++        tree_text = export_text(tree, feature_names=['sepal_length'])
++
++        # Basic sanity checks on output
++        assert isinstance(tree_text, str)
++        assert 'sepal_length' in tree_text
++        assert 'class:' in tree_text
++
++    def test_export_text_single_feature_without_feature_names(self):
++        """Test export_text when tree has single feature and no feature_names."""
++        X, y = load_iris(return_X_y=True)
++        X = X[:, 0].reshape(-1, 1)
++
++        tree = DecisionTreeClassifier()
++        tree.fit(X, y)
++
++        # This should work without raising any error
++        tree_text = export_text(tree)
++
++        # Basic sanity checks on output
++        assert isinstance(tree_text, str)
++        assert 'feature_0' in tree_text
++        assert 'class:' in tree_text
++
++    def test_export_text_single_feature_regressor(self):
++        """Test export_text with single feature for DecisionTreeRegressor."""
++        X, y = load_iris(return_X_y=True)
++        X = X[:, 0].reshape(-1, 1)
++        # Use target as continuous
++        y = y.astype(float)
++
++        tree = DecisionTreeRegressor(max_depth=3)
++        tree.fit(X, y)
++
++        # This should not raise IndexError
++        tree_text = export_text(tree, feature_names=['sepal_length'])
++
++        # Basic sanity checks on output
++        assert isinstance(tree_text, str)
++        assert 'sepal_length' in tree_text
++        assert 'value:' in tree_text
++
++    def test_export_text_single_feature_simple_case(self):
++        """Test export_text with a very simple single feature case."""
++        # Simple case where tree has only a few nodes
++        X = np.array([[0], [1], [2], [3], [4], [5]])
++        y = np.array([0, 0, 0, 1, 1, 1])
++
++        tree = DecisionTreeClassifier(max_depth=1)
++        tree.fit(X, y)
++
++        # This should not raise IndexError
++        tree_text = export_text(tree, feature_names=['my_feature'])
++
++        # Basic sanity checks on output
++        assert isinstance(tree_text, str)
++        assert 'my_feature' in tree_text
++        assert 'class:' in tree_text

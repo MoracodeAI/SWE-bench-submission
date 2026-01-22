@@ -1,0 +1,86 @@
+diff --git a/django/db/migrations/serializer.py b/django/db/migrations/serializer.py
+index 7d226955d5..13ad43af79 100644
+--- a/django/db/migrations/serializer.py
++++ b/django/db/migrations/serializer.py
+@@ -8,6 +8,7 @@ import math
+ import re
+ import types
+ import uuid
++from importlib import import_module
+ 
+ from django.conf import SettingsReference
+ from django.db import models
+@@ -95,7 +96,19 @@ class DeconstructableSerializer(BaseSerializer):
+             imports = {"from django.db import models"}
+             name = "models.%s" % name
+         else:
+-            imports = {"import %s" % module}
++            # Handle nested classes (e.g., "module.Outer.Inner" path)
++            # by finding the actual importable module.
++            module_parts = module.split(".")
++            for i in range(len(module_parts), 0, -1):
++                try:
++                    import_module(".".join(module_parts[:i]))
++                    # Found the actual module - use it for the import
++                    imports = {"import %s" % ".".join(module_parts[:i])}
++                    break
++                except ImportError:
++                    continue
++            else:
++                imports = {"import %s" % module}
+             name = path
+         return name, imports
+ 
+diff --git a/tests/migrations/test_writer.py b/tests/migrations/test_writer.py
+index ca924f35ec..54ecc20054 100644
+--- a/tests/migrations/test_writer.py
++++ b/tests/migrations/test_writer.py
+@@ -747,3 +747,48 @@ class WriterTests(SimpleTestCase):
+     def test_register_non_serializer(self):
+         with self.assertRaisesMessage(ValueError, "'TestModel1' must inherit from 'BaseSerializer'."):
+             MigrationWriter.register_serializer(complex, TestModel1)
++
++
++class NestedClassSerializationTests(SimpleTestCase):
++    """
++    Tests for serialization of nested/inner classes to ensure
++    makemigrations produces correct paths.
++    """
++
++    def test_serialize_nested_class_path(self):
++        """
++        Nested classes should have import pointing to the actual module,
++        not the outer class.
++        
++        Regression test for: makemigrations produces incorrect path for inner classes
++        """
++        # Define an outer class with a nested field class
++        class Outer:
++            class Inner(models.CharField):
++                pass
++
++        # Create field instance
++        field = Outer.Inner(max_length=20)
++        string, imports = MigrationWriter.serialize(field)
++
++        # The serialized string should contain the full path including Outer
++        self.assertIn('Outer.Inner', string)
++        # The import should be for the module, not 'migrations.test_writer.Outer'
++        self.assertEqual(imports, {'import migrations.test_writer'})
++
++    def test_serialize_nested_enum_class(self):
++        """
++        Test serialization of a nested enum class (as would be used as an
++        argument to fields like django-enumfields' EnumField).
++        """
++        class Thing:
++            class State(enum.Enum):
++                on = 'on'
++                off = 'off'
++
++        # Test that nested enum classes serialize with full path
++        string, imports = MigrationWriter.serialize(Thing.State.on)
++        # The serialized enum reference should include the full path through Thing
++        self.assertIn('Thing.State', string)
++        # The import should be for the module only, not 'migrations.test_writer.Thing'
++        self.assertEqual(imports, {'import migrations.test_writer'})

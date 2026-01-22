@@ -1,0 +1,112 @@
+diff --git a/sympy/printing/mathematica.py b/sympy/printing/mathematica.py
+index ea7e3a2d94..806ac3e994 100644
+--- a/sympy/printing/mathematica.py
++++ b/sympy/printing/mathematica.py
+@@ -116,6 +116,12 @@ def _print_Derivative(self, expr):
+         dvars = [i[0] if i[1] == 1 else i for i in expr.variable_count]
+         return "Hold[D[" + ', '.join(self.doprint(a) for a in [dexpr] + dvars) + "]]"
+ 
++    def _print_Max(self, expr):
++        return "Max[%s]" % self.stringify(expr.args, ", ")
++
++    def _print_Min(self, expr):
++        return "Min[%s]" % self.stringify(expr.args, ", ")
++
+ 
+ def mathematica_code(expr, **settings):
+     r"""Converts an expr to a string of the Wolfram Mathematica code
+diff --git a/sympy/printing/tests/test_mathematica_max_min.py b/sympy/printing/tests/test_mathematica_max_min.py
+new file mode 100644
+index 0000000000..56df4c7f97
+--- /dev/null
++++ b/sympy/printing/tests/test_mathematica_max_min.py
+@@ -0,0 +1,89 @@
++"""Tests for Max and Min functions in mathematica_code printer"""
++
++from sympy.core import symbols
++from sympy.functions import Max, Min
++from sympy import mathematica_code as mcode
++
++
++x, y, z = symbols('x,y,z')
++
++
++class TestMathematicaMaxMin:
++    """Test class for Max and Min functions in mathematica_code printer
++    
++    Note: Max and Min in SymPy internally sort/reorder their arguments,
++    so we test for the actual output that SymPy produces.
++    """
++
++    def test_Max_simple(self):
++        """Test Max with simple arguments - outputs square brackets"""
++        # Note: arguments are internally sorted by SymPy
++        assert mcode(Max(x, 2)) == "Max[2, x]"
++        assert mcode(Max(2, x)) == "Max[2, x]"
++
++    def test_Max_multiple_args(self):
++        """Test Max with multiple arguments"""
++        assert mcode(Max(x, y, z)) == "Max[x, y, z]"
++        # Pure numeric Max is evaluated by SymPy
++        assert mcode(Max(1, 2, 3)) == "3"
++
++    def test_Max_nested(self):
++        """Test nested Max expressions - SymPy flattens these"""
++        # SymPy flattens Max(x, Max(y, z)) to Max(x, y, z)
++        assert mcode(Max(x, Max(y, z))) == "Max[x, y, z]"
++
++    def test_Min_simple(self):
++        """Test Min with simple arguments - outputs square brackets"""
++        # Note: arguments are internally sorted by SymPy
++        assert mcode(Min(x, 2)) == "Min[2, x]"
++        assert mcode(Min(2, x)) == "Min[2, x]"
++
++    def test_Min_multiple_args(self):
++        """Test Min with multiple arguments"""
++        assert mcode(Min(x, y, z)) == "Min[x, y, z]"
++        # Pure numeric Min is evaluated by SymPy
++        assert mcode(Min(1, 2, 3)) == "1"
++
++    def test_Min_nested(self):
++        """Test nested Min expressions - SymPy flattens these"""
++        # SymPy flattens Min(x, Min(y, z)) to Min(x, y, z)
++        assert mcode(Min(x, Min(y, z))) == "Min[x, y, z]"
++
++    def test_Max_Min_combined(self):
++        """Test combined Max and Min expressions - these are not flattened"""
++        assert mcode(Max(x, Min(y, z))) == "Max[x, Min[y, z]]"
++        assert mcode(Min(x, Max(y, z))) == "Min[x, Max[y, z]]"
++
++
++# Also provide standard test functions for pytest discovery
++def test_Max():
++    """Test Max function generates valid Mathematica code with square brackets"""
++    # The key fix: Max should use square brackets [] not parentheses ()
++    result = mcode(Max(x, 2))
++    assert "[" in result and "]" in result, f"Expected square brackets in {result}"
++    assert "(" not in result or result.index("[") < result.index("("), f"Square brackets should be primary: {result}"
++    assert result == "Max[2, x]"
++    
++    assert mcode(Max(x, y)) == "Max[x, y]"
++    assert mcode(Max(x, y, z)) == "Max[x, y, z]"
++
++
++def test_Min():
++    """Test Min function generates valid Mathematica code with square brackets"""
++    # The key fix: Min should use square brackets [] not parentheses ()
++    result = mcode(Min(x, 2))
++    assert "[" in result and "]" in result, f"Expected square brackets in {result}"
++    assert result == "Min[2, x]"
++    
++    assert mcode(Min(x, y)) == "Min[x, y]"
++    assert mcode(Min(x, y, z)) == "Min[x, y, z]"
++
++
++def test_Max_Min_nested():
++    """Test nested Max and Min functions use correct Mathematica syntax"""
++    # SymPy flattens Max(x, Max(y, z)) to Max(x, y, z)
++    assert mcode(Max(x, Max(y, z))) == "Max[x, y, z]"
++    assert mcode(Min(x, Min(y, z))) == "Min[x, y, z]"
++    # But mixed Max/Min are preserved
++    assert mcode(Max(x, Min(y, z))) == "Max[x, Min[y, z]]"
++    assert mcode(Min(x, Max(y, z))) == "Min[x, Max[y, z]]"

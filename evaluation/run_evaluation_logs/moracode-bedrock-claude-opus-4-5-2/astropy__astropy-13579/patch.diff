@@ -1,0 +1,140 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078c..be614ff144 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -246,12 +246,21 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        
++        # For any dropped world dimensions, we need to use the world coordinate
++        # value corresponding to the sliced pixel position, not an arbitrary value.
++        # We compute this by getting the world coordinates at pixel position 0
++        # for all kept pixel dimensions.
++        world_at_slice = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
++        if self._wcs.world_n_dim == 1:
++            world_at_slice = (world_at_slice,)
++        
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(world_at_slice[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+diff --git a/astropy/wcs/wcsapi/wrappers/tests/test_sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/tests/test_sliced_wcs.py
+index a354114962..32a6e41226 100644
+--- a/astropy/wcs/wcsapi/wrappers/tests/test_sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/tests/test_sliced_wcs.py
+@@ -899,3 +899,108 @@ def test_pixel_to_world_values_different_int_types():
+     for int_coord, np64_coord in zip(int_sliced.pixel_to_world_values(*pixel_arrays),
+                                      np64_sliced.pixel_to_world_values(*pixel_arrays)):
+         assert all(int_coord == np64_coord)
++
++
++class TestSlicedLowLevelWCSCoupledAxes:
++    """
++    Regression tests for issues with world_to_pixel when axes are coupled
++    via a non-trivial PC matrix (issue reported in sunpy/ndcube#529).
++    
++    When slicing a WCS with coupled axes (e.g., spatial + spectral where
++    PC matrix couples spectral and spatial), the world_to_pixel operation
++    on the sliced WCS must use the correct world coordinate value for the
++    dropped dimension, not an arbitrary placeholder value.
++    """
++
++    def setup_method(self):
++        """Set up WCS with coupled axes (PC matrix has off-diagonal terms)."""
++        # Create a 3D WCS with space, space, wavelength where the PC matrix
++        # couples the spectral and spatial dimensions
++        self.wcs_header = {
++            'WCSAXES': 3,
++            'CRPIX1': 50.5,
++            'CRPIX2': 13.0,
++            'CRPIX3': 1.0,
++            'PC1_1': 0.0,
++            'PC1_2': -1.0,
++            'PC1_3': 0.0,
++            'PC2_1': 1.0,
++            'PC2_2': 0.0,
++            'PC2_3': -1.0,  # Coupling between spectral and spatial
++            'CDELT1': 5,
++            'CDELT2': 5,
++            'CDELT3': 0.055,
++            'CUNIT1': 'deg',
++            'CUNIT2': 'deg',
++            'CUNIT3': 'Angstrom',
++            'CTYPE1': 'GLON-TAN',
++            'CTYPE2': 'GLAT-TAN',
++            'CTYPE3': 'WAVE',
++            'CRVAL1': 0.0,
++            'CRVAL2': 0.0,
++            'CRVAL3': 1.05,
++        }
++        self.fits_wcs = WCS(header=self.wcs_header)
++
++    def test_world_to_pixel_roundtrip_at_slice(self):
++        """
++        Test that world_to_pixel_values gives consistent results with
++        pixel_to_world_values when slicing at an integer pixel position.
++        """
++        # Slice at the first wavelength pixel (index 0)
++        ll_sliced_wcs = SlicedLowLevelWCS(self.fits_wcs, 0)
++
++        # Get world coordinates at various pixel positions
++        for px, py in [(0, 0), (10, 5), (25, 10)]:
++            world = ll_sliced_wcs.pixel_to_world_values(px, py)
++            pixel_back = ll_sliced_wcs.world_to_pixel_values(*world)
++
++            # Round-trip should give back the original pixel coordinates
++            assert_allclose(pixel_back, (px, py), atol=1e-8)
++
++    def test_world_to_pixel_correct_value_for_dropped_dimension(self):
++        """
++        Test that world_to_pixel uses the correct world value for the
++        dropped dimension (not an arbitrary placeholder like 1.0).
++        """
++        # Slice at the first wavelength pixel (index 0)
++        ll_sliced_wcs = SlicedLowLevelWCS(self.fits_wcs, 0)
++
++        # Get the world coordinate values at pixel (0, 0) in the slice
++        world_at_origin = ll_sliced_wcs._pixel_to_world_values_all(0, 0)
++
++        # The result from world_to_pixel should map back to (0, 0)
++        result = ll_sliced_wcs.world_to_pixel_values(world_at_origin[0], world_at_origin[1])
++        assert_allclose(result, (0, 0), atol=1e-10)
++
++    def test_world_to_pixel_different_slice_positions(self):
++        """
++        Test that slicing at different positions along the dropped axis
++        gives correct results.
++        """
++        # Test slicing at different wavelength pixels
++        for slice_idx in [0, 1]:
++            ll_sliced_wcs = SlicedLowLevelWCS(self.fits_wcs, slice_idx)
++
++            # Round-trip test
++            for px, py in [(0, 0), (5, 5)]:
++                world = ll_sliced_wcs.pixel_to_world_values(px, py)
++                pixel_back = ll_sliced_wcs.world_to_pixel_values(*world)
++                assert_allclose(pixel_back, (px, py), atol=1e-8)
++
++    def test_high_level_wrapper_consistency(self):
++        """
++        Test that HighLevelWCSWrapper also works correctly with the fix.
++        """
++        from astropy.wcs.wcsapi import HighLevelWCSWrapper
++
++        ll_sliced_wcs = SlicedLowLevelWCS(self.fits_wcs, 0)
++        hl_sliced_wcs = HighLevelWCSWrapper(ll_sliced_wcs)
++
++        # Get world coordinates at a test pixel
++        world_obj = hl_sliced_wcs.pixel_to_world(10, 5)
++
++        # Convert back to pixel
++        pixel_back = hl_sliced_wcs.world_to_pixel(world_obj)
++
++        assert_allclose(pixel_back, (10, 5), atol=1e-8)

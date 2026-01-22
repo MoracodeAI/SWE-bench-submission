@@ -1,0 +1,117 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index 1dc0337c3..4104fe658 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlparse
+ 
+ from docutils import nodes
+ from docutils.nodes import Node
+-from requests.exceptions import HTTPError
++from requests.exceptions import HTTPError, TooManyRedirects
+ 
+ from sphinx.application import Sphinx
+ from sphinx.builders import Builder
+@@ -172,7 +172,7 @@ class CheckExternalLinksBuilder(Builder):
+                                                  config=self.app.config, auth=auth_info,
+                                                  **kwargs)
+                         response.raise_for_status()
+-                    except HTTPError:
++                    except (HTTPError, TooManyRedirects):
+                         # retry with GET request if that fails, some servers
+                         # don't like HEAD requests.
+                         response = requests.get(req_url, stream=True, config=self.app.config,
+diff --git a/tests/test_build_linkcheck_too_many_redirects.py b/tests/test_build_linkcheck_too_many_redirects.py
+new file mode 100644
+index 000000000..0ed519037
+--- /dev/null
++++ b/tests/test_build_linkcheck_too_many_redirects.py
+@@ -0,0 +1,89 @@
++"""
++    test_build_linkcheck_too_many_redirects
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++
++    Test the linkcheck builder's handling of TooManyRedirects exceptions.
++
++    This tests the fix for the issue where HEAD requests causing infinite
++    redirect loops would not fall back to GET requests.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import http.server
++import textwrap
++
++import pytest
++
++from .utils import http_server
++
++
++class TooManyRedirectsOnHEADHandler(http.server.BaseHTTPRequestHandler):
++    """Handler that causes infinite redirects on HEAD but works on GET."""
++    
++    redirect_count = {}  # Track redirects per method
++
++    def do_HEAD(self):
++        # Always redirect on HEAD to simulate infinite redirect loop
++        self.send_response(302, "Found")
++        self.send_header("Location", "http://localhost:7777/")
++        self.end_headers()
++
++    def do_GET(self):
++        # GET works normally
++        self.send_response(200, "OK")
++        self.end_headers()
++        self.wfile.write(b"ok\n")
++
++    def log_date_time_string(self):
++        """Strip date and time from logged messages for assertions."""
++        return ""
++
++
++@pytest.mark.sphinx('linkcheck', testroot='linkcheck-localserver', freshenv=True)
++def test_TooManyRedirects_on_HEAD_fallback_to_GET(app, capsys):
++    """Test that TooManyRedirects on HEAD request falls back to GET."""
++    with http_server(TooManyRedirectsOnHEADHandler):
++        app.builder.build_all()
++    
++    stdout, stderr = capsys.readouterr()
++    content = (app.outdir / 'output.txt').read_text()
++    
++    # The link should be reported as working, not broken
++    # because the GET fallback should succeed
++    assert "broken" not in content.lower() or "http://localhost:7777/" not in content
++    
++    # Check that HEAD was tried first, then GET was used
++    # Note: Due to the redirect limit, we expect multiple HEAD requests
++    # before falling back to GET
++    assert '"HEAD / HTTP/1.1" 302' in stderr
++    assert '"GET / HTTP/1.1" 200' in stderr
++
++
++class TooManyRedirectsHandler(http.server.BaseHTTPRequestHandler):
++    """Handler that causes redirects on both HEAD and GET but GET eventually succeeds."""
++    
++    request_counts = {'HEAD': 0, 'GET': 0}
++    
++    def do_HEAD(self):
++        # Always redirect on HEAD
++        self.send_response(302, "Found")
++        self.send_header("Location", "http://localhost:7777/redirect")
++        self.end_headers()
++
++    def do_GET(self):
++        # GET succeeds on the base URL
++        if self.path == "/" or self.path == "":
++            self.send_response(200, "OK")
++            self.end_headers()
++            self.wfile.write(b"ok\n")
++        else:
++            # Redirect to base URL
++            self.send_response(302, "Found")
++            self.send_header("Location", "http://localhost:7777/")
++            self.end_headers()
++
++    def log_date_time_string(self):
++        """Strip date and time from logged messages for assertions."""
++        return ""

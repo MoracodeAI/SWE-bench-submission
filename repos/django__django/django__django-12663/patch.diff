@@ -1,0 +1,106 @@
+diff --git a/django/db/models/lookups.py b/django/db/models/lookups.py
+index d32c891284..a4c4308dc6 100644
+--- a/django/db/models/lookups.py
++++ b/django/db/models/lookups.py
+@@ -11,7 +11,7 @@ from django.db.models.fields import (
+ from django.db.models.query_utils import RegisterLookupMixin
+ from django.utils.datastructures import OrderedSet
+ from django.utils.deprecation import RemovedInDjango40Warning
+-from django.utils.functional import cached_property
++from django.utils.functional import cached_property, empty, SimpleLazyObject
+ 
+ 
+ class Lookup:
+@@ -71,7 +71,10 @@ class Lookup:
+         if hasattr(self.rhs, 'resolve_expression'):
+             return self.rhs
+         if self.prepare_rhs and hasattr(self.lhs.output_field, 'get_prep_value'):
+-            return self.lhs.output_field.get_prep_value(self.rhs)
++            rhs = self.rhs
++            if isinstance(rhs, SimpleLazyObject):
++                rhs = rhs._wrapped if rhs._wrapped is not empty else rhs._setupfunc()
++            return self.lhs.output_field.get_prep_value(rhs)
+         return self.rhs
+ 
+     def get_db_prep_lookup(self, value, connection):
+diff --git a/tests/lookup/test_simplelazyobject.py b/tests/lookup/test_simplelazyobject.py
+new file mode 100644
+index 0000000000..2f7e779f70
+--- /dev/null
++++ b/tests/lookup/test_simplelazyobject.py
+@@ -0,0 +1,75 @@
++"""
++Tests for SimpleLazyObject support in lookups.
++"""
++from django.contrib.auth.models import User
++from django.db.models import OuterRef, Subquery
++from django.test import TestCase
++from django.utils.functional import SimpleLazyObject
++
++from .models import Author, Article
++
++
++class SimpleLazyObjectLookupTests(TestCase):
++    """
++    Test that SimpleLazyObject can be used as a lookup value in queries.
++    Regression test for issue where nested subquery annotations failed
++    when filtering with SimpleLazyObject values.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.author = Author.objects.create(name='Test Author', alias='test')
++
++    def test_simple_lazy_object_in_filter(self):
++        """
++        SimpleLazyObject should work as a lookup value for simple filters.
++        """
++        author = SimpleLazyObject(lambda: Author.objects.get(pk=self.author.pk))
++        # This should not raise TypeError
++        articles = Article.objects.filter(author=author)
++        self.assertEqual(list(articles), [])
++
++    def test_simple_lazy_object_with_subquery_annotation(self):
++        """
++        SimpleLazyObject should work as a lookup value when the LHS has
++        a subquery annotation. This is a regression test for the issue where
++        using SimpleLazyObject with nested subquery annotations failed with:
++        TypeError: int() argument must be a string, a bytes-like object
++        or a number, not 'SimpleLazyObject'
++        """
++        # Create a subquery annotation
++        author_subquery = Author.objects.filter(
++            pk=OuterRef('author')
++        ).values('pk')
++
++        author = SimpleLazyObject(lambda: self.author)
++
++        # This should not raise TypeError
++        articles = Article.objects.annotate(
++            author_pk=Subquery(author_subquery)
++        ).filter(author_pk=author.pk)
++
++        self.assertEqual(list(articles), [])
++
++    def test_simple_lazy_object_with_user_model(self):
++        """
++        SimpleLazyObject wrapping a User model should work in lookups.
++        This mimics the common pattern of request.user being a SimpleLazyObject.
++        """
++        user = User.objects.create_user('testuser', 'test@example.com', 'password')
++        lazy_user = SimpleLazyObject(lambda: User.objects.get(pk=user.pk))
++
++        # Filter by pk using lazy object
++        found_users = User.objects.filter(pk=lazy_user.pk)
++        self.assertEqual(list(found_users), [user])
++
++    def test_simple_lazy_object_integer_field(self):
++        """
++        SimpleLazyObject should work with integer field lookups where
++        get_prep_value expects to convert the value to int.
++        """
++        lazy_pk = SimpleLazyObject(lambda: self.author.pk)
++        
++        # This should not raise TypeError: int() argument must be...
++        authors = Author.objects.filter(pk=lazy_pk)
++        self.assertEqual(list(authors), [self.author])

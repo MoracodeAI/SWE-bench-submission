@@ -1,0 +1,253 @@
+2026-01-09 05:54:51,285 - INFO - Creating container for django__django-12039...
+2026-01-09 05:54:51,420 - INFO - Container for django__django-12039 created: 867ba1edfd518403b805d37ce2ea9fb15458988bb122727a7eba1d4fe0cb2e22
+2026-01-09 05:54:51,582 - INFO - Container for django__django-12039 started: 867ba1edfd518403b805d37ce2ea9fb15458988bb122727a7eba1d4fe0cb2e22
+2026-01-09 05:54:51,583 - INFO - Intermediate patch for django__django-12039 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12039/patch.diff, now applying to container...
+2026-01-09 05:54:51,727 - INFO - >>>>> Applied Patch:
+Checking patch django/db/backends/ddl_references.py...
+Checking patch tests/backends/test_ddl_references.py...
+Applied patch django/db/backends/ddl_references.py cleanly.
+Applied patch tests/backends/test_ddl_references.py cleanly.
+
+2026-01-09 05:55:03,570 - INFO - Git diff before:
+diff --git a/django/db/backends/ddl_references.py b/django/db/backends/ddl_references.py
+index 44e49806f8..b4537789ef 100644
+--- a/django/db/backends/ddl_references.py
++++ b/django/db/backends/ddl_references.py
+@@ -83,10 +83,15 @@ class Columns(TableColumns):
+ 
+     def __str__(self):
+         def col_str(column, idx):
++            col = self.quote_name(column)
+             try:
+-                return self.quote_name(column) + self.col_suffixes[idx]
++                suffix = self.col_suffixes[idx]
+             except IndexError:
+-                return self.quote_name(column)
++                pass
++            else:
++                if suffix:
++                    col = '{} {}'.format(col, suffix)
++            return col
+ 
+         return ', '.join(col_str(column, idx) for idx, column in enumerate(self.columns))
+ 
+@@ -114,9 +119,12 @@ class IndexColumns(Columns):
+             # length as self.columns.
+             col = '{} {}'.format(self.quote_name(column), self.opclasses[idx])
+             try:
+-                col = '{} {}'.format(col, self.col_suffixes[idx])
++                suffix = self.col_suffixes[idx]
+             except IndexError:
+                 pass
++            else:
++                if suffix:
++                    col = '{} {}'.format(col, suffix)
+             return col
+ 
+         return ', '.join(col_str(column, idx) for idx, column in enumerate(self.columns))
+diff --git a/tests/backends/test_ddl_references.py b/tests/backends/test_ddl_references.py
+index d96ebcb57f..518c88150c 100644
+--- a/tests/backends/test_ddl_references.py
++++ b/tests/backends/test_ddl_references.py
+@@ -1,5 +1,5 @@
+ from django.db.backends.ddl_references import (
+-    Columns, ForeignKeyName, IndexName, Statement, Table,
++    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
+ )
+ from django.test import SimpleTestCase
+ 
+@@ -57,6 +57,68 @@ class ColumnsTests(TableTests):
+         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+ 
+ 
++class ColumnsColSuffixesTests(SimpleTestCase):
++    """Tests for whitespace handling in Columns with col_suffixes."""
++
++    def test_col_suffix_with_order(self):
++        """col_suffixes should be separated by a space."""
++        reference = Columns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=['DESC'],
++        )
++        self.assertEqual(str(reference), '"column" DESC')
++
++    def test_col_suffix_empty_string(self):
++        """Empty string col_suffixes should not produce extra whitespace."""
++        reference = Columns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=[''],
++        )
++        self.assertEqual(str(reference), '"column"')
++
++    def test_col_suffixes_multiple_columns(self):
++        """Test multiple columns with different col_suffixes."""
++        reference = Columns(
++            'table', ['col1', 'col2', 'col3'],
++            lambda column: '"' + column + '"',
++            col_suffixes=['DESC', '', 'ASC'],
++        )
++        self.assertEqual(str(reference), '"col1" DESC, "col2", "col3" ASC')
++
++
++class IndexColumnsTests(SimpleTestCase):
++    """Tests for whitespace handling in IndexColumns with opclasses."""
++
++    def test_opclass_with_ascending_order(self):
++        """opclasses with ascending order (empty col_suffix) should not have trailing whitespace."""
++        reference = IndexColumns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=[''], opclasses=['text_pattern_ops'],
++        )
++        self.assertEqual(str(reference), '"column" text_pattern_ops')
++
++    def test_opclass_with_descending_order(self):
++        """opclasses with descending order should have proper spacing."""
++        reference = IndexColumns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=['DESC'], opclasses=['text_pattern_ops'],
++        )
++        self.assertEqual(str(reference), '"column" text_pattern_ops DESC')
++
++    def test_opclass_multiple_columns(self):
++        """Test multiple columns with opclasses and mixed ordering."""
++        reference = IndexColumns(
++            'table', ['col1', 'col2'],
++            lambda column: '"' + column + '"',
++            col_suffixes=['', 'DESC'],
++            opclasses=['varchar_pattern_ops', 'text_pattern_ops'],
++        )
++        self.assertEqual(
++            str(reference),
++            '"col1" varchar_pattern_ops, "col2" text_pattern_ops DESC'
++        )
++
++
+ class IndexNameTests(ColumnsTests):
+     def setUp(self):
+         def create_index_name(table_name, column_names, suffix):
+2026-01-09 05:55:03,572 - INFO - Eval script for django__django-12039 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12039/eval.sh; copying to container...
+2026-01-09 05:55:18,115 - INFO - Test runtime: 14.51 seconds
+2026-01-09 05:55:18,115 - INFO - Test output for django__django-12039 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12039/test_output.txt
+2026-01-09 05:55:18,166 - INFO - Git diff after:
+diff --git a/django/db/backends/ddl_references.py b/django/db/backends/ddl_references.py
+index 44e49806f8..b4537789ef 100644
+--- a/django/db/backends/ddl_references.py
++++ b/django/db/backends/ddl_references.py
+@@ -83,10 +83,15 @@ class Columns(TableColumns):
+ 
+     def __str__(self):
+         def col_str(column, idx):
++            col = self.quote_name(column)
+             try:
+-                return self.quote_name(column) + self.col_suffixes[idx]
++                suffix = self.col_suffixes[idx]
+             except IndexError:
+-                return self.quote_name(column)
++                pass
++            else:
++                if suffix:
++                    col = '{} {}'.format(col, suffix)
++            return col
+ 
+         return ', '.join(col_str(column, idx) for idx, column in enumerate(self.columns))
+ 
+@@ -114,9 +119,12 @@ class IndexColumns(Columns):
+             # length as self.columns.
+             col = '{} {}'.format(self.quote_name(column), self.opclasses[idx])
+             try:
+-                col = '{} {}'.format(col, self.col_suffixes[idx])
++                suffix = self.col_suffixes[idx]
+             except IndexError:
+                 pass
++            else:
++                if suffix:
++                    col = '{} {}'.format(col, suffix)
+             return col
+ 
+         return ', '.join(col_str(column, idx) for idx, column in enumerate(self.columns))
+diff --git a/tests/backends/test_ddl_references.py b/tests/backends/test_ddl_references.py
+index d96ebcb57f..518c88150c 100644
+--- a/tests/backends/test_ddl_references.py
++++ b/tests/backends/test_ddl_references.py
+@@ -1,5 +1,5 @@
+ from django.db.backends.ddl_references import (
+-    Columns, ForeignKeyName, IndexName, Statement, Table,
++    Columns, ForeignKeyName, IndexColumns, IndexName, Statement, Table,
+ )
+ from django.test import SimpleTestCase
+ 
+@@ -57,6 +57,68 @@ class ColumnsTests(TableTests):
+         self.assertEqual(str(self.reference), 'FIRST_COLUMN, SECOND_COLUMN')
+ 
+ 
++class ColumnsColSuffixesTests(SimpleTestCase):
++    """Tests for whitespace handling in Columns with col_suffixes."""
++
++    def test_col_suffix_with_order(self):
++        """col_suffixes should be separated by a space."""
++        reference = Columns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=['DESC'],
++        )
++        self.assertEqual(str(reference), '"column" DESC')
++
++    def test_col_suffix_empty_string(self):
++        """Empty string col_suffixes should not produce extra whitespace."""
++        reference = Columns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=[''],
++        )
++        self.assertEqual(str(reference), '"column"')
++
++    def test_col_suffixes_multiple_columns(self):
++        """Test multiple columns with different col_suffixes."""
++        reference = Columns(
++            'table', ['col1', 'col2', 'col3'],
++            lambda column: '"' + column + '"',
++            col_suffixes=['DESC', '', 'ASC'],
++        )
++        self.assertEqual(str(reference), '"col1" DESC, "col2", "col3" ASC')
++
++
++class IndexColumnsTests(SimpleTestCase):
++    """Tests for whitespace handling in IndexColumns with opclasses."""
++
++    def test_opclass_with_ascending_order(self):
++        """opclasses with ascending order (empty col_suffix) should not have trailing whitespace."""
++        reference = IndexColumns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=[''], opclasses=['text_pattern_ops'],
++        )
++        self.assertEqual(str(reference), '"column" text_pattern_ops')
++
++    def test_opclass_with_descending_order(self):
++        """opclasses with descending order should have proper spacing."""
++        reference = IndexColumns(
++            'table', ['column'], lambda column: '"' + column + '"',
++            col_suffixes=['DESC'], opclasses=['text_pattern_ops'],
++        )
++        self.assertEqual(str(reference), '"column" text_pattern_ops DESC')
++
++    def test_opclass_multiple_columns(self):
++        """Test multiple columns with opclasses and mixed ordering."""
++        reference = IndexColumns(
++            'table', ['col1', 'col2'],
++            lambda column: '"' + column + '"',
++            col_suffixes=['', 'DESC'],
++            opclasses=['varchar_pattern_ops', 'text_pattern_ops'],
++        )
++        self.assertEqual(
++            str(reference),
++            '"col1" varchar_pattern_ops, "col2" text_pattern_ops DESC'
++        )
++
++
+ class IndexNameTests(ColumnsTests):
+     def setUp(self):
+         def create_index_name(table_name, column_names, suffix):
+2026-01-09 05:55:18,166 - INFO - Grading answer for django__django-12039...
+2026-01-09 05:55:18,166 - INFO - report: {'django__django-12039': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_descending_columns_list_sql (indexes.tests.SchemaIndexesTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_columns_list_sql (indexes.tests.SchemaIndexesTests)', 'test_index_name (indexes.tests.SchemaIndexesTests)', 'test_index_name_hash (indexes.tests.SchemaIndexesTests)', 'test_index_together (indexes.tests.SchemaIndexesTests)', 'test_index_together_single_list (indexes.tests.SchemaIndexesTests)', 'test_create_index_ignores_opclasses (indexes.tests.SchemaIndexesNotPostgreSQLTests)', 'test_boolean_restriction_partial (indexes.tests.PartialIndexTests)', 'test_integer_restriction_partial (indexes.tests.PartialIndexTests)', 'test_is_null_condition (indexes.tests.PartialIndexTests)', 'test_multiple_conditions (indexes.tests.PartialIndexTests)', 'test_partial_index (indexes.tests.PartialIndexTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12039: resolved: True
+2026-01-09 05:55:18,166 - INFO - Attempting to stop container sweb.eval.django__django-12039.moracode-run-007...
+2026-01-09 05:55:33,320 - INFO - Attempting to remove container sweb.eval.django__django-12039.moracode-run-007...
+2026-01-09 05:55:33,358 - INFO - Container sweb.eval.django__django-12039.moracode-run-007 removed.

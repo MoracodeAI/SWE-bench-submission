@@ -1,0 +1,121 @@
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 5289ef34a0..baa342a2db 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -498,6 +498,16 @@ def safeseq(value):
+     return [mark_safe(obj) for obj in value]
+ 
+ 
++@register.filter(is_safe=True)
++def escapeseq(value):
++    """
++    An "escape" filter for sequences. Escape each element in the sequence,
++    individually, after converting them to strings. Return a list with the
++    results.
++    """
++    return [conditional_escape(obj) for obj in value]
++
++
+ @register.filter(is_safe=True)
+ @stringfilter
+ def striptags(value):
+diff --git a/tests/template_tests/filter_tests/test_escapeseq.py b/tests/template_tests/filter_tests/test_escapeseq.py
+new file mode 100644
+index 0000000000..d3d575d9a9
+--- /dev/null
++++ b/tests/template_tests/filter_tests/test_escapeseq.py
+@@ -0,0 +1,94 @@
++from django.template.defaultfilters import escapeseq
++from django.test import SimpleTestCase
++from django.utils.safestring import mark_safe
++
++from ..utils import setup
++
++
++class EscapeseqTests(SimpleTestCase):
++    """
++    Test the escapeseq filter which escapes each element in a sequence.
++    This is useful when autoescape is off and you want to ensure items
++    are escaped before joining.
++    """
++
++    @setup({"escapeseq01": '{{ a|escapeseq|join:", " }}'})
++    def test_escapeseq01(self):
++        """
++        With autoescape on, escapeseq escapes elements but since join also
++        escapes, the result shows escaped content.
++        """
++        output = self.engine.render_to_string("escapeseq01", {"a": ["&", "<"]})
++        self.assertEqual(output, "&amp;, &lt;")
++
++    @setup(
++        {
++            "escapeseq02": (
++                '{% autoescape off %}{{ a|escapeseq|join:", " }}{% endautoescape %}'
++            )
++        }
++    )
++    def test_escapeseq02(self):
++        """
++        With autoescape off, escapeseq ensures each element is escaped
++        before joining.
++        """
++        output = self.engine.render_to_string("escapeseq02", {"a": ["&", "<"]})
++        self.assertEqual(output, "&amp;, &lt;")
++
++    @setup(
++        {
++            "escapeseq03": (
++                '{% autoescape off %}{{ a|join:", " }} -- {{ a|escapeseq|join:", " }}'
++                "{% endautoescape %}"
++            )
++        }
++    )
++    def test_escapeseq03(self):
++        """
++        Demonstrates escapeseq usefulness: without it, dangerous content
++        passes through; with it, content is escaped.
++        """
++        output = self.engine.render_to_string("escapeseq03", {"a": ["&", "<"]})
++        self.assertEqual(output, "&, < -- &amp;, &lt;")
++
++    @setup({"escapeseq04": '{{ a|join:", " }} -- {{ a|escapeseq|join:", " }}'})
++    def test_escapeseq04(self):
++        """
++        With autoescape on, both produce escaped output.
++        """
++        output = self.engine.render_to_string("escapeseq04", {"a": ["&", "<"]})
++        self.assertEqual(output, "&amp;, &lt; -- &amp;, &lt;")
++
++    @setup(
++        {
++            "escapeseq05": (
++                '{% autoescape off %}{{ a|escapeseq|join:", " }}{% endautoescape %}'
++            )
++        }
++    )
++    def test_escapeseq_with_safe_input(self):
++        """
++        escapeseq does not double-escape content already marked safe.
++        """
++        output = self.engine.render_to_string(
++            "escapeseq05", {"a": [mark_safe("&amp;"), "<"]}
++        )
++        self.assertEqual(output, "&amp;, &lt;")
++
++
++class FunctionTests(SimpleTestCase):
++    def test_basic(self):
++        """Test escapeseq function directly."""
++        result = escapeseq(["&", "<", ">"])
++        self.assertEqual(result, ["&amp;", "&lt;", "&gt;"])
++
++    def test_safe_input_not_double_escaped(self):
++        """Already-safe strings should not be double-escaped."""
++        result = escapeseq([mark_safe("&amp;"), "<"])
++        self.assertEqual(result, ["&amp;", "&lt;"])
++
++    def test_mixed_types(self):
++        """Test with mixed types that get converted to strings."""
++        result = escapeseq([1, "<", "test"])
++        self.assertEqual(result, ["1", "&lt;", "test"])

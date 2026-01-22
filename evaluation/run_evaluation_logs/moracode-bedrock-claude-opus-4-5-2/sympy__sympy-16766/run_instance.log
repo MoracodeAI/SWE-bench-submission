@@ -1,0 +1,114 @@
+2026-01-09 06:32:46,818 - INFO - Creating container for sympy__sympy-16766...
+2026-01-09 06:32:46,864 - INFO - Container for sympy__sympy-16766 created: 617c1a490561a488fe7718a6575fba310ad53d587223e7148dd829821a6a237d
+2026-01-09 06:32:46,980 - INFO - Container for sympy__sympy-16766 started: 617c1a490561a488fe7718a6575fba310ad53d587223e7148dd829821a6a237d
+2026-01-09 06:32:46,980 - INFO - Intermediate patch for sympy__sympy-16766 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-16766/patch.diff, now applying to container...
+2026-01-09 06:32:47,082 - INFO - >>>>> Applied Patch:
+Checking patch sympy/printing/pycode.py...
+Checking patch sympy/printing/tests/test_pycode.py...
+Applied patch sympy/printing/pycode.py cleanly.
+Applied patch sympy/printing/tests/test_pycode.py cleanly.
+
+2026-01-09 06:32:48,537 - INFO - Git diff before:
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index a3f031073..8462f6eeb 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -346,6 +346,14 @@ def _print_Stream(self, strm):
+     def _print_NoneToken(self, arg):
+         return 'None'
+ 
++    def _print_Indexed(self, expr):
++        base = expr.args[0]
++        index = expr.args[1:]
++        return "{}[{}]".format(self._print(base), ", ".join([self._print(ind) for ind in index]))
++
++    def _print_IndexedBase(self, expr):
++        return self._print(expr.label)
++
+ 
+ class PythonCodePrinter(AbstractPythonCodePrinter):
+ 
+diff --git a/sympy/printing/tests/test_pycode.py b/sympy/printing/tests/test_pycode.py
+index f1a9a3789..13cd75748 100644
+--- a/sympy/printing/tests/test_pycode.py
++++ b/sympy/printing/tests/test_pycode.py
+@@ -96,3 +96,50 @@ def test_NumPyPrinter_print_seq():
+     n = NumPyPrinter()
+ 
+     assert n._print_seq(range(2)) == '(0, 1,)'
++
++
++class TestPythonCodePrinterIndexed:
++    """Test class for Indexed printing in PythonCodePrinter"""
++
++    def test_pycode_Indexed_simple(self):
++        from sympy.tensor import IndexedBase, Idx
++        from sympy.printing.pycode import pycode
++
++        p = IndexedBase('p')
++        assert pycode(p[0]) == 'p[0]'
++        assert pycode(p[1]) == 'p[1]'
++
++    def test_pycode_Indexed_multiple_indices(self):
++        from sympy.tensor import IndexedBase
++        from sympy import symbols
++        from sympy.printing.pycode import pycode
++
++        A = IndexedBase('A')
++        i, j, k = symbols('i j k')
++
++        assert pycode(A[i, j]) == 'A[i, j]'
++        assert pycode(A[i, j, k]) == 'A[i, j, k]'
++        assert pycode(A[0, 1, 2]) == 'A[0, 1, 2]'
++
++    def test_pycode_Indexed_in_expression(self):
++        from sympy.tensor import IndexedBase
++        from sympy import symbols
++        from sympy.printing.pycode import pycode
++
++        x = IndexedBase('x')
++        y = IndexedBase('y')
++        i, j = symbols('i j')
++
++        result = pycode(x[i] + y[j])
++        assert 'x[i]' in result
++        assert 'y[j]' in result
++
++    def test_pycode_IndexedBase(self):
++        from sympy.tensor import IndexedBase
++        from sympy.printing.pycode import PythonCodePrinter
++
++        p = IndexedBase('p')
++        prntr = PythonCodePrinter()
++
++        # Test IndexedBase directly
++        assert prntr.doprint(p) == 'p'
+2026-01-09 06:32:48,538 - INFO - Eval script for sympy__sympy-16766 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-16766/eval.sh; copying to container...
+2026-01-09 06:32:51,417 - INFO - Test runtime: 2.84 seconds
+2026-01-09 06:32:51,417 - INFO - Test output for sympy__sympy-16766 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-16766/test_output.txt
+2026-01-09 06:32:51,462 - INFO - Git diff after:
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index a3f031073..8462f6eeb 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -346,6 +346,14 @@ def _print_Stream(self, strm):
+     def _print_NoneToken(self, arg):
+         return 'None'
+ 
++    def _print_Indexed(self, expr):
++        base = expr.args[0]
++        index = expr.args[1:]
++        return "{}[{}]".format(self._print(base), ", ".join([self._print(ind) for ind in index]))
++
++    def _print_IndexedBase(self, expr):
++        return self._print(expr.label)
++
+ 
+ class PythonCodePrinter(AbstractPythonCodePrinter):
+2026-01-09 06:32:51,462 - INFO - Git diff changed after running eval script
+2026-01-09 06:32:51,462 - INFO - Grading answer for sympy__sympy-16766...
+2026-01-09 06:32:51,462 - INFO - report: {'sympy__sympy-16766': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_PythonCodePrinter'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_MpmathPrinter', 'test_NumPyPrinter', 'test_SciPyPrinter', 'test_pycode_reserved_words', 'test_printmethod', 'test_codegen_ast_nodes', 'test_issue_14283'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-16766: resolved: True
+2026-01-09 06:32:51,462 - INFO - Attempting to stop container sweb.eval.sympy__sympy-16766.moracode-run-007...
+2026-01-09 06:33:06,620 - INFO - Attempting to remove container sweb.eval.sympy__sympy-16766.moracode-run-007...
+2026-01-09 06:33:06,645 - INFO - Container sweb.eval.sympy__sympy-16766.moracode-run-007 removed.

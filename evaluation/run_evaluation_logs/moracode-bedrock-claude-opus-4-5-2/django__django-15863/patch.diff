@@ -1,0 +1,99 @@
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 7a5b28d159..83db438756 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -151,22 +151,30 @@ def floatformat(text, arg=-1):
+             use_l10n = False
+             arg = arg[:-1] or -1
+     try:
+-        input_val = repr(text)
+-        d = Decimal(input_val)
++        if isinstance(text, Decimal):
++            d = text
++        else:
++            input_val = repr(text)
++            d = Decimal(input_val)
+     except InvalidOperation:
+         try:
+             d = Decimal(str(float(text)))
+         except (ValueError, InvalidOperation, TypeError):
+             return ""
++    except TypeError:
++        try:
++            d = Decimal(str(float(text)))
++        except (ValueError, InvalidOperation, TypeError):
++            return ""
+     try:
+         p = int(arg)
+     except ValueError:
+-        return input_val
++        return repr(text)
+ 
+     try:
+         m = int(d) - d
+     except (ValueError, OverflowError, InvalidOperation):
+-        return input_val
++        return repr(text)
+ 
+     if not m and p < 0:
+         return mark_safe(
+diff --git a/tests/template_tests/filter_tests/test_floatformat.py b/tests/template_tests/filter_tests/test_floatformat.py
+index 8dc69b2437..45a2014604 100644
+--- a/tests/template_tests/filter_tests/test_floatformat.py
++++ b/tests/template_tests/filter_tests/test_floatformat.py
+@@ -147,3 +147,55 @@ class FunctionTests(SimpleTestCase):
+             self.assertEqual(floatformat(15.2042, "-3"), "15.204")
+             self.assertEqual(floatformat(Decimal("1.2345"), 2), "1.23")
+             self.assertEqual(floatformat(Decimal("15.2042"), -3), "15.204")
++
++
++class FloatformatDecimalPrecisionTests(SimpleTestCase):
++    """
++    Tests for preserving Decimal precision in floatformat filter.
++    Regression tests for the issue where Decimal numbers were incorrectly
++    converted to float, causing precision loss.
++    """
++
++    def test_decimal_high_precision(self):
++        """
++        Decimal numbers with high precision should not lose precision
++        when passed through floatformat.
++        """
++        # This was the original bug: Decimal('42.12345678901234567890') with
++        # floatformat:20 would output '42.12345678901234400000' instead of
++        # preserving the full precision.
++        self.assertEqual(
++            floatformat(Decimal("42.12345678901234567890"), 20),
++            "42.12345678901234567890",
++        )
++
++    def test_decimal_very_high_precision(self):
++        """Test Decimals with very high precision (more than float can handle)."""
++        # Float can only handle ~15-17 significant digits, so this tests
++        # that we're not going through float conversion.
++        self.assertEqual(
++            floatformat(Decimal("1.123456789012345678901234567890"), 30),
++            "1.123456789012345678901234567890",
++        )
++
++    def test_decimal_negative_high_precision(self):
++        """Test negative Decimals with high precision."""
++        self.assertEqual(
++            floatformat(Decimal("-42.12345678901234567890"), 20),
++            "-42.12345678901234567890",
++        )
++
++    def test_decimal_small_number_high_precision(self):
++        """Test small Decimals with high precision."""
++        self.assertEqual(
++            floatformat(Decimal("0.00000000000000000001"), 20),
++            "0.00000000000000000001",
++        )
++
++    def test_decimal_rounding_preserved(self):
++        """Test that rounding works correctly with high precision Decimals."""
++        # Should round up the last digit
++        self.assertEqual(
++            floatformat(Decimal("1.23456789012345678905"), 19),
++            "1.2345678901234567891",
++        )

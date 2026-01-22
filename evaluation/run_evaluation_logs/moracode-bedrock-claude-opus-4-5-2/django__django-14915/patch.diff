@@ -1,0 +1,106 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 5dcf923c12..7effb202e3 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -1166,6 +1166,9 @@ class ModelChoiceIteratorValue:
+     def __str__(self):
+         return str(self.value)
+ 
++    def __hash__(self):
++        return hash(self.value)
++
+     def __eq__(self, other):
+         if isinstance(other, ModelChoiceIteratorValue):
+             other = other.value
+diff --git a/tests/model_forms/test_modelchoicefield.py b/tests/model_forms/test_modelchoicefield.py
+index 2a0c05d803..32873866b9 100644
+--- a/tests/model_forms/test_modelchoicefield.py
++++ b/tests/model_forms/test_modelchoicefield.py
+@@ -1,8 +1,10 @@
+ import datetime
+ 
++import json
++
+ from django import forms
+ from django.core.exceptions import ValidationError
+-from django.forms.models import ModelChoiceIterator
++from django.forms.models import ModelChoiceIterator, ModelChoiceIteratorValue
+ from django.forms.widgets import CheckboxSelectMultiple
+ from django.template import Context, Template
+ from django.test import TestCase
+@@ -373,3 +375,75 @@ class ModelChoiceFieldTests(TestCase):
+         )
+         with self.assertNumQueries(2):
+             template.render(Context({'form': CategoriesForm()}))
++
++
++class ModelChoiceIteratorValueTests(TestCase):
++    """
++    Tests for ModelChoiceIteratorValue to ensure it's hashable.
++    Regression tests for the issue where ModelChoiceIteratorValue was not
++    hashable, causing errors when using value in dict lookups.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.c1 = Category.objects.create(name='Entertainment', slug='entertainment', url='entertainment')
++        cls.c2 = Category.objects.create(name='A test', slug='test', url='test')
++
++    def test_value_is_hashable(self):
++        """ModelChoiceIteratorValue is hashable."""
++        value = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        # Should not raise TypeError
++        hash(value)
++
++    def test_value_can_be_used_as_dict_key(self):
++        """ModelChoiceIteratorValue can be used as a dictionary key."""
++        value = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        d = {value: 'test'}
++        self.assertEqual(d[value], 'test')
++
++    def test_value_in_dict_lookup(self):
++        """
++        ModelChoiceIteratorValue can be used in 'in' operator with dict.
++        This is the original use case from the issue report.
++        """
++        class CustomSelect(forms.Select):
++            def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
++                context = super().create_option(name, value, label, selected, index, subindex, attrs)
++                if not value:
++                    return context
++                # This is the pattern that was failing: value in dict
++                show_fields = {self.c1.pk: ['first_name', 'last_name']}
++                if value in show_fields:
++                    context['attrs']['data-fields'] = json.dumps(show_fields[value])
++                return context
++
++        # Set the c1 reference on the widget class for the test
++        CustomSelect.c1 = self.c1
++
++        class CustomModelChoiceField(forms.ModelChoiceField):
++            widget = CustomSelect
++
++        field = CustomModelChoiceField(Category.objects.all())
++        # Rendering should not raise TypeError
++        field.widget.render('name', None)
++
++    def test_value_in_set(self):
++        """ModelChoiceIteratorValue can be added to a set."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c2.pk, self.c2)
++        s = {value1, value2}
++        self.assertEqual(len(s), 2)
++
++    def test_equal_values_have_same_hash(self):
++        """Two ModelChoiceIteratorValue instances with same value should have same hash."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        self.assertEqual(hash(value1), hash(value2))
++        self.assertEqual(value1, value2)
++
++    def test_different_values_can_have_different_hash(self):
++        """Two ModelChoiceIteratorValue instances with different values."""
++        value1 = ModelChoiceIteratorValue(self.c1.pk, self.c1)
++        value2 = ModelChoiceIteratorValue(self.c2.pk, self.c2)
++        # They should not be equal
++        self.assertNotEqual(value1, value2)

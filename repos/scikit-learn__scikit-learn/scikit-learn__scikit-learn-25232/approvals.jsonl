@@ -1,0 +1,5 @@
+{"ts": "2026-01-07T23:59:54.825285+00:00", "approval_id": "962f774b-7f5d-4225-9c77-03bef6aed706", "type": 1, "title": "Modify _iterative.py", "description": "+1 -0 lines"}
+{"ts": "2026-01-08T00:00:48.076568+00:00", "approval_id": "c5d1e0e3-8954-433f-b5c3-4bd5f0500cad", "type": 0, "title": "Create test_iterative_imputer_fill_value.py", "description": "Create: 139 lines"}
+{"ts": "2026-01-08T00:00:52.673584+00:00", "approval_id": "900d5118-4f03-4d50-a104-e617e378209c", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/scikit-learn__scikit-lea...", "description": "Risk level: low"}
+{"ts": "2026-01-08T00:00:57.835722+00:00", "approval_id": "d1e0fc2a-5e9e-4e75-aaa1-52353dc5366e", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/scikit-learn__scikit-lea...", "description": "Risk level: low"}
+{"ts": "2026-01-08T00:05:28.606482+00:00", "approval_id": "ed249991-4e06-4113-a328-edd58c2c4cdb", "type": 2, "title": "Execute: cd /home/ubuntu/swe/repos/scikit-learn__scikit-lea...", "description": "Risk level: low"}

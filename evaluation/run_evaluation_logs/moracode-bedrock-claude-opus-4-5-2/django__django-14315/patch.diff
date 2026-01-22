@@ -1,0 +1,105 @@
+diff --git a/django/db/backends/base/client.py b/django/db/backends/base/client.py
+index 339f1e863c..335f7bcded 100644
+--- a/django/db/backends/base/client.py
++++ b/django/db/backends/base/client.py
+@@ -21,6 +21,6 @@ class BaseDatabaseClient:
+ 
+     def runshell(self, parameters):
+         args, env = self.settings_to_cmd_args_env(self.connection.settings_dict, parameters)
+-        if env:
++        if env is not None:
+             env = {**os.environ, **env}
+         subprocess.run(args, env=env, check=True)
+diff --git a/tests/backends/base/test_client.py b/tests/backends/base/test_client.py
+index 4573bbe97b..ebbed90140 100644
+--- a/tests/backends/base/test_client.py
++++ b/tests/backends/base/test_client.py
+@@ -1,3 +1,6 @@
++import os
++from unittest import mock
++
+ from django.db import connection
+ from django.db.backends.base.client import BaseDatabaseClient
+ from django.test import SimpleTestCase
+@@ -14,3 +17,81 @@ class SimpleDatabaseClientTests(SimpleTestCase):
+         )
+         with self.assertRaisesMessage(NotImplementedError, msg):
+             self.client.settings_to_cmd_args_env(None, None)
++
++
++class RunshellEnvTests(SimpleTestCase):
++    """
++    Tests for the runshell method environment handling.
++    Regression test for https://code.djangoproject.com/ticket/32891
++    """
++
++    def test_runshell_empty_env_uses_os_environ(self):
++        """
++        When settings_to_cmd_args_env() returns an empty dict for env,
++        os.environ should still be used (not an empty environment).
++        """
++        with mock.patch.object(
++            BaseDatabaseClient,
++            'settings_to_cmd_args_env',
++            return_value=(['some_command'], {}),
++        ):
++            client = BaseDatabaseClient(connection=connection)
++            with mock.patch('subprocess.run') as mock_run:
++                with mock.patch.dict(os.environ, {'CUSTOM_VAR': 'test_value'}, clear=True):
++                    try:
++                        client.runshell([])
++                    except Exception:
++                        pass  # Command may not exist
++                # Check subprocess.run was called with env containing os.environ
++                self.assertEqual(mock_run.call_count, 1)
++                _, kwargs = mock_run.call_args
++                self.assertIn('env', kwargs)
++                self.assertIn('CUSTOM_VAR', kwargs['env'])
++                self.assertEqual(kwargs['env']['CUSTOM_VAR'], 'test_value')
++
++    def test_runshell_env_with_values_merges_os_environ(self):
++        """
++        When settings_to_cmd_args_env() returns a non-empty dict for env,
++        it should be merged with os.environ.
++        """
++        with mock.patch.object(
++            BaseDatabaseClient,
++            'settings_to_cmd_args_env',
++            return_value=(['some_command'], {'DB_VAR': 'db_value'}),
++        ):
++            client = BaseDatabaseClient(connection=connection)
++            with mock.patch('subprocess.run') as mock_run:
++                with mock.patch.dict(os.environ, {'CUSTOM_VAR': 'test_value'}, clear=True):
++                    try:
++                        client.runshell([])
++                    except Exception:
++                        pass
++                self.assertEqual(mock_run.call_count, 1)
++                _, kwargs = mock_run.call_args
++                self.assertIn('env', kwargs)
++                # Both os.environ and the db env should be present
++                self.assertIn('CUSTOM_VAR', kwargs['env'])
++                self.assertEqual(kwargs['env']['CUSTOM_VAR'], 'test_value')
++                self.assertIn('DB_VAR', kwargs['env'])
++                self.assertEqual(kwargs['env']['DB_VAR'], 'db_value')
++
++    def test_runshell_env_none_uses_default(self):
++        """
++        When settings_to_cmd_args_env() returns None for env,
++        subprocess.run should be called with env=None (using default behavior).
++        """
++        with mock.patch.object(
++            BaseDatabaseClient,
++            'settings_to_cmd_args_env',
++            return_value=(['some_command'], None),
++        ):
++            client = BaseDatabaseClient(connection=connection)
++            with mock.patch('subprocess.run') as mock_run:
++                try:
++                    client.runshell([])
++                except Exception:
++                    pass
++                self.assertEqual(mock_run.call_count, 1)
++                _, kwargs = mock_run.call_args
++                self.assertIn('env', kwargs)
++                self.assertIsNone(kwargs['env'])

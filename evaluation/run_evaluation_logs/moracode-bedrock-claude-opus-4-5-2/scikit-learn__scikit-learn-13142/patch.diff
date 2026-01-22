@@ -1,0 +1,144 @@
+diff --git a/sklearn/mixture/base.py b/sklearn/mixture/base.py
+index bd34333c06..8920bef181 100644
+--- a/sklearn/mixture/base.py
++++ b/sklearn/mixture/base.py
+@@ -257,11 +257,6 @@ class BaseMixture(DensityMixin, BaseEstimator, metaclass=ABCMeta):
+                 best_params = self._get_parameters()
+                 best_n_iter = n_iter
+ 
+-        # Always do a final e-step to guarantee that the labels returned by
+-        # fit_predict(X) are always consistent with fit(X).predict(X)
+-        # for any value of max_iter and tol (and any random_state).
+-        _, log_resp = self._e_step(X)
+-
+         if not self.converged_:
+             warnings.warn('Initialization %d did not converge. '
+                           'Try different init parameters, '
+@@ -273,6 +268,11 @@ class BaseMixture(DensityMixin, BaseEstimator, metaclass=ABCMeta):
+         self.n_iter_ = best_n_iter
+         self.lower_bound_ = max_lower_bound
+ 
++        # Always do a final e-step to guarantee that the labels returned by
++        # fit_predict(X) are always consistent with fit(X).predict(X)
++        # for any value of max_iter and tol (and any random_state).
++        _, log_resp = self._e_step(X)
++
+         return log_resp.argmax(axis=1)
+ 
+     def _e_step(self, X):
+diff --git a/sklearn/mixture/tests/test_gaussian_mixture_n_init.py b/sklearn/mixture/tests/test_gaussian_mixture_n_init.py
+new file mode 100644
+index 0000000000..1ac7198686
+--- /dev/null
++++ b/sklearn/mixture/tests/test_gaussian_mixture_n_init.py
+@@ -0,0 +1,110 @@
++# Author: Test for the n_init > 1 bug fix
++# License: BSD 3 clause
++
++"""
++Test class for GaussianMixture fit_predict with n_init > 1.
++
++This test ensures that fit_predict(X) and fit(X).predict(X) return the same
++results when n_init > 1, which was a bug reported in:
++https://github.com/scikit-learn/scikit-learn/issues/XXXXX
++"""
++
++import numpy as np
++import pytest
++
++from sklearn.mixture import GaussianMixture, BayesianGaussianMixture
++from sklearn.utils.testing import assert_array_equal
++
++
++class TestGaussianMixtureFitPredictNInit:
++    """Test class for GaussianMixture fit_predict with n_init > 1."""
++
++    def test_gaussian_mixture_fit_predict_n_init(self):
++        """Test that fit_predict is equivalent to fit().predict() with n_init > 1.
++
++        This is a regression test for the bug where fit_predict(X) and
++        predict(X) returned different results when n_init > 1 because the
++        final e-step was performed before setting the best parameters.
++        """
++        # Use random data to test
++        rng = np.random.RandomState(42)
++        X = rng.randn(1000, 5)
++
++        # Test with n_init=1 (baseline - should work)
++        gm = GaussianMixture(n_components=5, n_init=1, random_state=0)
++        c1 = gm.fit_predict(X)
++        c2 = gm.predict(X)
++        assert_array_equal(c1, c2)
++
++        # Test with n_init=5 (this was the bug case)
++        gm = GaussianMixture(n_components=5, n_init=5, random_state=0)
++        c1 = gm.fit_predict(X)
++        c2 = gm.predict(X)
++        assert_array_equal(c1, c2)
++
++    def test_gaussian_mixture_fit_predict_n_init_all_covariance_types(self):
++        """Test fit_predict == predict for all covariance types with n_init > 1."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(500, 3)
++
++        for covariance_type in ['full', 'tied', 'diag', 'spherical']:
++            gm = GaussianMixture(
++                n_components=3,
++                n_init=5,
++                covariance_type=covariance_type,
++                random_state=0
++            )
++            c1 = gm.fit_predict(X)
++            c2 = gm.predict(X)
++            assert_array_equal(
++                c1, c2,
++                err_msg=f"fit_predict != predict for covariance_type={covariance_type}"
++            )
++
++    def test_bayesian_gaussian_mixture_fit_predict_n_init(self):
++        """Test BayesianGaussianMixture fit_predict == predict with n_init > 1.
++
++        Since BayesianGaussianMixture inherits from BaseMixture, it should
++        also be fixed.
++        """
++        rng = np.random.RandomState(42)
++        X = rng.randn(500, 3)
++
++        # Test with n_init > 1
++        bgm = BayesianGaussianMixture(n_components=3, n_init=5, random_state=0)
++        c1 = bgm.fit_predict(X)
++        c2 = bgm.predict(X)
++        assert_array_equal(c1, c2)
++
++    @pytest.mark.parametrize("n_init", [1, 2, 5, 10])
++    def test_gaussian_mixture_fit_predict_various_n_init(self, n_init):
++        """Test fit_predict == predict for various values of n_init."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(300, 4)
++
++        gm = GaussianMixture(n_components=3, n_init=n_init, random_state=0)
++        c1 = gm.fit_predict(X)
++        c2 = gm.predict(X)
++        assert_array_equal(c1, c2)
++
++    def test_gaussian_mixture_fit_predict_n_init_warm_start(self):
++        """Test that fit_predict works correctly with warm_start and n_init > 1."""
++        rng = np.random.RandomState(42)
++        X = rng.randn(300, 3)
++
++        # With warm_start=True, n_init should be ignored after first fit
++        gm = GaussianMixture(
++            n_components=3,
++            n_init=5,
++            warm_start=True,
++            random_state=0
++        )
++        # First fit
++        c1 = gm.fit_predict(X)
++        c2 = gm.predict(X)
++        assert_array_equal(c1, c2)
++
++        # Second fit with warm_start should still have consistent predictions
++        c1 = gm.fit_predict(X)
++        c2 = gm.predict(X)
++        assert_array_equal(c1, c2)

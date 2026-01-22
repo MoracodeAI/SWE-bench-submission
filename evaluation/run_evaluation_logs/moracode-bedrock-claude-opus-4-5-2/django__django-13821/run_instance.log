@@ -1,0 +1,129 @@
+2026-01-09 06:01:44,431 - INFO - Creating container for django__django-13821...
+2026-01-09 06:01:44,504 - INFO - Container for django__django-13821 created: 020d7ccc3399d28dab41f5b30e24d372811ffbe61762cf84ae30db0365ff8bb6
+2026-01-09 06:01:44,642 - INFO - Container for django__django-13821 started: 020d7ccc3399d28dab41f5b30e24d372811ffbe61762cf84ae30db0365ff8bb6
+2026-01-09 06:01:44,642 - INFO - Intermediate patch for django__django-13821 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13821/patch.diff, now applying to container...
+2026-01-09 06:01:44,764 - INFO - >>>>> Applied Patch:
+Checking patch django/db/backends/sqlite3/base.py...
+Checking patch django/db/backends/sqlite3/introspection.py...
+Checking patch tests/backends/sqlite/tests.py...
+Applied patch django/db/backends/sqlite3/base.py cleanly.
+Applied patch django/db/backends/sqlite3/introspection.py cleanly.
+Applied patch tests/backends/sqlite/tests.py cleanly.
+
+2026-01-09 06:01:50,972 - INFO - Git diff before:
+diff --git a/django/db/backends/sqlite3/base.py b/django/db/backends/sqlite3/base.py
+index ab4ea70492..dcff5534e0 100644
+--- a/django/db/backends/sqlite3/base.py
++++ b/django/db/backends/sqlite3/base.py
+@@ -64,8 +64,8 @@ def list_aggregate(function):
+ 
+ 
+ def check_sqlite_version():
+-    if Database.sqlite_version_info < (3, 8, 3):
+-        raise ImproperlyConfigured('SQLite 3.8.3 or later is required (found %s).' % Database.sqlite_version)
++    if Database.sqlite_version_info < (3, 9, 0):
++        raise ImproperlyConfigured('SQLite 3.9.0 or later is required (found %s).' % Database.sqlite_version)
+ 
+ 
+ check_sqlite_version()
+diff --git a/django/db/backends/sqlite3/introspection.py b/django/db/backends/sqlite3/introspection.py
+index 1d7ce3fabf..999081eaa7 100644
+--- a/django/db/backends/sqlite3/introspection.py
++++ b/django/db/backends/sqlite3/introspection.py
+@@ -381,8 +381,8 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
+         # Get the index info
+         cursor.execute("PRAGMA index_list(%s)" % self.connection.ops.quote_name(table_name))
+         for row in cursor.fetchall():
+-            # SQLite 3.8.9+ has 5 columns, however older versions only give 3
+-            # columns. Discard last 2 columns if there.
++            # Sqlite3 3.8.9+ has 5 columns, however we cannot be sure about
++            # the loader. Discard last 2 columns if there.
+             number, index, unique = row[:3]
+             cursor.execute(
+                 "SELECT sql FROM sqlite_master "
+diff --git a/tests/backends/sqlite/tests.py b/tests/backends/sqlite/tests.py
+index 17a58f32ae..c52810a12f 100644
+--- a/tests/backends/sqlite/tests.py
++++ b/tests/backends/sqlite/tests.py
+@@ -30,9 +30,9 @@ class Tests(TestCase):
+     longMessage = True
+ 
+     def test_check_sqlite_version(self):
+-        msg = 'SQLite 3.8.3 or later is required (found 3.8.2).'
+-        with mock.patch.object(dbapi2, 'sqlite_version_info', (3, 8, 2)), \
+-                mock.patch.object(dbapi2, 'sqlite_version', '3.8.2'), \
++        msg = 'SQLite 3.9.0 or later is required (found 3.8.3).'
++        with mock.patch.object(dbapi2, 'sqlite_version_info', (3, 8, 3)), \
++                mock.patch.object(dbapi2, 'sqlite_version', '3.8.3'), \
+                 self.assertRaisesMessage(ImproperlyConfigured, msg):
+             check_sqlite_version()
+ 
+@@ -263,3 +263,27 @@ class ThreadSharing(TransactionTestCase):
+         thread.start()
+         thread.join()
+         self.assertEqual(Object.objects.count(), 2)
++
++
++@unittest.skipUnless(connection.vendor == 'sqlite', 'SQLite tests')
++class SQLiteVersionCheckTests(TestCase):
++    """
++    Tests for the SQLite version check ensuring 3.9.0+ is required.
++    SQLite 3.9.0 introduced indexes on expressions and the
++    SQLITE_ENABLE_JSON1 compile-time option.
++    """
++
++    def test_minimum_version(self):
++        """SQLite < 3.9.0 raises ImproperlyConfigured."""
++        msg = 'SQLite 3.9.0 or later is required (found 3.8.11).'
++        with mock.patch.object(dbapi2, 'sqlite_version_info', (3, 8, 11)), \
++                mock.patch.object(dbapi2, 'sqlite_version', '3.8.11'), \
++                self.assertRaisesMessage(ImproperlyConfigured, msg):
++            check_sqlite_version()
++
++    def test_minimum_version_boundary(self):
++        """SQLite 3.9.0 exactly should pass without raising."""
++        with mock.patch.object(dbapi2, 'sqlite_version_info', (3, 9, 0)), \
++                mock.patch.object(dbapi2, 'sqlite_version', '3.9.0'):
++            # Should not raise.
++            check_sqlite_version()
+2026-01-09 06:01:50,972 - INFO - Eval script for django__django-13821 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13821/eval.sh; copying to container...
+2026-01-09 06:01:58,518 - INFO - Test runtime: 7.49 seconds
+2026-01-09 06:01:58,519 - INFO - Test output for django__django-13821 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13821/test_output.txt
+2026-01-09 06:01:58,572 - INFO - Git diff after:
+diff --git a/django/db/backends/sqlite3/base.py b/django/db/backends/sqlite3/base.py
+index ab4ea70492..dcff5534e0 100644
+--- a/django/db/backends/sqlite3/base.py
++++ b/django/db/backends/sqlite3/base.py
+@@ -64,8 +64,8 @@ def list_aggregate(function):
+ 
+ 
+ def check_sqlite_version():
+-    if Database.sqlite_version_info < (3, 8, 3):
+-        raise ImproperlyConfigured('SQLite 3.8.3 or later is required (found %s).' % Database.sqlite_version)
++    if Database.sqlite_version_info < (3, 9, 0):
++        raise ImproperlyConfigured('SQLite 3.9.0 or later is required (found %s).' % Database.sqlite_version)
+ 
+ 
+ check_sqlite_version()
+diff --git a/django/db/backends/sqlite3/introspection.py b/django/db/backends/sqlite3/introspection.py
+index 1d7ce3fabf..999081eaa7 100644
+--- a/django/db/backends/sqlite3/introspection.py
++++ b/django/db/backends/sqlite3/introspection.py
+@@ -381,8 +381,8 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
+         # Get the index info
+         cursor.execute("PRAGMA index_list(%s)" % self.connection.ops.quote_name(table_name))
+         for row in cursor.fetchall():
+-            # SQLite 3.8.9+ has 5 columns, however older versions only give 3
+-            # columns. Discard last 2 columns if there.
++            # Sqlite3 3.8.9+ has 5 columns, however we cannot be sure about
++            # the loader. Discard last 2 columns if there.
+             number, index, unique = row[:3]
+             cursor.execute(
+                 "SELECT sql FROM sqlite_master "
+2026-01-09 06:01:58,572 - INFO - Git diff changed after running eval script
+2026-01-09 06:01:58,572 - INFO - Grading answer for django__django-13821...
+2026-01-09 06:01:58,572 - INFO - report: {'django__django-13821': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_check_sqlite_version (backends.sqlite.tests.Tests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_parameter_escaping (backends.sqlite.tests.EscapingChecksDebug)', 'test_parameter_escaping (backends.sqlite.tests.EscapingChecks)', 'test_no_interpolation (backends.sqlite.tests.LastExecutedQueryTest)', 'test_parameter_quoting (backends.sqlite.tests.LastExecutedQueryTest)', 'Raise NotSupportedError when aggregating on date/time fields.', 'test_distinct_aggregation (backends.sqlite.tests.Tests)', 'test_distinct_aggregation_multiple_args_no_distinct (backends.sqlite.tests.Tests)', 'A named in-memory db should be allowed where supported.', 'test_pathlib_name (backends.sqlite.tests.Tests)', 'test_regexp_function (backends.sqlite.tests.Tests)', 'test_database_sharing_in_threads (backends.sqlite.tests.ThreadSharing)', 'test_autoincrement (backends.sqlite.tests.SchemaTests)', 'test_constraint_checks_disabled_atomic_allowed (backends.sqlite.tests.SchemaTests)', 'test_disable_constraint_checking_failure_disallowed (backends.sqlite.tests.SchemaTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13821: resolved: True
+2026-01-09 06:01:58,573 - INFO - Attempting to stop container sweb.eval.django__django-13821.moracode-run-007...
+2026-01-09 06:02:13,744 - INFO - Attempting to remove container sweb.eval.django__django-13821.moracode-run-007...
+2026-01-09 06:02:13,779 - INFO - Container sweb.eval.django__django-13821.moracode-run-007 removed.

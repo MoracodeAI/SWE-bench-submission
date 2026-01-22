@@ -1,0 +1,52 @@
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 23c3a08c67..7ace6675d5 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -183,7 +183,7 @@ def floatformat(text, arg=-1):
+     tupl = d.as_tuple()
+     units = len(tupl[1])
+     units += -tupl[2] if m else tupl[2]
+-    prec = abs(p) + units + 1
++    prec = max(abs(p) + units + 1, 1)
+ 
+     # Avoid conversion to scientific notation by accessing `sign`, `digits`,
+     # and `exponent` from Decimal.as_tuple() directly.
+diff --git a/tests/template_tests/filter_tests/test_floatformat.py b/tests/template_tests/filter_tests/test_floatformat.py
+index 361a888ce3..b85adf731c 100644
+--- a/tests/template_tests/filter_tests/test_floatformat.py
++++ b/tests/template_tests/filter_tests/test_floatformat.py
+@@ -151,3 +151,34 @@ class FunctionTests(SimpleTestCase):
+             self.assertEqual(floatformat(15.2042, "-3"), "15.204")
+             self.assertEqual(floatformat(Decimal("1.2345"), 2), "1.23")
+             self.assertEqual(floatformat(Decimal("15.2042"), -3), "15.204")
++
++
++class FloatformatZeroDecimalPlacesTests(SimpleTestCase):
++    """
++    Test cases for floatformat with zero decimal places on values with
++    trailing zeros that previously caused a crash due to invalid precision.
++    """
++
++    def test_zero_string_with_zero_decimal_places(self):
++        """floatformat('0.00', 0) should return '0' without crashing."""
++        self.assertEqual(floatformat("0.00", 0), "0")
++
++    def test_zero_decimal_with_zero_decimal_places(self):
++        """floatformat(Decimal('0.00'), 0) should return '0' without crashing."""
++        self.assertEqual(floatformat(Decimal("0.00"), 0), "0")
++
++    def test_zero_with_various_trailing_zeros(self):
++        """Test various zero representations with arg=0."""
++        tests = [
++            ("0.0", "0"),
++            ("0.00", "0"),
++            ("0.000", "0"),
++            ("0.0000", "0"),
++            (Decimal("0.0"), "0"),
++            (Decimal("0.00"), "0"),
++            (Decimal("0.000"), "0"),
++            (Decimal("0.0000"), "0"),
++        ]
++        for value, expected in tests:
++            with self.subTest(value=value):
++                self.assertEqual(floatformat(value, 0), expected)

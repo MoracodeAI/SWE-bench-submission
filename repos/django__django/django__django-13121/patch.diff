@@ -1,0 +1,84 @@
+diff --git a/django/db/backends/sqlite3/base.py b/django/db/backends/sqlite3/base.py
+index 31e8a55a43..079c73236d 100644
+--- a/django/db/backends/sqlite3/base.py
++++ b/django/db/backends/sqlite3/base.py
+@@ -561,6 +561,9 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
+         return None
+     # typecast_timestamp returns a date or a datetime without timezone.
+     # It will be formatted as "%Y-%m-%d" or "%Y-%m-%d %H:%M:%S[.%f]"
++    # Duration arithmetic results in a timedelta and should return microseconds.
++    if isinstance(out, datetime.timedelta):
++        return duration_microseconds(out)
+     return str(out)
+ 
+ 
+diff --git a/tests/expressions/tests.py b/tests/expressions/tests.py
+index 459a87797d..904e432abf 100644
+--- a/tests/expressions/tests.py
++++ b/tests/expressions/tests.py
+@@ -1840,3 +1840,65 @@ class ExpressionWrapperTests(SimpleTestCase):
+         group_by_cols = expr.get_group_by_cols(alias=None)
+         self.assertEqual(group_by_cols, [expr.expression])
+         self.assertEqual(group_by_cols[0].output_field, expr.output_field)
++
++
++class DurationOnlyExpressionsTests(TestCase):
++    """
++    Tests for duration-only expressions (F('duration_field') + timedelta).
++    Regression test for the bug where duration-only expressions on SQLite
++    and MySQL would fail with a decimal.InvalidOperation error.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.experiment = Experiment.objects.create(
++            name='test_experiment',
++            assigned=datetime.date(2020, 1, 1),
++            start=datetime.datetime(2020, 1, 1, 12, 0, 0),
++            end=datetime.datetime(2020, 1, 1, 14, 0, 0),
++            completed=datetime.date(2020, 1, 1),
++            estimated_time=datetime.timedelta(days=1),
++        )
++
++    def test_duration_field_plus_timedelta(self):
++        """
++        Test that F('duration_field') + timedelta works correctly.
++        This was previously failing on SQLite and MySQL with:
++        decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
++        """
++        delta = datetime.timedelta(days=1)
++        qs = Experiment.objects.annotate(
++            duration=F('estimated_time') + delta
++        )
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0].duration, datetime.timedelta(days=2))
++
++    def test_duration_field_minus_timedelta(self):
++        """Test that F('duration_field') - timedelta works correctly."""
++        delta = datetime.timedelta(hours=12)
++        qs = Experiment.objects.annotate(
++            duration=F('estimated_time') - delta
++        )
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0].duration, datetime.timedelta(hours=12))
++
++    def test_timedelta_plus_duration_field(self):
++        """Test that timedelta + F('duration_field') works correctly."""
++        delta = datetime.timedelta(days=1)
++        qs = Experiment.objects.annotate(
++            duration=delta + F('estimated_time')
++        )
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0].duration, datetime.timedelta(days=2))
++
++    def test_duration_field_plus_duration_field(self):
++        """Test that F('duration_field') + F('duration_field') works correctly."""
++        qs = Experiment.objects.annotate(
++            duration=F('estimated_time') + F('estimated_time')
++        )
++        result = list(qs)
++        self.assertEqual(len(result), 1)
++        self.assertEqual(result[0].duration, datetime.timedelta(days=2))

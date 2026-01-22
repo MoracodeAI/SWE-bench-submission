@@ -1,0 +1,63 @@
+diff --git a/django/contrib/auth/forms.py b/django/contrib/auth/forms.py
+index a0cfed0995..b4fb55c1b4 100644
+--- a/django/contrib/auth/forms.py
++++ b/django/contrib/auth/forms.py
+@@ -191,7 +191,9 @@ class AuthenticationForm(forms.Form):
+ 
+         # Set the max length and label for the "username" field.
+         self.username_field = UserModel._meta.get_field(UserModel.USERNAME_FIELD)
+-        self.fields['username'].max_length = self.username_field.max_length or 254
++        username_max_length = self.username_field.max_length or 254
++        self.fields['username'].max_length = username_max_length
++        self.fields['username'].widget.attrs['maxlength'] = username_max_length
+         if self.fields['username'].label is None:
+             self.fields['username'].label = capfirst(self.username_field.verbose_name)
+ 
+diff --git a/tests/auth_tests/test_forms.py b/tests/auth_tests/test_forms.py
+index 7085dcfa11..fea7f426d5 100644
+--- a/tests/auth_tests/test_forms.py
++++ b/tests/auth_tests/test_forms.py
+@@ -1048,3 +1048,43 @@ class AdminPasswordChangeFormTest(TestDataMixin, TestCase):
+         for field_name, autocomplete in tests:
+             with self.subTest(field_name=field_name, autocomplete=autocomplete):
+                 self.assertEqual(form.fields[field_name].widget.attrs['autocomplete'], autocomplete)
++
++
++@override_settings(AUTHENTICATION_BACKENDS=['django.contrib.auth.backends.AllowAllUsersModelBackend'])
++class AuthenticationFormMaxLengthTest(TestCase):
++    """
++    Test that AuthenticationForm's username field sets the maxlength HTML attribute.
++    Regression test for the issue where maxlength was not rendered after dynamically
++    setting max_length on the field in __init__.
++    """
++
++    def test_username_field_maxlength_matches_user_model(self):
++        """
++        The username field's maxlength HTML attribute should match the
++        max_length of the User model's username field.
++        """
++        form = AuthenticationForm()
++        # Default User model has max_length=150 for username
++        self.assertEqual(form.fields['username'].max_length, 150)
++        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), 150)
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.CustomEmailField')
++    def test_username_field_maxlength_with_custom_user_model(self):
++        """
++        The maxlength HTML attribute should be set to the custom user model's
++        username field max_length.
++        """
++        form = AuthenticationForm()
++        # CustomEmailField model has max_length=255 for username
++        self.assertEqual(form.fields['username'].max_length, 255)
++        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), 255)
++
++    @override_settings(AUTH_USER_MODEL='auth_tests.IntegerUsernameUser')
++    def test_username_field_maxlength_defaults_to_254(self):
++        """
++        When the username field has no max_length (e.g., IntegerField),
++        the maxlength should default to 254.
++        """
++        form = AuthenticationForm()
++        self.assertEqual(form.fields['username'].max_length, 254)
++        self.assertEqual(form.fields['username'].widget.attrs.get('maxlength'), 254)

@@ -1,0 +1,83 @@
+diff --git a/src/_pytest/pastebin.py b/src/_pytest/pastebin.py
+index 41576a615..79b0d9d40 100644
+--- a/src/_pytest/pastebin.py
++++ b/src/_pytest/pastebin.py
+@@ -79,7 +79,7 @@ def create_new_paste(contents):
+ 
+     params = {
+         "code": contents,
+-        "lexer": "python3" if sys.version_info[0] >= 3 else "python",
++        "lexer": "text",
+         "expiry": "1week",
+     }
+     url = "https://bpaste.net"
+diff --git a/testing/test_pastebin.py b/testing/test_pastebin.py
+index bac8f9802..29db768c9 100644
+--- a/testing/test_pastebin.py
++++ b/testing/test_pastebin.py
+@@ -126,8 +126,63 @@ class TestPaste(object):
+         assert len(mocked_urlopen) == 1
+         url, data = mocked_urlopen[0]
+         assert type(data) is bytes
+-        lexer = "python3" if sys.version_info[0] >= 3 else "python"
+         assert url == "https://bpaste.net"
+-        assert "lexer=%s" % lexer in data.decode()
++        assert "lexer=text" in data.decode()
+         assert "code=full-paste-contents" in data.decode()
+         assert "expiry=1week" in data.decode()
++
++
++class TestPastebinLexer(object):
++    """Test that the lexer is set to 'text' to avoid HTTP errors.
++
++    This is a regression test for issue #5764 and the related issue where
++    using 'python3' as lexer caused HTTP 400 errors with certain content.
++    The pytest console output is arbitrary text, not Python code, so 'text'
++    is the appropriate lexer.
++    """
++
++    @pytest.fixture
++    def mocked_urlopen(self, monkeypatch):
++        """
++        monkeypatch the actual urlopen calls done by the internal plugin
++        function that connects to bpaste service.
++        """
++        calls = []
++
++        def mocked(url, data):
++            calls.append((url, data))
++
++            class DummyFile(object):
++                def read(self):
++                    return b'View <a href="/raw/3c0c6750bd">raw</a>.'
++
++            return DummyFile()
++
++        if sys.version_info < (3, 0):
++            import urllib
++
++            monkeypatch.setattr(urllib, "urlopen", mocked)
++        else:
++            import urllib.request
++
++            monkeypatch.setattr(urllib.request, "urlopen", mocked)
++        return calls
++
++    def test_lexer_is_text(self, mocked_urlopen):
++        """Test that the lexer is set to 'text' rather than 'python3'.
++
++        Using 'python3' as lexer causes HTTP 400 errors for some content.
++        Since pytest output is not Python code but arbitrary text output,
++        'text' is the appropriate lexer to use.
++        """
++        from _pytest import pastebin
++
++        result = pastebin.create_new_paste(b"test-contents")
++        assert result == "https://bpaste.net/show/3c0c6750bd"
++        assert len(mocked_urlopen) == 1
++        url, data = mocked_urlopen[0]
++        assert url == "https://bpaste.net"
++        assert "lexer=text" in data.decode()
++        # Verify it's NOT using python3 or python lexer
++        assert "lexer=python3" not in data.decode()
++        assert "lexer=python" not in data.decode() or "lexer=text" in data.decode()

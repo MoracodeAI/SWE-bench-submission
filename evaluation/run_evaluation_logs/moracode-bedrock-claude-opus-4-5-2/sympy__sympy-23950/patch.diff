@@ -1,0 +1,88 @@
+diff --git a/sympy/sets/contains.py b/sympy/sets/contains.py
+index b2d4268d12..079bfa9aa8 100644
+--- a/sympy/sets/contains.py
++++ b/sympy/sets/contains.py
+@@ -44,5 +44,9 @@ def binary_symbols(self):
+             if i.is_Boolean or i.is_Symbol or
+             isinstance(i, (Eq, Ne))])
+ 
+-    def as_set(self):
+-        raise NotImplementedError()
++    def _eval_as_set(self):
++        # Contains(x, S).as_set() returns S when x is a simple Symbol
++        # because S is exactly the set of values for which x ∈ S is true
++        if self.args[0].is_Symbol:
++            return self.args[1]
++        raise NotImplementedError
+diff --git a/sympy/sets/tests/test_contains.py b/sympy/sets/tests/test_contains.py
+index 1973fed19c..5796f57b4d 100644
+--- a/sympy/sets/tests/test_contains.py
++++ b/sympy/sets/tests/test_contains.py
+@@ -49,3 +49,67 @@ def test_as_set():
+ def test_type_error():
+     # Pass in a parameter not of type "set"
+     raises(TypeError, lambda: Contains(2, None))
++
++
++class TestContainsAsSet:
++    """Test class for Contains.as_set() fix.
++    
++    This tests the fix for the issue where Contains.as_set() was returning
++    Contains itself instead of properly returning the set or raising
++    NotImplementedError.
++    """
++    
++    def test_contains_as_set_simple(self):
++        """Test that Contains(x, S).as_set() returns S for simple symbol x."""
++        x = Symbol('x')
++        # For a simple symbol, as_set should return the set
++        assert Contains(x, S.Reals).as_set() == S.Reals
++        assert Contains(x, S.Integers).as_set() == S.Integers
++        assert Contains(x, S.Naturals).as_set() == S.Naturals
++        assert Contains(x, Interval(0, 1)).as_set() == Interval(0, 1)
++        assert Contains(x, FiniteSet(1, 2, 3)).as_set() == FiniteSet(1, 2, 3)
++    
++    def test_contains_as_set_multivariate_raises(self):
++        """Test that Contains with multiple free symbols raises NotImplementedError."""
++        x = Symbol('x')
++        y = Symbol('y')
++        # Multivariate case should raise NotImplementedError
++        raises(NotImplementedError, lambda: Contains(x, FiniteSet(y)).as_set())
++    
++    def test_contains_as_set_complex_element_raises(self):
++        """Test that Contains with non-symbol element raises NotImplementedError."""
++        x = Symbol('x')
++        # Complex element (not a simple Symbol) should raise NotImplementedError
++        raises(NotImplementedError, lambda: Contains(x + 1, S.Integers).as_set())
++
++
++class TestContainsAsSet:
++    """Test class for Contains.as_set() fix.
++    
++    This tests the fix for the issue where Contains.as_set() was returning
++    Contains itself instead of properly returning the set or raising
++    NotImplementedError.
++    """
++    
++    def test_contains_as_set_simple(self):
++        """Test that Contains(x, S).as_set() returns S for simple symbol x."""
++        x = Symbol('x')
++        # For a simple symbol, as_set should return the set
++        assert Contains(x, S.Reals).as_set() == S.Reals
++        assert Contains(x, S.Integers).as_set() == S.Integers
++        assert Contains(x, S.Naturals).as_set() == S.Naturals
++        assert Contains(x, Interval(0, 1)).as_set() == Interval(0, 1)
++        assert Contains(x, FiniteSet(1, 2, 3)).as_set() == FiniteSet(1, 2, 3)
++    
++    def test_contains_as_set_multivariate_raises(self):
++        """Test that Contains with multiple free symbols raises NotImplementedError."""
++        x = Symbol('x')
++        y = Symbol('y')
++        # Multivariate case should raise NotImplementedError
++        raises(NotImplementedError, lambda: Contains(x, FiniteSet(y)).as_set())
++    
++    def test_contains_as_set_complex_element_raises(self):
++        """Test that Contains with non-symbol element raises NotImplementedError."""
++        x = Symbol('x')
++        # Complex element (not a simple Symbol) should raise NotImplementedError
++        raises(NotImplementedError, lambda: Contains(x + 1, S.Integers).as_set())

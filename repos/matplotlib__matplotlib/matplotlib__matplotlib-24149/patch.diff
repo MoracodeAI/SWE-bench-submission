@@ -1,0 +1,95 @@
+diff --git a/lib/matplotlib/cbook/__init__.py b/lib/matplotlib/cbook/__init__.py
+index 34c6ddb861..1d1b272974 100644
+--- a/lib/matplotlib/cbook/__init__.py
++++ b/lib/matplotlib/cbook/__init__.py
+@@ -1746,7 +1746,11 @@ def _safe_first_finite(obj, *, skip_nonfinite=True):
+         raise RuntimeError("matplotlib does not "
+                            "support generators as input")
+     else:
+-        return next(val for val in obj if safe_isfinite(val))
++        try:
++            return next(val for val in obj if safe_isfinite(val))
++        except StopIteration:
++            # If all values are non-finite, fall back to returning the first value
++            return next(iter(obj))
+ 
+ 
+ def sanitize_sequence(data):
+diff --git a/lib/matplotlib/tests/test_axes_bar_nan.py b/lib/matplotlib/tests/test_axes_bar_nan.py
+new file mode 100644
+index 0000000000..27017fce30
+--- /dev/null
++++ b/lib/matplotlib/tests/test_axes_bar_nan.py
+@@ -0,0 +1,72 @@
++"""
++Tests for bar plot handling of all-NaN data.
++
++This module tests the fix for the issue where ax.bar raises a StopIteration 
++exception when passed only NaN data (GitHub issue #24127).
++"""
++
++import numpy as np
++import pytest
++
++import matplotlib
++matplotlib.use('Agg')
++import matplotlib.pyplot as plt
++
++
++class TestBarAllNanData:
++    """Tests for bar plots with all-NaN data."""
++
++    def test_bar_all_nan(self):
++        """Test that bar() works with all NaN x and y values."""
++        fig, ax = plt.subplots()
++        # This should not raise StopIteration
++        result = ax.bar([np.nan], [np.nan])
++        assert len(result) == 1
++        plt.close(fig)
++
++    def test_bar_nan_x(self):
++        """Test that bar() works with NaN x values."""
++        fig, ax = plt.subplots()
++        # This should not raise StopIteration
++        result = ax.bar([np.nan], [0])
++        assert len(result) == 1
++        plt.close(fig)
++
++    def test_bar_nan_y(self):
++        """Test that bar() works with NaN y values (height)."""
++        fig, ax = plt.subplots()
++        # This should not raise StopIteration
++        result = ax.bar([0], [np.nan])
++        assert len(result) == 1
++        plt.close(fig)
++
++    def test_bar_multiple_nan_x(self):
++        """Test that bar() works with multiple NaN x values."""
++        fig, ax = plt.subplots()
++        result = ax.bar([np.nan, np.nan, np.nan], [1, 2, 3])
++        assert len(result) == 3
++        plt.close(fig)
++
++    def test_barh_all_nan(self):
++        """Test that barh() works with all NaN y and width values."""
++        fig, ax = plt.subplots()
++        # This should not raise StopIteration
++        result = ax.barh([np.nan], [np.nan])
++        assert len(result) == 1
++        plt.close(fig)
++
++    def test_barh_nan_y(self):
++        """Test that barh() works with NaN y values."""
++        fig, ax = plt.subplots()
++        result = ax.barh([np.nan], [1])
++        assert len(result) == 1
++        plt.close(fig)
++
++    def test_bar_first_nan_others_valid(self):
++        """Test bar() with first element NaN but others valid."""
++        fig, ax = plt.subplots()
++        result = ax.bar([np.nan, 1, 2], [1, 2, 3])
++        assert len(result) == 3
++        plt.close(fig)
++
++

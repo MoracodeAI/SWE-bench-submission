@@ -1,0 +1,188 @@
+2026-01-09 05:59:08,406 - INFO - Creating container for django__django-13346...
+2026-01-09 05:59:08,493 - INFO - Container for django__django-13346 created: 87fa9e9b3a53d1a506606d461ba2a6e323ad261afadc2e26cd3e99601dd2e7e6
+2026-01-09 05:59:08,625 - INFO - Container for django__django-13346 started: 87fa9e9b3a53d1a506606d461ba2a6e323ad261afadc2e26cd3e99601dd2e7e6
+2026-01-09 05:59:08,625 - INFO - Intermediate patch for django__django-13346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13346/patch.diff, now applying to container...
+2026-01-09 05:59:08,747 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/fields/json.py...
+Checking patch tests/model_fields/test_jsonfield.py...
+Applied patch django/db/models/fields/json.py cleanly.
+Applied patch tests/model_fields/test_jsonfield.py cleanly.
+
+2026-01-09 05:59:14,940 - INFO - Git diff before:
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index fafc1beee8..9e5d463cb2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -423,6 +423,31 @@ class KeyTransformExact(JSONExact):
+         return super().as_sql(compiler, connection)
+ 
+ 
++class KeyTransformIn(lookups.In):
++    def process_rhs(self, compiler, connection):
++        rhs, rhs_params = super().process_rhs(compiler, connection)
++        if not rhs_params:
++            return rhs, rhs_params
++        if connection.vendor == 'mysql':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        elif connection.vendor == 'oracle':
++            func = []
++            for value in rhs_params:
++                value = json.loads(value)
++                function = 'JSON_QUERY' if isinstance(value, (list, dict)) else 'JSON_VALUE'
++                func.append("%s('%s', '$.value')" % (
++                    function,
++                    json.dumps({'value': value}),
++                ))
++            rhs = '(%s)' % ', '.join(func)
++            rhs_params = []
++        elif connection.vendor == 'sqlite':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        return rhs, rhs_params
++
++
+ class KeyTransformIExact(CaseInsensitiveMixin, KeyTransformTextLookupMixin, lookups.IExact):
+     pass
+ 
+@@ -480,6 +505,7 @@ class KeyTransformGte(KeyTransformNumericLookupMixin, lookups.GreaterThanOrEqual
+ 
+ 
+ KeyTransform.register_lookup(KeyTransformExact)
++KeyTransform.register_lookup(KeyTransformIn)
+ KeyTransform.register_lookup(KeyTransformIExact)
+ KeyTransform.register_lookup(KeyTransformIsNull)
+ KeyTransform.register_lookup(KeyTransformIContains)
+diff --git a/tests/model_fields/test_jsonfield.py b/tests/model_fields/test_jsonfield.py
+index a7648711ac..124118eaa6 100644
+--- a/tests/model_fields/test_jsonfield.py
++++ b/tests/model_fields/test_jsonfield.py
+@@ -723,3 +723,73 @@ class TestQuerying(TestCase):
+                 self.assertIs(NullableJSONModel.objects.filter(
+                     **{lookup: value},
+                 ).exists(), True)
++
++
++@skipUnlessDBFeature('supports_json_field')
++class TestKeyTransformInLookup(TestCase):
++    """
++    Tests for __in lookup on key transforms.
++    Regression test for the issue where __in lookup doesn't work on key
++    transforms on MySQL, Oracle, and SQLite.
++    """
++    @classmethod
++    def setUpTestData(cls):
++        cls.objs = [
++            NullableJSONModel.objects.create(value={'key': 0}),
++            NullableJSONModel.objects.create(value={'key': 1}),
++            NullableJSONModel.objects.create(value={'key': 'hello'}),
++            NullableJSONModel.objects.create(value={'key': 'world'}),
++            NullableJSONModel.objects.create(value={}),
++        ]
++
++    def test_key_in_lookup_integer(self):
++        """Test __in lookup with integer values on key transforms."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0]),
++            [self.objs[0]],
++        )
++
++    def test_key_in_lookup_multiple_integers(self):
++        """Test __in lookup with multiple integer values on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0, 1]),
++            [self.objs[0], self.objs[1]],
++        )
++
++    def test_key_in_lookup_string(self):
++        """Test __in lookup with string values on key transforms."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=['hello']),
++            [self.objs[2]],
++        )
++
++    def test_key_in_lookup_multiple_strings(self):
++        """Test __in lookup with multiple string values on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=['hello', 'world']),
++            [self.objs[2], self.objs[3]],
++        )
++
++    def test_key_in_lookup_mixed_types(self):
++        """Test __in lookup with mixed types on key transforms."""
++        self.assertCountEqual(
++            NullableJSONModel.objects.filter(value__key__in=[0, 'hello']),
++            [self.objs[0], self.objs[2]],
++        )
++
++    def test_key_in_lookup_no_match(self):
++        """Test __in lookup that matches no records."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__key__in=[999, 'nonexistent']),
++            [],
++        )
++
++    def test_key_in_lookup_equivalence_with_exact(self):
++        """
++        Test that __in lookup returns the same results as exact lookup
++        when there's only one value in the list.
++        """
++        # This is the core issue: __in with single value should match exact
++        in_results = list(NullableJSONModel.objects.filter(value__key__in=[0]))
++        exact_results = list(NullableJSONModel.objects.filter(value__key=0))
++        self.assertEqual(in_results, exact_results)
+2026-01-09 05:59:14,941 - INFO - Eval script for django__django-13346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13346/eval.sh; copying to container...
+2026-01-09 05:59:22,944 - INFO - Test runtime: 7.96 seconds
+2026-01-09 05:59:22,944 - INFO - Test output for django__django-13346 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-13346/test_output.txt
+2026-01-09 05:59:22,991 - INFO - Git diff after:
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index fafc1beee8..9e5d463cb2 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -423,6 +423,31 @@ class KeyTransformExact(JSONExact):
+         return super().as_sql(compiler, connection)
+ 
+ 
++class KeyTransformIn(lookups.In):
++    def process_rhs(self, compiler, connection):
++        rhs, rhs_params = super().process_rhs(compiler, connection)
++        if not rhs_params:
++            return rhs, rhs_params
++        if connection.vendor == 'mysql':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        elif connection.vendor == 'oracle':
++            func = []
++            for value in rhs_params:
++                value = json.loads(value)
++                function = 'JSON_QUERY' if isinstance(value, (list, dict)) else 'JSON_VALUE'
++                func.append("%s('%s', '$.value')" % (
++                    function,
++                    json.dumps({'value': value}),
++                ))
++            rhs = '(%s)' % ', '.join(func)
++            rhs_params = []
++        elif connection.vendor == 'sqlite':
++            func = ["JSON_EXTRACT(%s, '$')" for _ in rhs_params]
++            rhs = '(%s)' % ', '.join(func)
++        return rhs, rhs_params
++
++
+ class KeyTransformIExact(CaseInsensitiveMixin, KeyTransformTextLookupMixin, lookups.IExact):
+     pass
+ 
+@@ -480,6 +505,7 @@ class KeyTransformGte(KeyTransformNumericLookupMixin, lookups.GreaterThanOrEqual
+ 
+ 
+ KeyTransform.register_lookup(KeyTransformExact)
++KeyTransform.register_lookup(KeyTransformIn)
+ KeyTransform.register_lookup(KeyTransformIExact)
+ KeyTransform.register_lookup(KeyTransformIsNull)
+ KeyTransform.register_lookup(KeyTransformIContains)
+2026-01-09 05:59:22,991 - INFO - Git diff changed after running eval script
+2026-01-09 05:59:22,991 - INFO - Grading answer for django__django-13346...
+2026-01-09 05:59:22,992 - INFO - report: {'django__django-13346': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_key_in (model_fields.test_jsonfield.TestQuerying)', 'test_key_iregex (model_fields.test_jsonfield.TestQuerying)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_formfield (model_fields.test_jsonfield.TestFormField)', 'test_formfield_custom_encoder_decoder (model_fields.test_jsonfield.TestFormField)', 'test_custom_encoder (model_fields.test_jsonfield.TestValidation)', 'test_invalid_decoder (model_fields.test_jsonfield.TestValidation)', 'test_invalid_encoder (model_fields.test_jsonfield.TestValidation)', 'test_validation_error (model_fields.test_jsonfield.TestValidation)', 'test_deconstruct (model_fields.test_jsonfield.TestMethods)', 'test_deconstruct_custom_encoder_decoder (model_fields.test_jsonfield.TestMethods)', 'test_get_transforms (model_fields.test_jsonfield.TestMethods)', 'test_key_transform_text_lookup_mixin_non_key_transform (model_fields.test_jsonfield.TestMethods)', 'test_custom_encoder_decoder (model_fields.test_jsonfield.JSONFieldTests)', 'test_db_check_constraints (model_fields.test_jsonfield.JSONFieldTests)', 'test_invalid_value (model_fields.test_jsonfield.JSONFieldTests)', 'test_dumping (model_fields.test_jsonfield.TestSerialization)', 'test_loading (model_fields.test_jsonfield.TestSerialization)', 'test_xml_serialization (model_fields.test_jsonfield.TestSerialization)', 'test_dict (model_fields.test_jsonfield.TestSaveLoad)', 'test_json_null_different_from_sql_null (model_fields.test_jsonfield.TestSaveLoad)', 'test_list (model_fields.test_jsonfield.TestSaveLoad)', 'test_null (model_fields.test_jsonfield.TestSaveLoad)', 'test_primitives (model_fields.test_jsonfield.TestSaveLoad)', 'test_realistic_object (model_fields.test_jsonfield.TestSaveLoad)', 'test_contained_by_unsupported (model_fields.test_jsonfield.TestQuerying)', 'test_contains_unsupported (model_fields.test_jsonfield.TestQuerying)', 'test_deep_lookup_array (model_fields.test_jsonfield.TestQuerying)', 'test_deep_lookup_mixed (model_fields.test_jsonfield.TestQuerying)', 'test_deep_lookup_objs (model_fields.test_jsonfield.TestQuerying)', 'test_deep_lookup_transform (model_fields.test_jsonfield.TestQuerying)', 'test_deep_values (model_fields.test_jsonfield.TestQuerying)', 'test_exact (model_fields.test_jsonfield.TestQuerying)', 'test_exact_complex (model_fields.test_jsonfield.TestQuerying)', 'test_has_any_keys (model_fields.test_jsonfield.TestQuerying)', 'test_has_key (model_fields.test_jsonfield.TestQuerying)', 'test_has_key_deep (model_fields.test_jsonfield.TestQuerying)', 'test_has_key_list (model_fields.test_jsonfield.TestQuerying)', 'test_has_key_null_value (model_fields.test_jsonfield.TestQuerying)', 'test_has_keys (model_fields.test_jsonfield.TestQuerying)', 'test_isnull (model_fields.test_jsonfield.TestQuerying)', 'test_isnull_key (model_fields.test_jsonfield.TestQuerying)', 'test_isnull_key_or_none (model_fields.test_jsonfield.TestQuerying)', 'test_key_endswith (model_fields.test_jsonfield.TestQuerying)', 'test_key_escape (model_fields.test_jsonfield.TestQuerying)', 'test_key_icontains (model_fields.test_jsonfield.TestQuerying)', 'test_key_iendswith (model_fields.test_jsonfield.TestQuerying)', 'test_key_iexact (model_fields.test_jsonfield.TestQuerying)', 'test_key_istartswith (model_fields.test_jsonfield.TestQuerying)', 'test_key_regex (model_fields.test_jsonfield.TestQuerying)', 'test_key_sql_injection_escape (model_fields.test_jsonfield.TestQuerying)', 'test_key_startswith (model_fields.test_jsonfield.TestQuerying)', 'test_key_transform_expression (model_fields.test_jsonfield.TestQuerying)', 'test_key_transform_raw_expression (model_fields.test_jsonfield.TestQuerying)', 'test_lookups_with_key_transform (model_fields.test_jsonfield.TestQuerying)', 'test_nested_key_transform_expression (model_fields.test_jsonfield.TestQuerying)', 'test_nested_key_transform_raw_expression (model_fields.test_jsonfield.TestQuerying)', 'test_none_key (model_fields.test_jsonfield.TestQuerying)', 'test_none_key_and_exact_lookup (model_fields.test_jsonfield.TestQuerying)', 'test_none_key_exclude (model_fields.test_jsonfield.TestQuerying)', 'test_obj_subquery_lookup (model_fields.test_jsonfield.TestQuerying)', 'test_ordering_by_transform (model_fields.test_jsonfield.TestQuerying)', 'test_ordering_grouping_by_count (model_fields.test_jsonfield.TestQuerying)', 'test_ordering_grouping_by_key_transform (model_fields.test_jsonfield.TestQuerying)', 'test_shallow_list_lookup (model_fields.test_jsonfield.TestQuerying)', 'test_shallow_lookup_obj_target (model_fields.test_jsonfield.TestQuerying)', 'test_shallow_obj_lookup (model_fields.test_jsonfield.TestQuerying)', 'test_usage_in_subquery (model_fields.test_jsonfield.TestQuerying)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-13346: resolved: True
+2026-01-09 05:59:22,993 - INFO - Attempting to stop container sweb.eval.django__django-13346.moracode-run-007...
+2026-01-09 05:59:38,203 - INFO - Attempting to remove container sweb.eval.django__django-13346.moracode-run-007...
+2026-01-09 05:59:38,243 - INFO - Container sweb.eval.django__django-13346.moracode-run-007 removed.

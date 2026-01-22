@@ -1,0 +1,114 @@
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index fdca700c9d..4fb4d3e7cf 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -191,15 +191,13 @@ class HasKeyLookup(PostgresOperatorLookup):
+         for key in rhs:
+             if isinstance(key, KeyTransform):
+                 *_, rhs_key_transforms = key.preprocess_lhs(compiler, connection)
++                rhs_json_path = compile_json_path(rhs_key_transforms, include_root=False)
+             else:
+-                rhs_key_transforms = [key]
+-            rhs_params.append(
+-                "%s%s"
+-                % (
+-                    lhs_json_path,
+-                    compile_json_path(rhs_key_transforms, include_root=False),
+-                )
+-            )
++                # For simple string keys, always treat as an object property name.
++                # This is important for keys that look like integers (e.g., '1111')
++                # which should check for object keys, not array indices.
++                rhs_json_path = ".%s" % json.dumps(key)
++            rhs_params.append("%s%s" % (lhs_json_path, rhs_json_path))
+         # Add condition for each key.
+         if self.logical_operator:
+             sql = "(%s)" % self.logical_operator.join([sql] * len(rhs_params))
+diff --git a/tests/model_fields/test_jsonfield.py b/tests/model_fields/test_jsonfield.py
+index dfd00f4745..b392d1a0c7 100644
+--- a/tests/model_fields/test_jsonfield.py
++++ b/tests/model_fields/test_jsonfield.py
+@@ -1040,3 +1040,83 @@ class TestQuerying(TestCase):
+             ).filter(chain=F("related_key__0")),
+             [related_obj],
+         )
++
++
++@skipUnlessDBFeature("supports_json_field")
++class TestHasKeyNumericStringKeys(TestCase):
++    """
++    Test that has_key, has_keys, and has_any_keys lookups work correctly
++    with numeric string keys on SQLite, MySQL, and Oracle.
++
++    Regression test for the issue where keys like '1111' were incorrectly
++    converted to array indices [1111] instead of object property names ."1111".
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.obj_with_string_key = NullableJSONModel.objects.create(
++            value={"foo": "bar"}
++        )
++        cls.obj_with_numeric_string_key = NullableJSONModel.objects.create(
++            value={"1111": "bar"}
++        )
++        cls.obj_with_multiple_keys = NullableJSONModel.objects.create(
++            value={"1111": "first", "2222": "second", "foo": "third"}
++        )
++
++    def test_has_key_with_string_key(self):
++        """Regular string keys should continue to work."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__has_key="foo"),
++            [self.obj_with_string_key, self.obj_with_multiple_keys],
++        )
++
++    def test_has_key_with_numeric_string_key(self):
++        """Numeric string keys should be found as object properties, not array indices."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__has_key="1111"),
++            [self.obj_with_numeric_string_key, self.obj_with_multiple_keys],
++        )
++
++    def test_has_keys_with_numeric_string_keys(self):
++        """has_keys should work correctly with numeric string keys."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__has_keys=["1111", "2222"]),
++            [self.obj_with_multiple_keys],
++        )
++
++    def test_has_keys_with_mixed_keys(self):
++        """has_keys should work with a mix of regular and numeric string keys."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__has_keys=["1111", "foo"]),
++            [self.obj_with_multiple_keys],
++        )
++
++    def test_has_any_keys_with_numeric_string_keys(self):
++        """has_any_keys should work correctly with numeric string keys."""
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__has_any_keys=["1111", "nonexistent"]),
++            [self.obj_with_numeric_string_key, self.obj_with_multiple_keys],
++        )
++
++    def test_has_any_keys_with_mixed_keys(self):
++        """has_any_keys should work with a mix of regular and numeric string keys."""
++        qs = NullableJSONModel.objects.filter(value__has_any_keys=["foo", "1111"])
++        self.assertCountEqual(
++            qs,
++            [
++                self.obj_with_string_key,
++                self.obj_with_numeric_string_key,
++                self.obj_with_multiple_keys,
++            ],
++        )
++
++    def test_has_key_with_nested_numeric_string_key(self):
++        """Numeric string keys should work in nested objects."""
++        obj = NullableJSONModel.objects.create(
++            value={"nested": {"1234": "value"}}
++        )
++        self.assertSequenceEqual(
++            NullableJSONModel.objects.filter(value__nested__has_key="1234"),
++            [obj],
++        )

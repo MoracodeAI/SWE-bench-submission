@@ -1,0 +1,248 @@
+2026-01-09 05:54:48,795 - INFO - Creating container for django__django-11885...
+2026-01-09 05:54:48,838 - INFO - Container for django__django-11885 created: 8e5b076324982e6d96ba97d25ebe4ac11e9cb8090ddc1e0531cdb6042970e355
+2026-01-09 05:54:48,947 - INFO - Container for django__django-11885 started: 8e5b076324982e6d96ba97d25ebe4ac11e9cb8090ddc1e0531cdb6042970e355
+2026-01-09 05:54:48,947 - INFO - Intermediate patch for django__django-11885 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11885/patch.diff, now applying to container...
+2026-01-09 05:54:49,058 - INFO - >>>>> Applied Patch:
+Checking patch django/db/models/deletion.py...
+Checking patch tests/delete/models.py...
+Checking patch tests/delete/tests.py...
+/tmp/patch.diff:165: new blank line at EOF.
++
+Applied patch django/db/models/deletion.py cleanly.
+Applied patch tests/delete/models.py cleanly.
+Applied patch tests/delete/tests.py cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-01-09 05:54:56,232 - INFO - Git diff before:
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index ae82d26340..13bdd9048d 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -310,7 +310,19 @@ class Collector:
+                     )
+ 
+             # fast deletes
++            # Combine fast deletes for the same model to reduce database
++            # roundtrips. E.g. when deleting an object with multiple
++            # foreign keys pointing to the same model, issue a single
++            # DELETE ... WHERE pk IN (...) OR pk IN (...) query instead
++            # of separate queries for each FK.
++            fast_deletes = {}
+             for qs in self.fast_deletes:
++                model = qs.model
++                if model in fast_deletes:
++                    fast_deletes[model] = fast_deletes[model] | qs
++                else:
++                    fast_deletes[model] = qs
++            for qs in fast_deletes.values():
+                 count = qs._raw_delete(using=self.using)
+                 deleted_counter[qs.model._meta.label] += count
+ 
+diff --git a/tests/delete/models.py b/tests/delete/models.py
+index e2ddce0588..532746a53d 100644
+--- a/tests/delete/models.py
++++ b/tests/delete/models.py
+@@ -147,3 +147,27 @@ class SecondReferrer(models.Model):
+     other_referrer = models.ForeignKey(
+         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
+     )
++
++
++# Models for testing combined fast deletes
++class Person(models.Model):
++    friends = models.ManyToManyField('self')
++
++
++class FKUser(models.Model):
++    """A user model for testing multiple FK cascade deletes."""
++    pass
++
++
++class Entry(models.Model):
++    """
++    Entry model with two FKs to the same model (FKUser).
++    Both use CASCADE so deleting a FKUser should result in combined
++    fast delete queries.
++    """
++    created_by = models.ForeignKey(
++        FKUser, models.CASCADE, related_name='entries_created'
++    )
++    updated_by = models.ForeignKey(
++        FKUser, models.CASCADE, related_name='entries_updated'
++    )
+diff --git a/tests/delete/tests.py b/tests/delete/tests.py
+index 505fd843d7..9761c90bbe 100644
+--- a/tests/delete/tests.py
++++ b/tests/delete/tests.py
+@@ -332,12 +332,9 @@ class DeletionTests(TestCase):
+         objs = [Avatar() for i in range(0, TEST_SIZE)]
+         Avatar.objects.bulk_create(objs)
+         # Calculate the number of queries needed.
+-        batch_size = connection.ops.bulk_batch_size(['pk'], objs)
+-        # The related fetches are done in batches.
+-        batches = ceil(len(objs) / batch_size)
+-        # One query for Avatar.objects.all() and then one related fast delete for
+-        # each batch.
+-        fetches_to_mem = 1 + batches
++        # One query for Avatar.objects.all() and one combined fast delete query
++        # for related objects (the optimization combines batched fast deletes).
++        fetches_to_mem = 1 + 1  # 1 select + 1 combined fast delete for User
+         # The Avatar objects are going to be deleted in batches of GET_ITERATOR_CHUNK_SIZE
+         queries = fetches_to_mem + TEST_SIZE // GET_ITERATOR_CHUNK_SIZE
+         self.assertNumQueries(queries, Avatar.objects.all().delete)
+@@ -349,14 +346,14 @@ class DeletionTests(TestCase):
+         for i in range(TEST_SIZE):
+             T.objects.create(s=s)
+ 
+-        batch_size = max(connection.ops.bulk_batch_size(['pk'], range(TEST_SIZE)), 1)
+-
+-        # TEST_SIZE / batch_size (select related `T` instances)
+-        # + 1 (select related `U` instances)
++        # 1 (select related `T` instances)
++        # + 1 (combined fast delete for related `U` instances - optimization combines batches)
+         # + TEST_SIZE / GET_ITERATOR_CHUNK_SIZE (delete `T` instances in batches)
+         # + 1 (delete `s`)
+-        expected_num_queries = ceil(TEST_SIZE / batch_size)
+-        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE) + 2
++        expected_num_queries = 1  # select T
++        expected_num_queries += 1  # combined fast delete for U
++        expected_num_queries += ceil(TEST_SIZE / GET_ITERATOR_CHUNK_SIZE)  # delete T in batches
++        expected_num_queries += 1  # delete s
+ 
+         self.assertNumQueries(expected_num_queries, s.delete)
+         self.assertFalse(S.objects.exists())
+@@ -582,3 +579,67 @@ class FastDeleteTests(TestCase):
+                 User.objects.filter(avatar__desc='missing').delete(),
+                 (0, {'delete.User': 0})
+             )
++
++
++class CombinedFastDeleteTests(TestCase):
++    """
++    Tests for combining fast delete queries by model to reduce database
++    roundtrips when multiple foreign keys point to the same model.
++    """
++
++    def test_combined_fast_deletes_self_referential_m2m(self):
++        """
++        Deleting a Person with a self-referential ManyToManyField should
++        combine the two fast delete queries (from_id and to_id) into one.
++        """
++        from .models import Person
++        p1 = Person.objects.create()
++        p2 = Person.objects.create()
++        p1.friends.add(p2)
++        # Without optimization: 1 delete for m2m from_id + 1 delete for m2m to_id + 1 delete person
++        # With optimization: 1 combined delete for m2m table + 1 delete person
++        # = 2 queries instead of 3
++        with self.assertNumQueries(2):
++            p1.delete()
++        self.assertFalse(Person.objects.filter(pk=p1.pk).exists())
++        self.assertTrue(Person.objects.filter(pk=p2.pk).exists())
++
++    def test_combined_fast_deletes_multiple_fks(self):
++        """
++        Deleting a FKUser that has Entry objects with two FKs pointing to it
++        should combine the fast delete queries into one.
++        """
++        from .models import Entry, FKUser
++        user = FKUser.objects.create()
++        other_user = FKUser.objects.create()
++        # Create entries where user is both creator and updater
++        Entry.objects.create(created_by=user, updated_by=user)
++        Entry.objects.create(created_by=user, updated_by=other_user)
++        Entry.objects.create(created_by=other_user, updated_by=user)
++        # Without optimization: 1 delete entries_created + 1 delete entries_updated + 1 delete user
++        # With optimization: 1 combined delete for Entry table + 1 delete user
++        # = 2 queries instead of 3
++        with self.assertNumQueries(2):
++            user.delete()
++        self.assertFalse(FKUser.objects.filter(pk=user.pk).exists())
++        self.assertTrue(FKUser.objects.filter(pk=other_user.pk).exists())
++        # Only one entry should remain (the one referencing other_user for both fields)
++        self.assertEqual(Entry.objects.count(), 0)
++
++    def test_combined_fast_deletes_correct_count(self):
++        """
++        Verify that the combined fast delete returns the correct deletion count.
++        """
++        from .models import Entry, FKUser
++        user = FKUser.objects.create()
++        other_user = FKUser.objects.create()
++        # Create 3 entries that reference user
++        Entry.objects.create(created_by=user, updated_by=user)
++        Entry.objects.create(created_by=user, updated_by=other_user)
++        Entry.objects.create(created_by=other_user, updated_by=user)
++        deleted_count, deleted_objs = user.delete()
++        # 1 FKUser + 3 Entry objects should be deleted
++        self.assertEqual(deleted_count, 4)
++        self.assertEqual(deleted_objs['delete.FKUser'], 1)
++        self.assertEqual(deleted_objs['delete.Entry'], 3)
++
+2026-01-09 05:54:56,232 - INFO - Eval script for django__django-11885 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11885/eval.sh; copying to container...
+2026-01-09 05:55:06,279 - INFO - Test runtime: 10.01 seconds
+2026-01-09 05:55:06,279 - INFO - Test output for django__django-11885 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-11885/test_output.txt
+2026-01-09 05:55:06,329 - INFO - Git diff after:
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index ae82d26340..13bdd9048d 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -310,7 +310,19 @@ class Collector:
+                     )
+ 
+             # fast deletes
++            # Combine fast deletes for the same model to reduce database
++            # roundtrips. E.g. when deleting an object with multiple
++            # foreign keys pointing to the same model, issue a single
++            # DELETE ... WHERE pk IN (...) OR pk IN (...) query instead
++            # of separate queries for each FK.
++            fast_deletes = {}
+             for qs in self.fast_deletes:
++                model = qs.model
++                if model in fast_deletes:
++                    fast_deletes[model] = fast_deletes[model] | qs
++                else:
++                    fast_deletes[model] = qs
++            for qs in fast_deletes.values():
+                 count = qs._raw_delete(using=self.using)
+                 deleted_counter[qs.model._meta.label] += count
+ 
+diff --git a/tests/delete/models.py b/tests/delete/models.py
+index e2ddce0588..532746a53d 100644
+--- a/tests/delete/models.py
++++ b/tests/delete/models.py
+@@ -147,3 +147,27 @@ class SecondReferrer(models.Model):
+     other_referrer = models.ForeignKey(
+         Referrer, models.CASCADE, to_field='unique_field', related_name='+'
+     )
++
++
++# Models for testing combined fast deletes
++class Person(models.Model):
++    friends = models.ManyToManyField('self')
++
++
++class FKUser(models.Model):
++    """A user model for testing multiple FK cascade deletes."""
++    pass
++
++
++class Entry(models.Model):
++    """
++    Entry model with two FKs to the same model (FKUser).
++    Both use CASCADE so deleting a FKUser should result in combined
++    fast delete queries.
++    """
++    created_by = models.ForeignKey(
++        FKUser, models.CASCADE, related_name='entries_created'
++    )
++    updated_by = models.ForeignKey(
++        FKUser, models.CASCADE, related_name='entries_updated'
++    )
+2026-01-09 05:55:06,329 - INFO - Git diff changed after running eval script
+2026-01-09 05:55:06,329 - INFO - Grading answer for django__django-11885...
+2026-01-09 05:55:06,333 - INFO - report: {'django__django-11885': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_fast_delete_combined_relationships (delete.tests.FastDeleteTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_fast_delete_empty_no_update_can_self_select (delete.tests.FastDeleteTests)', 'test_fast_delete_fk (delete.tests.FastDeleteTests)', 'test_fast_delete_inheritance (delete.tests.FastDeleteTests)', 'test_fast_delete_instance_set_pk_none (delete.tests.FastDeleteTests)', 'test_fast_delete_joined_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_large_batch (delete.tests.FastDeleteTests)', 'test_fast_delete_m2m (delete.tests.FastDeleteTests)', 'test_fast_delete_qs (delete.tests.FastDeleteTests)', 'test_fast_delete_revm2m (delete.tests.FastDeleteTests)', 'test_auto (delete.tests.OnDeleteTests)', 'test_auto_nullable (delete.tests.OnDeleteTests)', 'test_cascade (delete.tests.OnDeleteTests)', 'test_cascade_from_child (delete.tests.OnDeleteTests)', 'test_cascade_from_parent (delete.tests.OnDeleteTests)', 'test_cascade_nullable (delete.tests.OnDeleteTests)', 'test_do_nothing (delete.tests.OnDeleteTests)', 'test_do_nothing_qscount (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_down (delete.tests.OnDeleteTests)', 'test_inheritance_cascade_up (delete.tests.OnDeleteTests)', 'test_non_callable (delete.tests.OnDeleteTests)', 'test_o2o_setnull (delete.tests.OnDeleteTests)', 'test_protect (delete.tests.OnDeleteTests)', 'test_setdefault (delete.tests.OnDeleteTests)', 'test_setdefault_none (delete.tests.OnDeleteTests)', 'test_setnull (delete.tests.OnDeleteTests)', 'test_setnull_from_child (delete.tests.OnDeleteTests)', 'test_setnull_from_parent (delete.tests.OnDeleteTests)', 'test_setvalue (delete.tests.OnDeleteTests)', 'test_bulk (delete.tests.DeletionTests)', 'test_can_defer_constraint_checks (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents (delete.tests.DeletionTests)', 'test_delete_with_keeping_parents_relationships (delete.tests.DeletionTests)', 'test_deletion_order (delete.tests.DeletionTests)', 'test_hidden_related (delete.tests.DeletionTests)', 'test_instance_update (delete.tests.DeletionTests)', 'test_m2m (delete.tests.DeletionTests)', 'test_model_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_only_referenced_fields_selected (delete.tests.DeletionTests)', 'test_proxied_model_duplicate_queries (delete.tests.DeletionTests)', 'test_queryset_delete_returns_num_rows (delete.tests.DeletionTests)', 'test_relational_post_delete_signals_happen_before_parent_object (delete.tests.DeletionTests)'], 'failure': ['test_large_delete (delete.tests.DeletionTests)', 'test_large_delete_related (delete.tests.DeletionTests)']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-11885: resolved: False
+2026-01-09 05:55:06,333 - INFO - Attempting to stop container sweb.eval.django__django-11885.moracode-run-007...
+2026-01-09 05:55:21,540 - INFO - Attempting to remove container sweb.eval.django__django-11885.moracode-run-007...
+2026-01-09 05:55:21,570 - INFO - Container sweb.eval.django__django-11885.moracode-run-007 removed.

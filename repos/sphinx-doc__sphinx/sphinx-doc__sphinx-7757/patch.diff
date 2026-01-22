@@ -1,0 +1,92 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..c9d560b12 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,17 +520,22 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Create defaults list aligned to positional args (posonlyargs + args)
++    defaults = list(args.defaults)
++    posonlyargs = getattr(args, 'posonlyargs', [])
++    positionals = len(posonlyargs) + len(args.args)
++    for _ in range(positionals - len(defaults)):
++        defaults.insert(0, None)
++
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
++            default = ast_unparse(defaults[i]) or Parameter.empty
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
+-        else:
+-            default = Parameter.empty
++        default = ast_unparse(defaults[i + len(posonlyargs)]) or Parameter.empty
+ 
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+         params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+diff --git a/tests/test_util_inspect.py b/tests/test_util_inspect.py
+index f16feb698..748f04936 100644
+--- a/tests/test_util_inspect.py
++++ b/tests/test_util_inspect.py
+@@ -341,6 +341,54 @@ def test_signature_from_str_positionaly_only_args():
+     assert sig.parameters['b'].kind == Parameter.POSITIONAL_OR_KEYWORD
+ 
+ 
++@pytest.mark.skipif(sys.version_info < (3, 8),
++                    reason='python-3.8 or above is required')
++class TestSignatureFromStrPositionalOnlyWithDefaults:
++    """Test signature_from_str with positional-only arguments that have defaults.
++
++    This tests the fix for the bug where default values for positional-only
++    arguments were not being preserved.
++    """
++
++    def test_positional_only_arg_with_default(self):
++        # Test: foo(a, b=0, /, c=1) - the case from the bug report
++        sig = inspect.signature_from_str('(a, b=0, /, c=1)')
++        assert list(sig.parameters.keys()) == ['a', 'b', 'c']
++        assert sig.parameters['a'].kind == Parameter.POSITIONAL_ONLY
++        assert sig.parameters['a'].default == Parameter.empty
++        assert sig.parameters['b'].kind == Parameter.POSITIONAL_ONLY
++        assert sig.parameters['b'].default == '0'
++        assert sig.parameters['c'].kind == Parameter.POSITIONAL_OR_KEYWORD
++        assert sig.parameters['c'].default == '1'
++
++    def test_all_positional_only_with_defaults(self):
++        # Test: foo(a=1, b=2, /)
++        sig = inspect.signature_from_str('(a=1, b=2, /)')
++        assert list(sig.parameters.keys()) == ['a', 'b']
++        assert sig.parameters['a'].kind == Parameter.POSITIONAL_ONLY
++        assert sig.parameters['a'].default == '1'
++        assert sig.parameters['b'].kind == Parameter.POSITIONAL_ONLY
++        assert sig.parameters['b'].default == '2'
++
++    def test_mixed_positional_only_some_defaults(self):
++        # Test: foo(a, b, c=0, /) - only last one has default
++        sig = inspect.signature_from_str('(a, b, c=0, /)')
++        assert list(sig.parameters.keys()) == ['a', 'b', 'c']
++        assert sig.parameters['a'].default == Parameter.empty
++        assert sig.parameters['b'].default == Parameter.empty
++        assert sig.parameters['c'].default == '0'
++
++    def test_positional_only_with_annotation_and_default(self):
++        # Test: foo(a: int = 0, /, b: str = 'x')
++        sig = inspect.signature_from_str("(a: int = 0, /, b: str = 'x')")
++        assert sig.parameters['a'].kind == Parameter.POSITIONAL_ONLY
++        assert sig.parameters['a'].annotation == 'int'
++        assert sig.parameters['a'].default == '0'
++        assert sig.parameters['b'].kind == Parameter.POSITIONAL_OR_KEYWORD
++        assert sig.parameters['b'].annotation == 'str'
++        assert sig.parameters['b'].default == "'x'"
++
++
+ def test_signature_from_str_invalid():
+     with pytest.raises(SyntaxError):
+         inspect.signature_from_str('')

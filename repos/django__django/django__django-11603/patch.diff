@@ -1,0 +1,223 @@
+diff --git a/django/db/models/aggregates.py b/django/db/models/aggregates.py
+index da4ff928aa..3effaa7533 100644
+--- a/django/db/models/aggregates.py
++++ b/django/db/models/aggregates.py
+@@ -99,6 +99,7 @@ class Aggregate(Func):
+ class Avg(FixDurationInputMixin, NumericOutputFieldMixin, Aggregate):
+     function = 'AVG'
+     name = 'Avg'
++    allow_distinct = True
+ 
+ 
+ class Count(Aggregate):
+@@ -121,11 +122,13 @@ class Count(Aggregate):
+ class Max(Aggregate):
+     function = 'MAX'
+     name = 'Max'
++    allow_distinct = True
+ 
+ 
+ class Min(Aggregate):
+     function = 'MIN'
+     name = 'Min'
++    allow_distinct = True
+ 
+ 
+ class StdDev(NumericOutputFieldMixin, Aggregate):
+@@ -142,6 +145,7 @@ class StdDev(NumericOutputFieldMixin, Aggregate):
+ class Sum(FixDurationInputMixin, Aggregate):
+     function = 'SUM'
+     name = 'Sum'
++    allow_distinct = True
+ 
+ 
+ class Variance(NumericOutputFieldMixin, Aggregate):
+diff --git a/tests/aggregation/test_distinct_aggregates.py b/tests/aggregation/test_distinct_aggregates.py
+new file mode 100644
+index 0000000000..06ea8f0ea0
+--- /dev/null
++++ b/tests/aggregation/test_distinct_aggregates.py
+@@ -0,0 +1,183 @@
++"""
++Tests for DISTINCT support in Avg, Sum, Min, and Max aggregates.
++"""
++from decimal import Decimal
++
++from django.db.models import Avg, Max, Min, Sum
++from django.test import TestCase
++
++from .models import Author, Book, Publisher
++
++
++class DistinctAggregatesTestCase(TestCase):
++    """
++    Test case for DISTINCT support added to Avg, Sum, Min, and Max aggregates.
++    """
++
++    @classmethod
++    def setUpTestData(cls):
++        cls.a1 = Author.objects.create(name='Adrian Holovaty', age=34)
++        cls.a2 = Author.objects.create(name='Jacob Kaplan-Moss', age=35)
++
++        cls.p1 = Publisher.objects.create(name='Apress', num_awards=3)
++        cls.p2 = Publisher.objects.create(name='Sams', num_awards=1)
++
++        # Create books with duplicate ratings/prices for testing DISTINCT
++        # Two books with rating=4.0 and same price
++        cls.b1 = Book.objects.create(
++            isbn='159059725', name='Book 1',
++            pages=447, rating=4.0, price=Decimal('30.00'),
++            contact=cls.a1, publisher=cls.p1,
++            pubdate='2007-12-06'
++        )
++        cls.b2 = Book.objects.create(
++            isbn='067232959', name='Book 2',
++            pages=528, rating=4.0, price=Decimal('30.00'),
++            contact=cls.a1, publisher=cls.p1,
++            pubdate='2008-03-03'
++        )
++        # One book with rating=5.0 and different price
++        cls.b3 = Book.objects.create(
++            isbn='159059996', name='Book 3',
++            pages=300, rating=5.0, price=Decimal('40.00'),
++            contact=cls.a2, publisher=cls.p2,
++            pubdate='2008-06-23'
++        )
++        # One book with rating=3.0
++        cls.b4 = Book.objects.create(
++            isbn='013235613', name='Book 4',
++            pages=350, rating=3.0, price=Decimal('30.00'),
++            contact=cls.a2, publisher=cls.p2,
++            pubdate='2008-11-03'
++        )
++
++    def test_avg_distinct_true(self):
++        """
++        Test Avg with distinct=True aggregates only distinct values.
++        
++        Ratings: 4.0, 4.0, 5.0, 3.0
++        Without distinct: (4.0 + 4.0 + 5.0 + 3.0) / 4 = 4.0
++        With distinct: (4.0 + 5.0 + 3.0) / 3 = 4.0
++        """
++        # Without distinct
++        result_no_distinct = Book.objects.aggregate(avg_rating=Avg('rating'))
++        self.assertEqual(result_no_distinct['avg_rating'], 4.0)
++        
++        # With distinct - same result here because distinct values avg to same
++        result_distinct = Book.objects.aggregate(avg_rating=Avg('rating', distinct=True))
++        self.assertEqual(result_distinct['avg_rating'], 4.0)
++
++    def test_avg_distinct_different_result(self):
++        """
++        Test Avg with distinct=True produces different result when duplicates exist.
++        
++        Prices: 30.00, 30.00, 40.00, 30.00
++        Without distinct: (30 + 30 + 40 + 30) / 4 = 32.5
++        With distinct: (30 + 40) / 2 = 35.0
++        """
++        result_no_distinct = Book.objects.aggregate(avg_price=Avg('price'))
++        self.assertEqual(result_no_distinct['avg_price'], Decimal('32.5'))
++        
++        result_distinct = Book.objects.aggregate(avg_price=Avg('price', distinct=True))
++        self.assertEqual(result_distinct['avg_price'], Decimal('35.0'))
++
++    def test_sum_distinct_true(self):
++        """
++        Test Sum with distinct=True aggregates only distinct values.
++        
++        Prices: 30.00, 30.00, 40.00, 30.00
++        Without distinct: 30 + 30 + 40 + 30 = 130
++        With distinct: 30 + 40 = 70
++        """
++        result_no_distinct = Book.objects.aggregate(total_price=Sum('price'))
++        self.assertEqual(result_no_distinct['total_price'], Decimal('130.00'))
++        
++        result_distinct = Book.objects.aggregate(total_price=Sum('price', distinct=True))
++        self.assertEqual(result_distinct['total_price'], Decimal('70.00'))
++
++    def test_sum_distinct_ratings(self):
++        """
++        Test Sum with distinct=True on ratings.
++        
++        Ratings: 4.0, 4.0, 5.0, 3.0
++        Without distinct: 4 + 4 + 5 + 3 = 16
++        With distinct: 4 + 5 + 3 = 12
++        """
++        result_no_distinct = Book.objects.aggregate(total_rating=Sum('rating'))
++        self.assertEqual(result_no_distinct['total_rating'], 16.0)
++        
++        result_distinct = Book.objects.aggregate(total_rating=Sum('rating', distinct=True))
++        self.assertEqual(result_distinct['total_rating'], 12.0)
++
++    def test_min_distinct_true(self):
++        """
++        Test Min with distinct=True. DISTINCT is pointless for MIN but should be allowed.
++        
++        Prices: 30.00, 30.00, 40.00, 30.00
++        Result should be 30.00 regardless of distinct
++        """
++        result_no_distinct = Book.objects.aggregate(min_price=Min('price'))
++        self.assertEqual(result_no_distinct['min_price'], Decimal('30.00'))
++        
++        result_distinct = Book.objects.aggregate(min_price=Min('price', distinct=True))
++        self.assertEqual(result_distinct['min_price'], Decimal('30.00'))
++
++    def test_max_distinct_true(self):
++        """
++        Test Max with distinct=True. DISTINCT is pointless for MAX but should be allowed.
++        
++        Prices: 30.00, 30.00, 40.00, 30.00
++        Result should be 40.00 regardless of distinct
++        """
++        result_no_distinct = Book.objects.aggregate(max_price=Max('price'))
++        self.assertEqual(result_no_distinct['max_price'], Decimal('40.00'))
++        
++        result_distinct = Book.objects.aggregate(max_price=Max('price', distinct=True))
++        self.assertEqual(result_distinct['max_price'], Decimal('40.00'))
++
++    def test_allow_distinct_attribute(self):
++        """
++        Test that allow_distinct is True for Avg, Sum, Min, Max.
++        """
++        self.assertTrue(Avg.allow_distinct)
++        self.assertTrue(Sum.allow_distinct)
++        self.assertTrue(Min.allow_distinct)
++        self.assertTrue(Max.allow_distinct)
++
++    def test_avg_distinct_no_error(self):
++        """
++        Test that Avg(distinct=True) does not raise TypeError.
++        Previously this would raise 'Avg does not allow distinct.'
++        """
++        # Should not raise
++        Avg('price', distinct=True)
++
++    def test_sum_distinct_no_error(self):
++        """
++        Test that Sum(distinct=True) does not raise TypeError.
++        Previously this would raise 'Sum does not allow distinct.'
++        """
++        # Should not raise
++        Sum('price', distinct=True)
++
++    def test_min_distinct_no_error(self):
++        """
++        Test that Min(distinct=True) does not raise TypeError.
++        """
++        # Should not raise
++        Min('price', distinct=True)
++
++    def test_max_distinct_no_error(self):
++        """
++        Test that Max(distinct=True) does not raise TypeError.
++        """
++        # Should not raise
++        Max('price', distinct=True)
++
++    def test_distinct_false_default(self):
++        """
++        Test that distinct=False is the default and produces expected results.
++        """
++        result = Book.objects.aggregate(total=Sum('price'))
++        result_explicit = Book.objects.aggregate(total=Sum('price', distinct=False))
++        self.assertEqual(result, result_explicit)

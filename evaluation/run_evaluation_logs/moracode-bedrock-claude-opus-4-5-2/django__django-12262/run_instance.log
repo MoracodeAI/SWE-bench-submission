@@ -1,0 +1,82 @@
+2026-01-09 05:55:34,946 - INFO - Creating container for django__django-12262...
+2026-01-09 05:55:35,137 - INFO - Container for django__django-12262 created: cfeed872bdae620849535e5130aabc2b83723fce41fc1b4e4ca8fdfba6324cdc
+2026-01-09 05:55:35,301 - INFO - Container for django__django-12262 started: cfeed872bdae620849535e5130aabc2b83723fce41fc1b4e4ca8fdfba6324cdc
+2026-01-09 05:55:35,302 - INFO - Intermediate patch for django__django-12262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12262/patch.diff, now applying to container...
+2026-01-09 05:55:35,437 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:102: trailing whitespace.
+        
+/tmp/patch.diff:104: trailing whitespace.
+        
+Checking patch django/template/library.py...
+Checking patch tests/template_tests/templatetags/keyword_only_tags.py...
+Checking patch tests/template_tests/test_keyword_only_args.py...
+Applied patch django/template/library.py cleanly.
+Applied patch tests/template_tests/templatetags/keyword_only_tags.py cleanly.
+Applied patch tests/template_tests/test_keyword_only_args.py cleanly.
+warning: 2 lines add whitespace errors.
+
+2026-01-09 05:55:45,350 - INFO - Git diff before:
+diff --git a/django/template/library.py b/django/template/library.py
+index 20bc86dac8..89645bed73 100644
+--- a/django/template/library.py
++++ b/django/template/library.py
+@@ -261,16 +261,16 @@ def parse_bits(parser, bits, params, varargs, varkw, defaults,
+         if kwarg:
+             # The kwarg was successfully extracted
+             param, value = kwarg.popitem()
+-            if param not in params and param not in unhandled_kwargs and varkw is None:
+-                # An unexpected keyword argument was supplied
+-                raise TemplateSyntaxError(
+-                    "'%s' received unexpected keyword argument '%s'" %
+-                    (name, param))
+-            elif param in kwargs:
++            if param in kwargs:
+                 # The keyword argument has already been supplied once
+                 raise TemplateSyntaxError(
+                     "'%s' received multiple values for keyword argument '%s'" %
+                     (name, param))
++            elif param not in params and param not in kwonly and varkw is None:
++                # An unexpected keyword argument was supplied
++                raise TemplateSyntaxError(
++                    "'%s' received unexpected keyword argument '%s'" %
++                    (name, param))
+             else:
+                 # All good, record the keyword argument
+                 kwargs[str(param)] = value
+2026-01-09 05:55:45,350 - INFO - Eval script for django__django-12262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12262/eval.sh; copying to container...
+2026-01-09 05:55:57,921 - INFO - Test runtime: 12.53 seconds
+2026-01-09 05:55:57,921 - INFO - Test output for django__django-12262 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-12262/test_output.txt
+2026-01-09 05:55:57,975 - INFO - Git diff after:
+diff --git a/django/template/library.py b/django/template/library.py
+index 20bc86dac8..89645bed73 100644
+--- a/django/template/library.py
++++ b/django/template/library.py
+@@ -261,16 +261,16 @@ def parse_bits(parser, bits, params, varargs, varkw, defaults,
+         if kwarg:
+             # The kwarg was successfully extracted
+             param, value = kwarg.popitem()
+-            if param not in params and param not in unhandled_kwargs and varkw is None:
+-                # An unexpected keyword argument was supplied
+-                raise TemplateSyntaxError(
+-                    "'%s' received unexpected keyword argument '%s'" %
+-                    (name, param))
+-            elif param in kwargs:
++            if param in kwargs:
+                 # The keyword argument has already been supplied once
+                 raise TemplateSyntaxError(
+                     "'%s' received multiple values for keyword argument '%s'" %
+                     (name, param))
++            elif param not in params and param not in kwonly and varkw is None:
++                # An unexpected keyword argument was supplied
++                raise TemplateSyntaxError(
++                    "'%s' received unexpected keyword argument '%s'" %
++                    (name, param))
+             else:
+                 # All good, record the keyword argument
+                 kwargs[str(param)] = value
+2026-01-09 05:55:57,975 - INFO - Grading answer for django__django-12262...
+2026-01-09 05:55:57,976 - INFO - report: {'django__django-12262': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_inclusion_tag_errors (template_tests.test_custom.InclusionTagTests)', 'test_inclusion_tags (template_tests.test_custom.InclusionTagTests)', 'test_simple_tag_errors (template_tests.test_custom.SimpleTagTests)', 'test_simple_tags (template_tests.test_custom.SimpleTagTests)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_decorated_filter (template_tests.test_custom.CustomFilterTests)', 'test_filter (template_tests.test_custom.CustomFilterTests)', 'test_15070_use_l10n (template_tests.test_custom.InclusionTagTests)', 'test_include_tag_missing_context (template_tests.test_custom.InclusionTagTests)', 'test_inclusion_tag_registration (template_tests.test_custom.InclusionTagTests)', 'test_inclusion_tags_from_template (template_tests.test_custom.InclusionTagTests)', 'test_no_render_side_effect (template_tests.test_custom.InclusionTagTests)', 'test_render_context_is_cleared (template_tests.test_custom.InclusionTagTests)', 'test_simple_tag_escaping_autoescape_off (template_tests.test_custom.SimpleTagTests)', 'test_simple_tag_explicit_escaping (template_tests.test_custom.SimpleTagTests)', 'test_simple_tag_format_html_escaping (template_tests.test_custom.SimpleTagTests)', 'test_simple_tag_missing_context (template_tests.test_custom.SimpleTagTests)', 'test_simple_tag_naive_escaping (template_tests.test_custom.SimpleTagTests)', 'test_simple_tag_registration (template_tests.test_custom.SimpleTagTests)', 'test_load_annotated_function (template_tests.test_custom.TemplateTagLoadingTests)', 'test_load_error (template_tests.test_custom.TemplateTagLoadingTests)', 'test_load_error_egg (template_tests.test_custom.TemplateTagLoadingTests)', 'test_load_working_egg (template_tests.test_custom.TemplateTagLoadingTests)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-12262: resolved: True
+2026-01-09 05:55:57,976 - INFO - Attempting to stop container sweb.eval.django__django-12262.moracode-run-007...
+2026-01-09 05:56:13,128 - INFO - Attempting to remove container sweb.eval.django__django-12262.moracode-run-007...
+2026-01-09 05:56:13,160 - INFO - Container sweb.eval.django__django-12262.moracode-run-007 removed.

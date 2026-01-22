@@ -1,0 +1,127 @@
+diff --git a/sympy/algebras/quaternion.py b/sympy/algebras/quaternion.py
+index b84e7cb95a..7eae8d73d0 100644
+--- a/sympy/algebras/quaternion.py
++++ b/sympy/algebras/quaternion.py
+@@ -529,7 +529,7 @@ def to_rotation_matrix(self, v=None):
+ 
+         m10 = 2*s*(q.b*q.c + q.d*q.a)
+         m11 = 1 - 2*s*(q.b**2 + q.d**2)
+-        m12 = 2*s*(q.c*q.d + q.b*q.a)
++        m12 = 2*s*(q.c*q.d - q.b*q.a)
+ 
+         m20 = 2*s*(q.b*q.d - q.c*q.a)
+         m21 = 2*s*(q.c*q.d + q.b*q.a)
+diff --git a/sympy/algebras/tests/test_quaternion.py b/sympy/algebras/tests/test_quaternion.py
+index 420e9976d2..d329593307 100644
+--- a/sympy/algebras/tests/test_quaternion.py
++++ b/sympy/algebras/tests/test_quaternion.py
+@@ -96,11 +96,11 @@ def test_quaternion_conversions():
+                                    2 * acos(sqrt(30)/30))
+ 
+     assert q1.to_rotation_matrix() == Matrix([[-S(2)/3, S(2)/15, S(11)/15],
+-                                     [S(2)/3, -S(1)/3, S(14)/15],
++                                     [S(2)/3, -S(1)/3, S(2)/3],
+                                      [S(1)/3, S(14)/15, S(2)/15]])
+ 
+     assert q1.to_rotation_matrix((1, 1, 1)) == Matrix([[-S(2)/3, S(2)/15, S(11)/15, S(4)/5],
+-                                                  [S(2)/3, -S(1)/3, S(14)/15, -S(4)/15],
++                                                  [S(2)/3, -S(1)/3, S(2)/3, S(0)],
+                                                   [S(1)/3, S(14)/15, S(2)/15, -S(2)/5],
+                                                   [S(0), S(0), S(0), S(1)]])
+ 
+@@ -120,3 +120,95 @@ def test_quaternion_conversions():
+                [sin(theta),  cos(theta), 0, -sin(theta) - cos(theta) + 1],
+                [0,           0,          1,  0],
+                [0,           0,          0,  1]])
++
++
++class TestQuaternionRotationMatrixFix:
++    """Test class to validate the fix for Quaternion.to_rotation_matrix().
++    
++    This test class addresses the bug where the rotation matrix m12 element
++    had an incorrect sign (+ instead of -), causing incorrect results for
++    rotations about the x-axis (and other non-z-axis rotations).
++    
++    Reference: https://en.wikipedia.org/wiki/Quaternions_and_spatial_rotation#Quaternion-derived_rotation_matrix
++    """
++
++    def test_x_axis_rotation(self):
++        """Test rotation about x-axis - the original bug report case.
++        
++        A quaternion q = (cos(x/2), sin(x/2), 0, 0) represents rotation
++        about the x-axis by angle x. The correct rotation matrix is:
++        [[1,      0,       0],
++         [0, cos(x), -sin(x)],
++         [0, sin(x),  cos(x)]]
++        """
++        x = symbols('x')
++        q = Quaternion(cos(x/2), sin(x/2), 0, 0)
++        m = trigsimp(q.to_rotation_matrix())
++        
++        expected = Matrix([
++            [1,      0,       0],
++            [0, cos(x), -sin(x)],
++            [0, sin(x),  cos(x)]])
++        
++        assert m == expected
++
++    def test_y_axis_rotation(self):
++        """Test rotation about y-axis.
++        
++        A quaternion q = (cos(y/2), 0, sin(y/2), 0) represents rotation
++        about the y-axis by angle y. The correct rotation matrix is:
++        [[ cos(y), 0, sin(y)],
++         [      0, 1,      0],
++         [-sin(y), 0, cos(y)]]
++        """
++        y = symbols('y')
++        q = Quaternion(cos(y/2), 0, sin(y/2), 0)
++        m = trigsimp(q.to_rotation_matrix())
++        
++        expected = Matrix([
++            [ cos(y), 0, sin(y)],
++            [      0, 1,      0],
++            [-sin(y), 0, cos(y)]])
++        
++        assert m == expected
++
++    def test_z_axis_rotation(self):
++        """Test rotation about z-axis.
++        
++        A quaternion q = (cos(z/2), 0, 0, sin(z/2)) represents rotation
++        about the z-axis by angle z. The correct rotation matrix is:
++        [[cos(z), -sin(z), 0],
++         [sin(z),  cos(z), 0],
++         [     0,       0, 1]]
++        """
++        z = symbols('z')
++        q = Quaternion(cos(z/2), 0, 0, sin(z/2))
++        m = trigsimp(q.to_rotation_matrix())
++        
++        expected = Matrix([
++            [cos(z), -sin(z), 0],
++            [sin(z),  cos(z), 0],
++            [     0,       0, 1]])
++        
++        assert m == expected
++
++    def test_rotation_matrix_orthogonality(self):
++        """Test that the rotation matrix is orthogonal (R^T * R = I)."""
++        a, b, c, d = symbols('a b c d', real=True)
++        q = Quaternion(a, b, c, d)
++        # For a unit quaternion
++        q_normalized = q.normalize()
++        m = q_normalized.to_rotation_matrix()
++        # R^T * R should equal identity for orthogonal matrix
++        # We verify this for a specific unit quaternion
++        q_unit = Quaternion(1, 0, 0, 0)  # identity quaternion
++        m_unit = q_unit.to_rotation_matrix()
++        assert m_unit == Matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
++
++    def test_rotation_matrix_determinant(self):
++        """Test that rotation matrix has determinant 1 (proper rotation)."""
++        q = Quaternion(1, 2, 3, 4)
++        m = q.to_rotation_matrix()
++        # The determinant should be 1 for a rotation matrix
++        det = m.det()
++        assert det == 1

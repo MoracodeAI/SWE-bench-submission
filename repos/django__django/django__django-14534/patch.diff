@@ -1,0 +1,107 @@
+diff --git a/django/forms/boundfield.py b/django/forms/boundfield.py
+index 2ff8b0ee26..a061f15f87 100644
+--- a/django/forms/boundfield.py
++++ b/django/forms/boundfield.py
+@@ -277,7 +277,7 @@ class BoundWidget:
+ 
+     @property
+     def id_for_label(self):
+-        return 'id_%s_%s' % (self.data['name'], self.data['index'])
++        return self.data['attrs'].get('id')
+ 
+     @property
+     def choice_label(self):
+diff --git a/tests/forms_tests/tests/test_forms.py b/tests/forms_tests/tests/test_forms.py
+index f3ee64ceda..25cf8d760c 100644
+--- a/tests/forms_tests/tests/test_forms.py
++++ b/tests/forms_tests/tests/test_forms.py
+@@ -3850,3 +3850,89 @@ class RendererTests(SimpleTestCase):
+         custom = CustomRenderer()
+         form = CustomForm(renderer=custom)
+         self.assertEqual(form.renderer, custom)
++
++
++class BoundWidgetTests(SimpleTestCase):
++    """
++    Tests for BoundWidget, particularly verifying that id_for_label
++    uses the id from the widget's attrs rather than reconstructing it.
++    """
++
++    def test_boundwidget_id_for_label_with_custom_auto_id(self):
++        """
++        BoundWidget.id_for_label should return the id from widget's attrs,
++        respecting the auto_id format specified on the form.
++        """
++        class SongForm(Form):
++            composers = MultipleChoiceField(
++                choices=[('J', 'John Lennon'), ('P', 'Paul McCartney')],
++                widget=CheckboxSelectMultiple,
++            )
++
++        # Test with custom auto_id format string
++        form = SongForm(auto_id='my_%s')
++        fields = list(form['composers'])
++        self.assertEqual(len(fields), 2)
++        self.assertEqual(fields[0].id_for_label, 'my_composers_0')
++        self.assertEqual(fields[1].id_for_label, 'my_composers_1')
++
++    def test_boundwidget_id_for_label_with_default_auto_id(self):
++        """
++        BoundWidget.id_for_label should return correct id with default auto_id.
++        """
++        class SongForm(Form):
++            composers = MultipleChoiceField(
++                choices=[('J', 'John Lennon'), ('P', 'Paul McCartney')],
++                widget=CheckboxSelectMultiple,
++            )
++
++        form = SongForm()  # Default auto_id is 'id_%s'
++        fields = list(form['composers'])
++        self.assertEqual(fields[0].id_for_label, 'id_composers_0')
++        self.assertEqual(fields[1].id_for_label, 'id_composers_1')
++
++    def test_boundwidget_id_for_label_with_widget_attrs_id(self):
++        """
++        BoundWidget.id_for_label should respect the id set in widget's attrs.
++        """
++        class SongForm(Form):
++            composers = MultipleChoiceField(
++                choices=[('J', 'John Lennon'), ('P', 'Paul McCartney')],
++                widget=CheckboxSelectMultiple(attrs={'id': 'custom_id'}),
++            )
++
++        form = SongForm()
++        fields = list(form['composers'])
++        self.assertEqual(fields[0].id_for_label, 'custom_id_0')
++        self.assertEqual(fields[1].id_for_label, 'custom_id_1')
++
++    def test_boundwidget_id_for_label_without_id(self):
++        """
++        BoundWidget.id_for_label should return None when no id is present.
++        """
++        class SongForm(Form):
++            composers = MultipleChoiceField(
++                choices=[('J', 'John Lennon'), ('P', 'Paul McCartney')],
++                widget=CheckboxSelectMultiple,
++            )
++
++        form = SongForm(auto_id=False)
++        fields = list(form['composers'])
++        self.assertIsNone(fields[0].id_for_label)
++        self.assertIsNone(fields[1].id_for_label)
++
++    def test_boundwidget_id_for_label_with_radioselect(self):
++        """
++        BoundWidget.id_for_label should work correctly with RadioSelect widget.
++        """
++        class BeatleForm(Form):
++            name = ChoiceField(
++                choices=[('john', 'John'), ('paul', 'Paul')],
++                widget=RadioSelect,
++            )
++
++        # Test with custom auto_id
++        form = BeatleForm(auto_id='beatle_%s')
++        fields = list(form['name'])
++        self.assertEqual(fields[0].id_for_label, 'beatle_name_0')
++        self.assertEqual(fields[1].id_for_label, 'beatle_name_1')

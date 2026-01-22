@@ -1,0 +1,98 @@
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 03cd8af8d7..4cc3133ca0 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -200,6 +200,7 @@ class Field:
+         memo[id(self)] = result
+         result.widget = copy.deepcopy(self.widget, memo)
+         result.validators = self.validators[:]
++        result.error_messages = copy.deepcopy(self.error_messages, memo)
+         return result
+ 
+ 
+diff --git a/tests/forms_tests/field_tests/test_base.py b/tests/forms_tests/field_tests/test_base.py
+index 4ddbea3414..18a72d47d1 100644
+--- a/tests/forms_tests/field_tests/test_base.py
++++ b/tests/forms_tests/field_tests/test_base.py
+@@ -1,4 +1,6 @@
+-from django.forms import ChoiceField, Field, Form, Select
++import copy
++
++from django.forms import CharField, ChoiceField, Field, Form, Select
+ from django.test import SimpleTestCase
+ 
+ 
+@@ -40,3 +42,73 @@ class DisabledFieldTests(SimpleTestCase):
+     def test_disabled_field_has_changed_always_false(self):
+         disabled_field = Field(disabled=True)
+         self.assertFalse(disabled_field.has_changed('x', 'y'))
++
++
++class FieldDeepCopyTests(SimpleTestCase):
++    """Tests for Field.__deepcopy__ behavior."""
++
++    def test_field_deepcopy_error_messages_independence(self):
++        """
++        Deep copying a Field should create an independent copy of error_messages.
++        Modifying error_messages on the copy should not affect the original.
++        """
++        field1 = CharField(error_messages={'required': 'Original required message'})
++        field2 = copy.deepcopy(field1)
++
++        # Verify that error_messages dictionaries are different objects
++        self.assertIsNot(field1.error_messages, field2.error_messages)
++
++        # Modify the copy's error_messages
++        field2.error_messages['required'] = 'Modified required message'
++
++        # Verify that the original is not affected
++        self.assertEqual(field1.error_messages['required'], 'Original required message')
++        self.assertEqual(field2.error_messages['required'], 'Modified required message')
++
++    def test_field_deepcopy_error_messages_new_key(self):
++        """
++        Adding a new key to error_messages on a copied field should not
++        affect the original field's error_messages.
++        """
++        field1 = CharField()
++        field2 = copy.deepcopy(field1)
++
++        # Add a new key to the copy's error_messages
++        field2.error_messages['custom_error'] = 'Custom error message'
++
++        # Verify that the original doesn't have the new key
++        self.assertNotIn('custom_error', field1.error_messages)
++        self.assertIn('custom_error', field2.error_messages)
++
++    def test_form_field_error_messages_independence(self):
++        """
++        Form instances should have independent error_messages for their fields.
++        Modifying error_messages on one form instance should not affect another.
++        """
++        class TestForm(Form):
++            name = CharField(error_messages={'required': 'Name is required'})
++
++        form1 = TestForm()
++        form2 = TestForm()
++
++        # Verify that fields are different instances
++        self.assertIsNot(form1.fields['name'], form2.fields['name'])
++
++        # Verify that error_messages are different objects
++        self.assertIsNot(
++            form1.fields['name'].error_messages,
++            form2.fields['name'].error_messages
++        )
++
++        # Modify error_messages on one form
++        form1.fields['name'].error_messages['required'] = 'Custom message for form1'
++
++        # Verify that the other form is not affected
++        self.assertEqual(
++            form1.fields['name'].error_messages['required'],
++            'Custom message for form1'
++        )
++        self.assertEqual(
++            form2.fields['name'].error_messages['required'],
++            'Name is required'
++        )

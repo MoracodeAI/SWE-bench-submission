@@ -1,0 +1,184 @@
+diff --git a/sklearn/compose/_column_transformer.py b/sklearn/compose/_column_transformer.py
+index 4eddd12b1b..3a89f0d63b 100644
+--- a/sklearn/compose/_column_transformer.py
++++ b/sklearn/compose/_column_transformer.py
+@@ -303,6 +303,9 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):
+         for trans in transformers:
+             _safe_set_output(trans, transform=transform)
+ 
++        if self.remainder not in {"passthrough", "drop"}:
++            _safe_set_output(self.remainder, transform=transform)
++
+         return self
+ 
+     def get_params(self, deep=True):
+diff --git a/sklearn/compose/tests/test_column_transformer_set_output_remainder.py b/sklearn/compose/tests/test_column_transformer_set_output_remainder.py
+new file mode 100644
+index 0000000000..5dd6eaf2b7
+--- /dev/null
++++ b/sklearn/compose/tests/test_column_transformer_set_output_remainder.py
+@@ -0,0 +1,164 @@
++"""
++Test for ColumnTransformer.set_output handling of remainder estimator.
++
++Non-regression test for issue where set_output ignores the remainder
++if it's an estimator.
++"""
++import numpy as np
++import pytest
++
++from sklearn.compose import make_column_transformer, make_column_selector
++from sklearn.feature_selection import VarianceThreshold
++from sklearn.preprocessing import StandardScaler
++
++
++class TestColumnTransformerSetOutputRemainder:
++    """Test that set_output correctly propagates to remainder when it's an estimator."""
++
++    def test_set_output_remainder_estimator(self):
++        """Check that set_output is propagated to remainder when it's an estimator.
++
++        Non-regression test for gh-XXX where set_output ignores the remainder
++        if it's an estimator.
++        """
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame({"a": [True, False, True], "b": [1, 2, 3]})
++
++        # Test with remainder as an estimator
++        out1 = (
++            make_column_transformer(
++                (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++                remainder=VarianceThreshold(),
++                verbose_feature_names_out=False,
++            )
++            .set_output(transform="pandas")
++            .fit_transform(df)
++        )
++
++        # Test with explicit transformers for both column types
++        out2 = (
++            make_column_transformer(
++                (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++                (VarianceThreshold(), make_column_selector(dtype_exclude=bool)),
++                verbose_feature_names_out=False,
++            )
++            .set_output(transform="pandas")
++            .fit_transform(df)
++        )
++
++        # Both outputs should be DataFrames with matching values
++        assert isinstance(out1, pd.DataFrame)
++        assert isinstance(out2, pd.DataFrame)
++
++        # Column 'a' should retain its boolean dtype when set_output is properly
++        # propagated to the remainder estimator
++        assert out1["a"].dtype == out2["a"].dtype
++
++        # Values should also match
++        pd.testing.assert_frame_equal(out1, out2)
++
++    def test_set_output_remainder_estimator_preserves_dtype(self):
++        """Check that set_output propagation preserves dtypes with remainder estimator."""
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame(
++            {
++                "a": [True, False, True],
++                "b": [1.0, 2.0, 3.0],
++                "c": [4, 5, 6],
++            }
++        )
++
++        ct = make_column_transformer(
++            (StandardScaler(), ["b"]),
++            remainder=StandardScaler(),
++            verbose_feature_names_out=False,
++        ).set_output(transform="pandas")
++
++        result = ct.fit_transform(df)
++
++        assert isinstance(result, pd.DataFrame)
++        # All columns should be float after StandardScaler
++        assert result["b"].dtype == np.float64
++
++    def test_set_output_remainder_drop(self):
++        """Check that set_output works when remainder is 'drop'."""
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame({"a": [True, False, True], "b": [1, 2, 3]})
++
++        ct = make_column_transformer(
++            (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++            remainder="drop",
++            verbose_feature_names_out=False,
++        ).set_output(transform="pandas")
++
++        result = ct.fit_transform(df)
++
++        assert isinstance(result, pd.DataFrame)
++        assert list(result.columns) == ["a"]
++
++    def test_set_output_remainder_passthrough(self):
++        """Check that set_output works when remainder is 'passthrough'."""
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame({"a": [True, False, True], "b": [1, 2, 3]})
++
++        ct = make_column_transformer(
++            (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++            remainder="passthrough",
++            verbose_feature_names_out=False,
++        ).set_output(transform="pandas")
++
++        result = ct.fit_transform(df)
++
++        assert isinstance(result, pd.DataFrame)
++        assert list(result.columns) == ["a", "b"]
++        # Boolean column should preserve its dtype
++        assert result["a"].dtype == bool
++        # Integer column should preserve its dtype
++        assert result["b"].dtype == np.int64
++
++    def test_set_output_remainder_estimator_fit_then_transform(self):
++        """Check set_output propagation works with separate fit and transform."""
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame({"a": [True, False, True], "b": [1, 2, 3]})
++
++        ct = make_column_transformer(
++            (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++            remainder=VarianceThreshold(),
++            verbose_feature_names_out=False,
++        ).set_output(transform="pandas")
++
++        ct.fit(df)
++        result = ct.transform(df)
++
++        assert isinstance(result, pd.DataFrame)
++        # Boolean column should preserve its dtype when set_output is propagated
++        assert result["a"].dtype == bool
++
++    def test_set_output_after_fit_remainder_estimator(self):
++        """Check set_output works when called after fit with remainder estimator."""
++        pd = pytest.importorskip("pandas")
++
++        df = pd.DataFrame({"a": [True, False, True], "b": [1, 2, 3]})
++
++        ct = make_column_transformer(
++            (VarianceThreshold(), make_column_selector(dtype_include=bool)),
++            remainder=VarianceThreshold(),
++            verbose_feature_names_out=False,
++        )
++
++        # Fit without set_output
++        ct.fit(df)
++
++        # Now call set_output
++        ct.set_output(transform="pandas")
++
++        result = ct.transform(df)
++
++        assert isinstance(result, pd.DataFrame)
++        # Boolean column should preserve its dtype
++        assert result["a"].dtype == bool

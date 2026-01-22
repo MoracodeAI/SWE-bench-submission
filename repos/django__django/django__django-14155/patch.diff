@@ -1,0 +1,99 @@
+diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
+index 9b00e24509..a4b6ba8b96 100644
+--- a/django/urls/resolvers.py
++++ b/django/urls/resolvers.py
+@@ -45,12 +45,21 @@ class ResolverMatch:
+         self.namespaces = [x for x in namespaces if x] if namespaces else []
+         self.namespace = ':'.join(self.namespaces)
+ 
+-        if not hasattr(func, '__name__'):
++        # Unwrap functools.partial and collect args/kwargs.
++        unwrapped_func = func
++        self._func_partial_args = []
++        self._func_partial_kwargs = {}
++        while isinstance(unwrapped_func, functools.partial):
++            self._func_partial_args = list(unwrapped_func.args) + self._func_partial_args
++            self._func_partial_kwargs = {**unwrapped_func.keywords, **self._func_partial_kwargs}
++            unwrapped_func = unwrapped_func.func
++
++        if not hasattr(unwrapped_func, '__name__'):
+             # A class-based view
+-            self._func_path = func.__class__.__module__ + '.' + func.__class__.__name__
++            self._func_path = unwrapped_func.__class__.__module__ + '.' + unwrapped_func.__class__.__name__
+         else:
+             # A function-based view
+-            self._func_path = func.__module__ + '.' + func.__name__
++            self._func_path = unwrapped_func.__module__ + '.' + unwrapped_func.__name__
+ 
+         view_path = url_name or self._func_path
+         self.view_name = ':'.join(self.namespaces + [view_path])
+@@ -59,9 +68,14 @@ class ResolverMatch:
+         return (self.func, self.args, self.kwargs)[index]
+ 
+     def __repr__(self):
+-        return "ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, app_names=%s, namespaces=%s, route=%s)" % (
++        return (
++            "ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, "
++            "app_names=%s, namespaces=%s, route=%s%s%s)"
++        ) % (
+             self._func_path, self.args, self.kwargs, self.url_name,
+             self.app_names, self.namespaces, self.route,
++            ", partial_args=%s" % (self._func_partial_args,) if self._func_partial_args else "",
++            ", partial_kwargs=%s" % (self._func_partial_kwargs,) if self._func_partial_kwargs else "",
+         )
+ 
+ 
+diff --git a/tests/urlpatterns_reverse/tests.py b/tests/urlpatterns_reverse/tests.py
+index 09028be795..92740ac2cc 100644
+--- a/tests/urlpatterns_reverse/tests.py
++++ b/tests/urlpatterns_reverse/tests.py
+@@ -1310,3 +1310,49 @@ class LookaheadTests(SimpleTestCase):
+             with self.subTest(name=name, kwargs=kwargs):
+                 with self.assertRaises(NoReverseMatch):
+                     reverse(name, kwargs=kwargs)
++
++
++@override_settings(ROOT_URLCONF='urlpatterns_reverse.urls')
++class ResolverMatchFuncToolsPartialTests(SimpleTestCase):
++    """Tests for ResolverMatch handling of functools.partial views."""
++
++    def test_partial_view_func_path(self):
++        """Test that ResolverMatch resolves func path for partial views."""
++        match = resolve('/partial/')
++        self.assertEqual(match._func_path, 'urlpatterns_reverse.views.empty_view')
++
++    def test_partial_view_repr_has_partial_kwargs(self):
++        """Test that __repr__ includes partial kwargs."""
++        match = resolve('/partial/')
++        self.assertEqual(
++            repr(match),
++            "ResolverMatch(func=urlpatterns_reverse.views.empty_view, "
++            "args=(), kwargs={}, url_name=partial, app_names=[], "
++            "namespaces=[], route=partial/, partial_kwargs={'template_name': 'template.html'})",
++        )
++
++    def test_nested_partial_view(self):
++        """Test that nested partial views are unwrapped correctly."""
++        match = resolve('/partial_nested/')
++        self.assertEqual(match._func_path, 'urlpatterns_reverse.views.empty_view')
++        # The nested partial should have both template_name values from both partial layers
++        # Inner partial: template_name="template.html"
++        # Outer partial: template_name="nested_partial.html" (overrides inner)
++        self.assertEqual(match._func_partial_kwargs, {'template_name': 'nested_partial.html'})
++
++    def test_partial_view_func_attribute(self):
++        """Test that match.func is the original partial, not the unwrapped function."""
++        match = resolve('/partial/')
++        self.assertEqual(match.func, views.empty_view_partial)
++
++    def test_wrapped_partial_view(self):
++        """Test that wrapped partial views work correctly."""
++        match = resolve('/partial_wrapped/')
++        self.assertEqual(match._func_path, 'urlpatterns_reverse.views.empty_view')
++        self.assertEqual(match._func_partial_kwargs, {'template_name': 'template.html'})
++
++    def test_non_partial_has_empty_partial_args_kwargs(self):
++        """Test that non-partial views have empty partial args/kwargs."""
++        match = resolve('/no_kwargs/42/37/')
++        self.assertEqual(match._func_partial_args, [])
++        self.assertEqual(match._func_partial_kwargs, {})

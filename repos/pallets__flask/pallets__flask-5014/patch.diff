@@ -1,0 +1,31 @@
+diff --git a/src/flask/blueprints.py b/src/flask/blueprints.py
+index eb50585d..1aa82562 100644
+--- a/src/flask/blueprints.py
++++ b/src/flask/blueprints.py
+@@ -190,6 +190,9 @@ class Blueprint(Scaffold):
+             root_path=root_path,
+         )
+ 
++        if not name:
++            raise ValueError("'name' may not be empty.")
++
+         if "." in name:
+             raise ValueError("'name' may not contain a dot '.' character.")
+ 
+diff --git a/tests/test_blueprints.py b/tests/test_blueprints.py
+index d46b769b..94ea8f1a 100644
+--- a/tests/test_blueprints.py
++++ b/tests/test_blueprints.py
+@@ -1046,3 +1046,12 @@ def test_blueprint_renaming(app, client) -> None:
+     assert client.get("/b/a/").data == b"alt.sub.index2"
+     assert client.get("/a/error").data == b"Error"
+     assert client.get("/b/error").data == b"Error"
++
++
++class TestBlueprintEmptyName:
++    """Test that Blueprint raises ValueError for empty names."""
++
++    def test_empty_name_not_allowed(self):
++        """Creating a Blueprint with an empty name should raise ValueError."""
++        with pytest.raises(ValueError, match="'name' may not be empty"):
++            flask.Blueprint("", __name__)

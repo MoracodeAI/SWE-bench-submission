@@ -1,0 +1,121 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..c4ccfe568 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -606,6 +606,19 @@ class Documenter:
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
++                else:
++                    # Check base classes for inherited attributes
++                    if inspect.isclass(self.parent):
++                        for cls in self.parent.__mro__[1:]:
++                            qualname = safe_getattr(cls, '__qualname__', None)
++                            if qualname:
++                                inherited_key = (qualname, self.objpath[-1])
++                                if inherited_key in attr_docs:
++                                    no_docstring = True
++                                    docstrings = [list(attr_docs[inherited_key])]
++                                    for i, line in enumerate(self.process_doc(docstrings)):
++                                        self.add_line(line, sourcename, i)
++                                    break
+ 
+         # add content from docstrings
+         if not no_docstring:
+@@ -679,6 +692,22 @@ class Documenter:
+ 
+             return False
+ 
++        def has_doc_in_attr_docs(membername: str) -> bool:
++            """Check if the member has documentation in attr_docs.
++
++            This checks both the current namespace and base class namespaces
++            to handle inherited attributes properly.
++            """
++            if (namespace, membername) in attr_docs:
++                return True
++            # Check base classes for inherited attributes
++            if inspect.isclass(self.object):
++                for cls in self.object.__mro__[1:]:
++                    qualname = safe_getattr(cls, '__qualname__', None)
++                    if qualname and (qualname, membername) in attr_docs:
++                        return True
++            return False
++
+         ret = []
+ 
+         # search for members in source code too
+@@ -746,7 +775,7 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif has_doc_in_attr_docs(membername):
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False
+diff --git a/tests/roots/test-ext-autodoc/target/inherited_class_attribute.py b/tests/roots/test-ext-autodoc/target/inherited_class_attribute.py
+new file mode 100644
+index 000000000..b47a70b7b
+--- /dev/null
++++ b/tests/roots/test-ext-autodoc/target/inherited_class_attribute.py
+@@ -0,0 +1,13 @@
++"""Test module for inherited class attribute docstrings."""
++
++
++class BaseClass:
++    """Base class with class attributes."""
++
++    inherited_attr = 'base'
++    """docstring for inherited_attr"""
++
++
++class DerivedClass(BaseClass):
++    """Derived class that inherits attributes."""
++    pass
+diff --git a/tests/test_ext_autodoc.py b/tests/test_ext_autodoc.py
+index 392ad1a68..967a600b1 100644
+--- a/tests/test_ext_autodoc.py
++++ b/tests/test_ext_autodoc.py
+@@ -2234,3 +2234,41 @@ def test_name_mangling(app):
+         '      name of Foo',
+         '',
+     ]
++
++
++@pytest.mark.sphinx('html', testroot='ext-autodoc')
++def test_inherited_class_attribute_docstring(app):
++    """Test that inherited-members works properly for class attributes with docstrings.
++
++    This tests the fix for Bitbucket issue #741: autodoc inherited-members won't work
++    for inherited attributes (data members). The issue was that autodoc searched for
++    a cached docstring using (namespace, attrname) as search-key but didn't check for
++    baseclass-namespace.
++    """
++    options = {"members": None,
++               "inherited-members": None}
++    actual = do_autodoc(app, 'class', 'target.inherited_class_attribute.DerivedClass', options)
++    result = list(actual)
++
++    # The inherited attribute should appear in the output
++    assert '   .. py:attribute:: DerivedClass.inherited_attr' in result
++
++    # The docstring from the base class should be included
++    assert '      docstring for inherited_attr' in result
++
++    # Verify the full structure of the documented attribute
++    assert result == [
++        '',
++        '.. py:class:: DerivedClass()',
++        '   :module: target.inherited_class_attribute',
++        '',
++        '   Derived class that inherits attributes.',
++        '',
++        '',
++        '   .. py:attribute:: DerivedClass.inherited_attr',
++        '      :module: target.inherited_class_attribute',
++        "      :value: 'base'",
++        '',
++        '      docstring for inherited_attr',
++        '',
++    ]

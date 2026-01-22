@@ -1,0 +1,88 @@
+2026-01-09 06:33:11,938 - INFO - Creating container for sympy__sympy-17318...
+2026-01-09 06:33:11,987 - INFO - Container for sympy__sympy-17318 created: 3d02be7c6602e7d8559cf57eed88056628bab6762c65f2771e3d6122b67031f2
+2026-01-09 06:33:12,107 - INFO - Container for sympy__sympy-17318 started: 3d02be7c6602e7d8559cf57eed88056628bab6762c65f2771e3d6122b67031f2
+2026-01-09 06:33:12,107 - INFO - Intermediate patch for sympy__sympy-17318 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17318/patch.diff, now applying to container...
+2026-01-09 06:33:12,201 - INFO - >>>>> Applied Patch:
+Checking patch sympy/simplify/sqrtdenest.py...
+Checking patch sympy/simplify/tests/test_sqrtdenest.py...
+Applied patch sympy/simplify/sqrtdenest.py cleanly.
+Applied patch sympy/simplify/tests/test_sqrtdenest.py cleanly.
+
+2026-01-09 06:33:13,676 - INFO - Git diff before:
+diff --git a/sympy/simplify/sqrtdenest.py b/sympy/simplify/sqrtdenest.py
+index f0b7653ea8..76950c1c0d 100644
+--- a/sympy/simplify/sqrtdenest.py
++++ b/sympy/simplify/sqrtdenest.py
+@@ -157,9 +157,12 @@ def _sqrt_match(p):
+     elif p.is_Add:
+         pargs = sorted(p.args, key=default_sort_key)
+         if all((x**2).is_Rational for x in pargs):
+-            r, b, a = split_surds(p)
+-            res = a, b, r
+-            return list(res)
++            try:
++                r, b, a = split_surds(p)
++                res = a, b, r
++                return list(res)
++            except IndexError:
++                pass
+         # to make the process canonical, the argument is included in the tuple
+         # so when the max is selected, it will be the largest arg having a
+         # given depth
+diff --git a/sympy/simplify/tests/test_sqrtdenest.py b/sympy/simplify/tests/test_sqrtdenest.py
+index c30f7a3235..5351bba8a5 100644
+--- a/sympy/simplify/tests/test_sqrtdenest.py
++++ b/sympy/simplify/tests/test_sqrtdenest.py
+@@ -183,3 +183,21 @@ def test_issue_5653():
+ 
+ def test_sqrt_ratcomb():
+     assert sqrtdenest(sqrt(1 + r3) + sqrt(3 + 3*r3) - sqrt(10 + 6*r3)) == 0
++
++
++def test_issue_12420():
++    """Test that sqrtdenest does not raise IndexError for expressions with complex numbers.
++
++    This is a regression test for issue #12420 where sqrtdenest raised
++    IndexError when the expression cannot be denested and contains complex
++    numbers.
++    """
++    from sympy import I
++    # This expression should not raise an IndexError
++    # It should return the expression unchanged (or simplified if possible)
++    expr = (3 - sqrt(2)*sqrt(4 + 3*I) + 3*I)/2
++    result = sqrtdenest(expr)
++    # The result should not raise an error and should be a valid expression
++    assert result is not None
++    # The expression happens to simplify to I
++    assert result == I
+2026-01-09 06:33:13,676 - INFO - Eval script for sympy__sympy-17318 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17318/eval.sh; copying to container...
+2026-01-09 06:33:24,070 - INFO - Test runtime: 10.35 seconds
+2026-01-09 06:33:24,070 - INFO - Test output for sympy__sympy-17318 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/sympy__sympy-17318/test_output.txt
+2026-01-09 06:33:24,110 - INFO - Git diff after:
+diff --git a/sympy/simplify/sqrtdenest.py b/sympy/simplify/sqrtdenest.py
+index f0b7653ea8..76950c1c0d 100644
+--- a/sympy/simplify/sqrtdenest.py
++++ b/sympy/simplify/sqrtdenest.py
+@@ -157,9 +157,12 @@ def _sqrt_match(p):
+     elif p.is_Add:
+         pargs = sorted(p.args, key=default_sort_key)
+         if all((x**2).is_Rational for x in pargs):
+-            r, b, a = split_surds(p)
+-            res = a, b, r
+-            return list(res)
++            try:
++                r, b, a = split_surds(p)
++                res = a, b, r
++                return list(res)
++            except IndexError:
++                pass
+         # to make the process canonical, the argument is included in the tuple
+         # so when the max is selected, it will be the largest arg having a
+         # given depth
+2026-01-09 06:33:24,110 - INFO - Git diff changed after running eval script
+2026-01-09 06:33:24,110 - INFO - Grading answer for sympy__sympy-17318...
+2026-01-09 06:33:24,111 - INFO - report: {'sympy__sympy-17318': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_issue_12420'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_sqrtdenest', 'test_sqrtdenest2', 'test_sqrtdenest_rec', 'test_issue_6241', 'test_sqrtdenest3', 'test_sqrtdenest4', 'test_sqrt_symbolic_denest', 'test_issue_5857', 'test_subsets', 'test_issue_5653'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sympy__sympy-17318: resolved: True
+2026-01-09 06:33:24,111 - INFO - Attempting to stop container sweb.eval.sympy__sympy-17318.moracode-run-007...
+2026-01-09 06:33:39,246 - INFO - Attempting to remove container sweb.eval.sympy__sympy-17318.moracode-run-007...
+2026-01-09 06:33:39,270 - INFO - Container sweb.eval.sympy__sympy-17318.moracode-run-007 removed.

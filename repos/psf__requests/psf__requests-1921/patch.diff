@@ -1,0 +1,87 @@
+diff --git a/requests/sessions.py b/requests/sessions.py
+index a023e4ec..616e192d 100644
+--- a/requests/sessions.py
++++ b/requests/sessions.py
+@@ -54,10 +54,12 @@ def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
+     merged_setting = dict_class(to_key_val_list(session_setting))
+     merged_setting.update(to_key_val_list(request_setting))
+ 
+-    # Remove keys that are set to None.
+-    for (k, v) in request_setting.items():
+-        if v is None:
+-            del merged_setting[k]
++    # Remove keys that are set to None. This allows both explicit
++    # per-request setting of a header to None (e.g., {"Accept-Encoding": None})
++    # as well as setting session.headers["key"] = None to suppress headers.
++    none_keys = [k for (k, v) in merged_setting.items() if v is None]
++    for key in none_keys:
++        del merged_setting[key]
+ 
+     return merged_setting
+ 
+diff --git a/test_requests.py b/test_requests.py
+index 3d7cdaaf..4b63204c 100755
+--- a/test_requests.py
++++ b/test_requests.py
+@@ -1171,5 +1171,61 @@ class TestMorselToCookieMaxAge(unittest.TestCase):
+             morsel_to_cookie(morsel)
+ 
+ 
++class TestSessionHeaderNoneRemoval(unittest.TestCase):
++    """Tests for removing session headers by setting them to None.
++    
++    See: https://github.com/kennethreitz/requests/issues/XXX
++    Setting session.headers['key'] = None should prevent the header from
++    being sent, similar to passing headers={'key': None} to a request.
++    """
++
++    def test_session_header_none_removes_header(self):
++        """Setting a session header to None should remove it from requests."""
++        s = requests.Session()
++        # Accept-Encoding is set by default
++        assert 'Accept-Encoding' in s.headers
++        
++        # Set it to None to remove it
++        s.headers['Accept-Encoding'] = None
++        
++        r = s.get(httpbin('get'))
++        # The header should not be present in the actual request
++        assert 'Accept-Encoding' not in r.request.headers
++
++    def test_session_header_none_case_insensitive(self):
++        """Header removal by None should be case-insensitive."""
++        s = requests.Session()
++        # Set a custom header
++        s.headers['X-Custom-Header'] = 'value'
++        # Remove it using different case
++        s.headers['x-custom-header'] = None
++        
++        r = s.get(httpbin('get'))
++        assert 'X-Custom-Header' not in r.request.headers
++        assert 'x-custom-header' not in r.request.headers
++
++    def test_request_header_none_still_overrides_session(self):
++        """Request headers with None should still override session headers."""
++        s = requests.Session()
++        s.headers['X-Custom-Header'] = 'session_value'
++        
++        # Pass None in request to remove the session header
++        r = s.get(httpbin('get'), headers={'X-Custom-Header': None})
++        assert 'X-Custom-Header' not in r.request.headers
++
++    def test_none_header_value_not_sent_as_string(self):
++        """Ensure None is not sent as literal 'None' string."""
++        s = requests.Session()
++        s.headers['Accept-Encoding'] = None
++        
++        r = s.get(httpbin('get'))
++        # Check that 'None' was not sent as a string value
++        # We check r.request.headers (the actual headers sent) rather than
++        # what the server reports, since servers may add default headers
++        assert 'Accept-Encoding' not in r.request.headers
++        # Also verify it wasn't sent as 'None' string if it somehow was present
++        assert r.request.headers.get('Accept-Encoding') != 'None'
++
++
+ if __name__ == '__main__':
+     unittest.main()

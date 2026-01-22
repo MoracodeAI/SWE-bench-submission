@@ -1,0 +1,140 @@
+diff --git a/xarray/core/dataarray.py b/xarray/core/dataarray.py
+index 32b24ef1..7b98c9aa 100644
+--- a/xarray/core/dataarray.py
++++ b/xarray/core/dataarray.py
+@@ -196,7 +196,7 @@ class _LocIndexer:
+             # expand the indexer so we can handle Ellipsis
+             labels = indexing.expanded_indexer(key, self.data_array.ndim)
+             key = dict(zip(self.data_array.dims, labels))
+-        return self.data_array.sel(**key)
++        return self.data_array.sel(indexers=key)
+ 
+     def __setitem__(self, key, value) -> None:
+         if not utils.is_dict_like(key):
+diff --git a/xarray/tests/test_dataarray_loc_method_dim.py b/xarray/tests/test_dataarray_loc_method_dim.py
+new file mode 100644
+index 00000000..f7d99443
+--- /dev/null
++++ b/xarray/tests/test_dataarray_loc_method_dim.py
+@@ -0,0 +1,121 @@
++"""Tests for DataArray.loc with reserved dimension names.
++
++This test module tests the fix for the issue where naming a dimension
++"method" (or other reserved parameter names of sel()) throws an error
++when calling .loc.
++
++See: https://github.com/pydata/xarray/issues/3050
++"""
++
++import numpy as np
++import pytest
++
++from xarray import DataArray
++
++
++class TestDataArrayLocWithReservedDimNames:
++    """Test that DataArray.loc works with reserved dimension names like 'method'."""
++
++    def test_loc_with_method_dim_name(self):
++        """Test that .loc works when a dimension is named 'method'.
++
++        This is a regression test for the issue where naming a dimension
++        'method' would cause the value to be interpreted as the 'method'
++        parameter of sel() instead of as a dimension indexer.
++        """
++        data = np.zeros((2, 2))
++        da = DataArray(
++            data,
++            dims=["dim1", "method"],
++            coords={"dim1": ["x", "y"], "method": ["a", "b"]},
++        )
++
++        # This should work without raising an error
++        result = da.loc[dict(dim1="x", method="a")]
++        assert result.values == 0.0
++        assert result.coords["dim1"].values == "x"
++        assert result.coords["method"].values == "a"
++
++    def test_loc_with_method_dim_name_slice(self):
++        """Test that .loc with slicing works when a dimension is named 'method'."""
++        data = np.arange(6).reshape(2, 3)
++        da = DataArray(
++            data,
++            dims=["dim1", "method"],
++            coords={"dim1": ["x", "y"], "method": ["a", "b", "c"]},
++        )
++
++        result = da.loc[dict(dim1="x", method=slice("a", "b"))]
++        np.testing.assert_array_equal(result.values, [0, 1])
++
++    def test_loc_with_method_dim_name_list(self):
++        """Test that .loc with list indexing works when a dimension is named 'method'."""
++        data = np.arange(6).reshape(2, 3)
++        da = DataArray(
++            data,
++            dims=["dim1", "method"],
++            coords={"dim1": ["x", "y"], "method": ["a", "b", "c"]},
++        )
++
++        result = da.loc[dict(dim1="x", method=["a", "c"])]
++        np.testing.assert_array_equal(result.values, [0, 2])
++
++    def test_loc_with_tolerance_dim_name(self):
++        """Test that .loc works when a dimension is named 'tolerance'."""
++        data = np.zeros((2, 2))
++        da = DataArray(
++            data,
++            dims=["dim1", "tolerance"],
++            coords={"dim1": ["x", "y"], "tolerance": ["a", "b"]},
++        )
++
++        result = da.loc[dict(dim1="x", tolerance="a")]
++        assert result.values == 0.0
++        assert result.coords["tolerance"].values == "a"
++
++    def test_loc_with_drop_dim_name(self):
++        """Test that .loc works when a dimension is named 'drop'."""
++        data = np.zeros((2, 2))
++        da = DataArray(
++            data,
++            dims=["dim1", "drop"],
++            coords={"dim1": ["x", "y"], "drop": ["a", "b"]},
++        )
++
++        result = da.loc[dict(dim1="x", drop="a")]
++        assert result.values == 0.0
++        assert result.coords["drop"].values == "a"
++
++    def test_loc_positional_indexer_still_works(self):
++        """Test that positional indexing with .loc still works correctly."""
++        data = np.arange(6).reshape(2, 3)
++        da = DataArray(
++            data,
++            dims=["x", "y"],
++            coords={"x": ["a", "b"], "y": [1, 2, 3]},
++        )
++
++        # Positional-style indexing
++        result = da.loc["a"]
++        np.testing.assert_array_equal(result.values, [0, 1, 2])
++
++        result = da.loc["a", 1]
++        assert result.values == 0
++
++        result = da.loc["a":"b", 1:2]
++        np.testing.assert_array_equal(result.values, [[0, 1], [3, 4]])
++
++    def test_loc_setitem_with_method_dim_name(self):
++        """Test that .loc assignment works when a dimension is named 'method'."""
++        data = np.zeros((2, 2))
++        da = DataArray(
++            data,
++            dims=["dim1", "method"],
++            coords={"dim1": ["x", "y"], "method": ["a", "b"]},
++        )
++
++        da.loc[dict(dim1="x", method="a")] = 5.0
++        assert da.loc[dict(dim1="x", method="a")].values == 5.0
++        # Other values should remain unchanged
++        assert da.loc[dict(dim1="x", method="b")].values == 0.0
++        assert da.loc[dict(dim1="y", method="a")].values == 0.0

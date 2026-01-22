@@ -1,0 +1,119 @@
+diff --git a/src/_pytest/pathlib.py b/src/_pytest/pathlib.py
+index 0403b6947..76d8cd124 100644
+--- a/src/_pytest/pathlib.py
++++ b/src/_pytest/pathlib.py
+@@ -343,4 +343,4 @@ def unique_path(path):
+ 
+     This is needed only for ``py.path.local``; ``pathlib.Path`` handles this
+     natively with ``resolve()``."""
+-    return type(path)(normcase(str(path.realpath())))
++    return type(path)(str(path.realpath()))
+diff --git a/testing/test_conftest.py b/testing/test_conftest.py
+index 9888f5457..26e1d1387 100644
+--- a/testing/test_conftest.py
++++ b/testing/test_conftest.py
+@@ -639,3 +639,104 @@ def test_required_option_help(testdir):
+     result = testdir.runpytest("-h", x)
+     assert "argument --xyz is required" not in result.stdout.str()
+     assert "general:" in result.stdout.str()
++
++
++@pytest.mark.skipif(
++    os.path.normcase("x") != os.path.normcase("X"),
++    reason="only relevant for case insensitive file systems",
++)
++class TestConftestPathCasingIssue:
++    """Test for issue #5792 - ImportError when conftest path is converted to lowercase.
++
++    On Windows (case-insensitive file systems), if the current working directory
++    has different casing than the actual path on disk, pytest was converting the
++    path to lowercase which caused imports to fail with "ModuleNotFoundError".
++    """
++
++    def test_conftest_badcase_with_package_import(self, testdir):
++        r"""Test that conftest loads correctly when directory casing differs.
++
++        This simulates the bug from issue #5792 where:
++        - User is in C:\Azure\KMS\ComponentTest\Python
++        - But the path is accessed as c:\azure\kms\componenttest\python (lowercase)
++        - conftest.py import fails with "No module named 'python'"
++        """
++        # Create a directory structure similar to the bug report:
++        # ProjectRoot/Python/SubPkg/conftest.py
++        project_root = testdir.tmpdir.mkdir("ProjectRoot")
++        python_dir = project_root.mkdir("Python")
++        sub_pkg = python_dir.mkdir("SubPkg")
++
++        # Create package files
++        python_dir.join("__init__.py").write("")
++        sub_pkg.join("__init__.py").write("")
++
++        # Create conftest with a fixture
++        sub_pkg.join("conftest.py").write(
++            textwrap.dedent(
++                """\
++                import pytest
++
++                @pytest.fixture
++                def my_fixture():
++                    return "fixture_value"
++                """
++            )
++        )
++
++        # Create a test file that uses the fixture
++        sub_pkg.join("test_example.py").write(
++            textwrap.dedent(
++                """\
++                def test_uses_fixture(my_fixture):
++                    assert my_fixture == "fixture_value"
++                """
++            )
++        )
++
++        # Change to the directory with WRONG casing (lowercase)
++        # On case-insensitive file systems, this should still resolve to the same directory
++        wrong_case_path = testdir.tmpdir.join("projectroot/python/subpkg")
++        wrong_case_path.chdir()
++
++        # Run pytest - should succeed, not fail with import error
++        result = testdir.runpytest()
++        assert result.ret == 0
++        result.stdout.fnmatch_lines(["*1 passed*"])
++
++    def test_conftest_badcase_import_does_not_fail(self, testdir):
++        """Test that conftest import doesn't produce ModuleNotFoundError."""
++        # Create a structure where the directory name matches a potential module name
++        project = testdir.tmpdir.mkdir("MyProject")
++        tests_dir = project.mkdir("Tests")
++
++        tests_dir.join("conftest.py").write(
++            textwrap.dedent(
++                """\
++                import pytest
++
++                @pytest.fixture
++                def example():
++                    return 42
++                """
++            )
++        )
++
++        tests_dir.join("test_it.py").write(
++            textwrap.dedent(
++                """\
++                def test_example(example):
++                    assert example == 42
++                """
++            )
++        )
++
++        # Access with different casing
++        wrong_case = testdir.tmpdir.join("myproject/tests")
++        wrong_case.chdir()
++
++        result = testdir.runpytest()
++        # Should not have ImportError/ModuleNotFoundError
++        assert "ImportError" not in result.stderr.str()
++        assert "ModuleNotFoundError" not in result.stderr.str()
++        assert result.ret == 0

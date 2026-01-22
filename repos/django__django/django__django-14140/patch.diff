@@ -1,0 +1,97 @@
+diff --git a/django/db/models/query_utils.py b/django/db/models/query_utils.py
+index ae0f886107..c4735675aa 100644
+--- a/django/db/models/query_utils.py
++++ b/django/db/models/query_utils.py
+@@ -85,9 +85,17 @@ class Q(tree.Node):
+         if path.startswith('django.db.models.query_utils'):
+             path = path.replace('django.db.models.query_utils', 'django.db.models')
+         args, kwargs = (), {}
+-        if len(self.children) == 1 and not isinstance(self.children[0], Q):
++        if len(self.children) == 1:
+             child = self.children[0]
+-            kwargs = {child[0]: child[1]}
++            if not isinstance(child, Q):
++                if isinstance(child, tuple) and len(child) == 2:
++                    # Single keyword argument.
++                    kwargs = {child[0]: child[1]}
++                else:
++                    # Single non-Q child like Exists().
++                    args = tuple(self.children)
++            else:
++                args = tuple(self.children)
+         else:
+             args = tuple(self.children)
+             if self.connector != self.default:
+diff --git a/tests/queries/test_q.py b/tests/queries/test_q.py
+index 6dcf36ce02..da9ef161f0 100644
+--- a/tests/queries/test_q.py
++++ b/tests/queries/test_q.py
+@@ -1,4 +1,4 @@
+-from django.db.models import F, Q
++from django.db.models import Exists, F, Q
+ from django.test import SimpleTestCase
+ 
+ 
+@@ -111,3 +111,62 @@ class QTests(SimpleTestCase):
+         q = q1 & q2
+         path, args, kwargs = q.deconstruct()
+         self.assertEqual(Q(*args, **kwargs), q)
++
++
++class QBooleanExpressionTests(SimpleTestCase):
++    """
++    Tests for Q objects combined with boolean expressions.
++    Regression tests for ticket #32549.
++    """
++    def test_deconstruct_boolean_expression(self):
++        """
++        Q objects containing a single boolean expression can be deconstructed.
++        """
++        # Use an inner query to avoid database access.
++        from django.db.models.sql import Query
++        from .models import Tag
++        inner = Query(Tag).chain()
++        q = Q(Exists(inner))
++        path, args, kwargs = q.deconstruct()
++        self.assertEqual(path, 'django.db.models.Q')
++        self.assertEqual(args, (Exists(inner),))
++        self.assertEqual(kwargs, {})
++
++    def test_deconstruct_negated_boolean_expression(self):
++        """
++        Negated Q objects containing a single boolean expression can be
++        deconstructed.
++        """
++        from django.db.models.sql import Query
++        from .models import Tag
++        inner = Query(Tag).chain()
++        q = ~Q(Exists(inner))
++        path, args, kwargs = q.deconstruct()
++        self.assertEqual(path, 'django.db.models.Q')
++        self.assertEqual(args, (Exists(inner),))
++        self.assertEqual(kwargs, {'_negated': True})
++
++    def test_reconstruct_boolean_expression(self):
++        """
++        Q objects containing a single boolean expression can be reconstructed.
++        """
++        from django.db.models.sql import Query
++        from .models import Tag
++        inner = Query(Tag).chain()
++        q = Q(Exists(inner))
++        path, args, kwargs = q.deconstruct()
++        self.assertEqual(Q(*args, **kwargs), q)
++
++    def test_combine_with_empty_q(self):
++        """
++        Q objects containing a single boolean expression can be combined
++        with empty Q objects.
++        """
++        from django.db.models.sql import Query
++        from .models import Tag
++        inner = Query(Tag).chain()
++        q = Q(Exists(inner))
++        self.assertEqual(q & Q(), q)
++        self.assertEqual(Q() & q, q)
++        self.assertEqual(q | Q(), q)
++        self.assertEqual(Q() | q, q)

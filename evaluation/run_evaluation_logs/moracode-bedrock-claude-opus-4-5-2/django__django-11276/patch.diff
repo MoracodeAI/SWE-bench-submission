@@ -1,0 +1,128 @@
+diff --git a/django/utils/html.py b/django/utils/html.py
+index 9c519978f5..4ea6ac4f0b 100644
+--- a/django/utils/html.py
++++ b/django/utils/html.py
+@@ -1,5 +1,6 @@
+ """HTML utilities suitable for global use."""
+ 
++import html
+ import json
+ import re
+ from html.parser import HTMLParser
+@@ -24,15 +25,6 @@ word_split_re = re.compile(r'''([\s<>"']+)''')
+ simple_url_re = re.compile(r'^https?://\[?\w', re.IGNORECASE)
+ simple_url_2_re = re.compile(r'^www\.|^(?!http)\w[^@]+\.(com|edu|gov|int|mil|net|org)($|/.*)$', re.IGNORECASE)
+ 
+-_html_escapes = {
+-    ord('&'): '&amp;',
+-    ord('<'): '&lt;',
+-    ord('>'): '&gt;',
+-    ord('"'): '&quot;',
+-    ord("'"): '&#39;',
+-}
+-
+-
+ @keep_lazy(str, SafeString)
+ def escape(text):
+     """
+@@ -43,7 +35,7 @@ def escape(text):
+     This may result in double-escaping. If this is a concern, use
+     conditional_escape() instead.
+     """
+-    return mark_safe(str(text).translate(_html_escapes))
++    return mark_safe(html.escape(str(text)))
+ 
+ 
+ _js_escapes = {
+@@ -266,7 +258,7 @@ def urlize(text, trim_url_limit=None, nofollow=False, autoescape=False):
+         http://example.com?x=1&amp;y=&lt;2&gt; => http://example.com?x=1&y=<2>
+         """
+         return text.replace('&amp;', '&').replace('&lt;', '<').replace(
+-            '&gt;', '>').replace('&quot;', '"').replace('&#39;', "'")
++            '&gt;', '>').replace('&quot;', '"').replace('&#39;', "'").replace('&#x27;', "'")
+ 
+     def trim_punctuation(lead, middle, trail):
+         """
+diff --git a/tests/utils_tests/test_html.py b/tests/utils_tests/test_html.py
+index d87927cdfe..249053b406 100644
+--- a/tests/utils_tests/test_html.py
++++ b/tests/utils_tests/test_html.py
+@@ -269,3 +269,78 @@ class TestUtilsHtml(SimpleTestCase):
+         for value in tests:
+             with self.subTest(value=value):
+                 self.assertEqual(urlize(value), value)
++
++
++class TestEscapeStdlib(SimpleTestCase):
++    """
++    Tests to validate that django.utils.html.escape() uses Python's stdlib
++    html.escape() and produces the expected output.
++
++    Note: html.escape() converts single quotes to &#x27; rather than &#39;
++    which is functionally equivalent HTML.
++    """
++
++    def test_escape_uses_stdlib_html_escape(self):
++        """
++        Verify that escape() produces the same output as html.escape() from stdlib.
++        """
++        import html as stdlib_html
++        test_strings = [
++            '<script>alert("xss")</script>',
++            "It's a test",
++            'a < b && b > c',
++            '"quoted" & \'apostrophe\'',
++            'plain text',
++            '',
++        ]
++        for s in test_strings:
++            with self.subTest(s=s):
++                self.assertEqual(str(escape(s)), stdlib_html.escape(s))
++
++    def test_escape_single_quote_format(self):
++        """
++        html.escape() converts single quotes to &#x27; (hex format).
++        """
++        self.assertEqual(escape("'"), '&#x27;')
++        self.assertEqual(escape("It's"), 'It&#x27;s')
++
++    def test_escape_ampersand(self):
++        self.assertEqual(escape('&'), '&amp;')
++
++    def test_escape_less_than(self):
++        self.assertEqual(escape('<'), '&lt;')
++
++    def test_escape_greater_than(self):
++        self.assertEqual(escape('>'), '&gt;')
++
++    def test_escape_double_quote(self):
++        self.assertEqual(escape('"'), '&quot;')
++
++    def test_escape_combined(self):
++        """Test that all special characters are escaped properly."""
++        self.assertEqual(
++            escape('<script>alert("test\'s");</script>'),
++            '&lt;script&gt;alert(&quot;test&#x27;s&quot;);&lt;/script&gt;'
++        )
++
++    def test_escape_no_double_escape(self):
++        """Verify & is not double-escaped."""
++        self.assertEqual(escape('<&'), '&lt;&amp;')
++
++    def test_escape_returns_safe_string(self):
++        """escape() should return a SafeString."""
++        from django.utils.safestring import SafeString
++        result = escape('<test>')
++        self.assertIsInstance(result, SafeString)
++
++    def test_escape_lazy_string(self):
++        """escape() should work with lazy strings."""
++        result = escape(lazystr('<test>'))
++        self.assertEqual(str(result), '&lt;test&gt;')
++
++    def test_conditional_escape_single_quote(self):
++        """
++        conditional_escape() should also produce &#x27; for single quotes
++        since it uses escape() internally.
++        """
++        self.assertEqual(conditional_escape("'"), '&#x27;')

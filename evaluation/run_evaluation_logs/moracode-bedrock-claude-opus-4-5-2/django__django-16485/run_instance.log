@@ -1,0 +1,87 @@
+2026-01-09 06:09:30,361 - INFO - Creating container for django__django-16485...
+2026-01-09 06:09:30,411 - INFO - Container for django__django-16485 created: bab62297ffe79fb27e5637a8ff28b3528e88fe66e01691ac9bb5805d338ce1a9
+2026-01-09 06:09:30,523 - INFO - Container for django__django-16485 started: bab62297ffe79fb27e5637a8ff28b3528e88fe66e01691ac9bb5805d338ce1a9
+2026-01-09 06:09:30,523 - INFO - Intermediate patch for django__django-16485 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16485/patch.diff, now applying to container...
+2026-01-09 06:09:30,635 - INFO - >>>>> Applied Patch:
+Checking patch django/template/defaultfilters.py...
+Checking patch tests/template_tests/filter_tests/test_floatformat.py...
+Applied patch django/template/defaultfilters.py cleanly.
+Applied patch tests/template_tests/filter_tests/test_floatformat.py cleanly.
+
+2026-01-09 06:09:37,027 - INFO - Git diff before:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 23c3a08c67..7ace6675d5 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -183,7 +183,7 @@ def floatformat(text, arg=-1):
+     tupl = d.as_tuple()
+     units = len(tupl[1])
+     units += -tupl[2] if m else tupl[2]
+-    prec = abs(p) + units + 1
++    prec = max(abs(p) + units + 1, 1)
+ 
+     # Avoid conversion to scientific notation by accessing `sign`, `digits`,
+     # and `exponent` from Decimal.as_tuple() directly.
+diff --git a/tests/template_tests/filter_tests/test_floatformat.py b/tests/template_tests/filter_tests/test_floatformat.py
+index 361a888ce3..b85adf731c 100644
+--- a/tests/template_tests/filter_tests/test_floatformat.py
++++ b/tests/template_tests/filter_tests/test_floatformat.py
+@@ -151,3 +151,34 @@ class FunctionTests(SimpleTestCase):
+             self.assertEqual(floatformat(15.2042, "-3"), "15.204")
+             self.assertEqual(floatformat(Decimal("1.2345"), 2), "1.23")
+             self.assertEqual(floatformat(Decimal("15.2042"), -3), "15.204")
++
++
++class FloatformatZeroDecimalPlacesTests(SimpleTestCase):
++    """
++    Test cases for floatformat with zero decimal places on values with
++    trailing zeros that previously caused a crash due to invalid precision.
++    """
++
++    def test_zero_string_with_zero_decimal_places(self):
++        """floatformat('0.00', 0) should return '0' without crashing."""
++        self.assertEqual(floatformat("0.00", 0), "0")
++
++    def test_zero_decimal_with_zero_decimal_places(self):
++        """floatformat(Decimal('0.00'), 0) should return '0' without crashing."""
++        self.assertEqual(floatformat(Decimal("0.00"), 0), "0")
++
++    def test_zero_with_various_trailing_zeros(self):
++        """Test various zero representations with arg=0."""
++        tests = [
++            ("0.0", "0"),
++            ("0.00", "0"),
++            ("0.000", "0"),
++            ("0.0000", "0"),
++            (Decimal("0.0"), "0"),
++            (Decimal("0.00"), "0"),
++            (Decimal("0.000"), "0"),
++            (Decimal("0.0000"), "0"),
++        ]
++        for value, expected in tests:
++            with self.subTest(value=value):
++                self.assertEqual(floatformat(value, 0), expected)
+2026-01-09 06:09:37,027 - INFO - Eval script for django__django-16485 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16485/eval.sh; copying to container...
+2026-01-09 06:09:41,931 - INFO - Test runtime: 4.87 seconds
+2026-01-09 06:09:41,932 - INFO - Test output for django__django-16485 written to logs/run_evaluation/moracode-run-007/moracode-bedrock-claude-opus-4-5-2/django__django-16485/test_output.txt
+2026-01-09 06:09:41,979 - INFO - Git diff after:
+diff --git a/django/template/defaultfilters.py b/django/template/defaultfilters.py
+index 23c3a08c67..7ace6675d5 100644
+--- a/django/template/defaultfilters.py
++++ b/django/template/defaultfilters.py
+@@ -183,7 +183,7 @@ def floatformat(text, arg=-1):
+     tupl = d.as_tuple()
+     units = len(tupl[1])
+     units += -tupl[2] if m else tupl[2]
+-    prec = abs(p) + units + 1
++    prec = max(abs(p) + units + 1, 1)
+ 
+     # Avoid conversion to scientific notation by accessing `sign`, `digits`,
+     # and `exponent` from Decimal.as_tuple() directly.
+2026-01-09 06:09:41,979 - INFO - Git diff changed after running eval script
+2026-01-09 06:09:41,979 - INFO - Grading answer for django__django-16485...
+2026-01-09 06:09:41,979 - INFO - report: {'django__django-16485': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['test_zero_values (template_tests.filter_tests.test_floatformat.FunctionTests.test_zero_values)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['test_floatformat01 (template_tests.filter_tests.test_floatformat.FloatformatTests.test_floatformat01)', 'test_floatformat02 (template_tests.filter_tests.test_floatformat.FloatformatTests.test_floatformat02)', 'test_float_dunder_method (template_tests.filter_tests.test_floatformat.FunctionTests.test_float_dunder_method)', 'test_force_grouping (template_tests.filter_tests.test_floatformat.FunctionTests.test_force_grouping)', 'test_infinity (template_tests.filter_tests.test_floatformat.FunctionTests.test_infinity)', 'test_inputs (template_tests.filter_tests.test_floatformat.FunctionTests.test_inputs)', '#15789', 'test_negative_zero_values (template_tests.filter_tests.test_floatformat.FunctionTests.test_negative_zero_values)', 'test_unlocalize (template_tests.filter_tests.test_floatformat.FunctionTests.test_unlocalize)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for django__django-16485: resolved: True
+2026-01-09 06:09:41,980 - INFO - Attempting to stop container sweb.eval.django__django-16485.moracode-run-007...
+2026-01-09 06:09:57,150 - INFO - Attempting to remove container sweb.eval.django__django-16485.moracode-run-007...
+2026-01-09 06:09:57,176 - INFO - Container sweb.eval.django__django-16485.moracode-run-007 removed.

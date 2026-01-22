@@ -1,0 +1,112 @@
+diff --git a/requests/models.py b/requests/models.py
+index 9c624d3c..3364ca3f 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -81,7 +81,10 @@ class RequestEncodingMixin(object):
+         """
+ 
+         if isinstance(data, (str, bytes)):
+-            return to_native_string(data)
++            try:
++                return to_native_string(data)
++            except (UnicodeDecodeError, UnicodeEncodeError):
++                return data
+         elif hasattr(data, 'read'):
+             return data
+         elif hasattr(data, '__iter__'):
+diff --git a/test_requests.py b/test_requests.py
+index 137edc08..d3b245b1 100755
+--- a/test_requests.py
++++ b/test_requests.py
+@@ -1737,5 +1737,91 @@ def test_vendor_aliases():
+         from requests.packages import webbrowser
+ 
+ 
++class TestBinaryPayload(unittest.TestCase):
++    """Test class for binary payload handling.
++    
++    Tests that requests can handle binary payloads containing non-ASCII bytes.
++    See: https://github.com/kennethreitz/requests/issues/2844
++    """
++
++    def test_binary_put_with_utf8_encoded_data(self):
++        """Ensure that binary payloads with UTF-8 encoded data work.
++        
++        This was broken in 2.9 due to calling to_native_string on binary data.
++        """
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # UTF-8 encoded data containing non-ASCII characters
++        data = u"ööö".encode("utf-8")
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='PUT',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        # The body should be the original bytes, unchanged
++        assert p.body == data
++        assert isinstance(p.body, bytes)
++
++    def test_binary_post_with_binary_data(self):
++        """Ensure that arbitrary binary data can be sent as payload."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # Arbitrary binary data that cannot be decoded as ASCII
++        data = b'\xff\xfe\xfd\xfc'
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        assert p.body == data
++        assert isinstance(p.body, bytes)
++
++    def test_unicode_string_data(self):
++        """Ensure that unicode string data is handled correctly."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        # Unicode string data
++        data = u"ööö"
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        # Should handle unicode strings
++        assert p.body is not None
++
++    def test_ascii_string_data(self):
++        """Ensure that ASCII string data works as expected."""
++        from requests.models import PreparedRequest
++        from requests.hooks import default_hooks
++        
++        data = 'hello world'
++        
++        p = PreparedRequest()
++        p.prepare(
++            method='POST',
++            url='http://www.example.com/',
++            data=data,
++            hooks=default_hooks(),
++        )
++        
++        assert p.body == data
++
++
+ if __name__ == '__main__':
+     unittest.main()
